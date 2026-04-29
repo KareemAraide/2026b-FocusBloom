@@ -1,0 +1,88 @@
+@startuml
+title FocusBloom App Workflow (Sprint-Oriented)
+
+start
+
+:App Launch;
+if (Valid logged-in session?) then (yes)
+  :Open Home;
+else (no)
+  :Auth Entry (Login / Sign Up);
+  :Authenticate user;
+  :Open Home;
+endif
+
+:Home (scrollable);
+note right
+Centered animated avatar (pet)
+Today checklist under avatar
+Top actions: Shop, Gold/Credits, Timer,
+History, Calendar, Profile/Settings
+end note
+
+if (Add Task?) then (yes)
+  :Add Task + AI Intake;
+  :AI suggests subtasks and order;
+  :Task Breakdown Review;
+  :User edits/reorders/adds/deletes;
+  :Confirm final list;
+  :Add confirmed tasks to Home checklist;
+endif
+
+if (Task tapped?) then (yes)
+  :Choose action;
+  if (Mark Complete?) then (yes)
+    :Store completion timestamp;
+    :Show avatar reward animation;
+    :Grant gold/credits;
+  else (start timer)
+    :Start task-linked timer;
+    if (Focus mode enabled?) then (yes)
+      :Block selected apps while timer runs;
+    endif
+    :Accumulate focus time for task;
+    :Timer ends;
+    :Show avatar animation;
+    :Grant timer-end gold/credits;
+  endif
+endif
+
+if (Standalone timer from Home?) then (yes)
+  :Start timer without linked task;
+  if (Focus mode enabled?) then (yes)
+    :Block selected apps while timer runs;
+  endif
+  :Timer ends;
+  :Show avatar animation;
+  :Grant timer-end gold/credits;
+endif
+
+if (Open Calendar?) then (yes)
+  :Show calendar day view;
+  :User clicks a day;
+  :Open that day's task list;
+  :User can reschedule tasks to another day;
+endif
+
+if (Open History?) then (yes)
+  :Show completed tasks;
+  :Show added date, deadline,\ncompletion date, total focus time;
+endif
+
+if (Open Profile/Settings?) then (yes)
+  :Account settings (password/logout);
+  :Appearance and default preferences;
+  :Avatar customization and accessories;
+endif
+
+if (Open optional personalization questionnaire?) then (yes)
+  :Collect routine/challenges/focus preferences;
+  :Save personalization preferences;
+endif
+
+if (Break threshold reached?) then (yes)
+  :Show break suggestion;
+endif
+
+stop
+@enduml
