@@ -61,11 +61,3 @@ When a user adds a large task, FocusBloom uses AI to break it into small, action
 ## Project Status
 
 This repository currently contains early project setup and documentation for the FocusBloom concept.
-
-## Firebase Config (Required)
-
-`google-services.json` is intentionally **not tracked** in git, so teammates will not get it from `git pull`.
-
-After pulling the repo, get `google-services.json` from the app's shared Google Drive (the drive under the app Gmail account), then place it at:
-
-`apps/focusbloom_app/android/app/google-services.json`
