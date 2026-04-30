@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -13,7 +15,11 @@ void main() {
     WidgetTester tester,
   ) async {
     await tester.pumpWidget(
-      FocusBloomApp(authStateChanges: Stream<User?>.value(null)),
+      FocusBloomApp(
+        authStateChanges: Stream<User?>.value(null),
+        currentUserGetter: () => null,
+        signOutAction: () async {},
+      ),
     );
     await tester.pump();
 
@@ -32,11 +38,45 @@ void main() {
       FocusBloomApp(
         authStateChanges: Stream<User?>.value(mockUser),
         signedInHome: const Scaffold(body: Text('Home', key: Key('home_text'))),
+        currentUserGetter: () => mockUser,
+        sessionValidator: () async => true,
+        signOutAction: () async {},
       ),
     );
+    await tester.pump();
     await tester.pump();
 
     expect(find.byKey(const Key('home_text')), findsOneWidget);
     expect(find.byKey(const Key('login_email_field')), findsNothing);
+  });
+
+  testWidgets('Invalid session is routed to Login after startup check', (
+    WidgetTester tester,
+  ) async {
+    final streamController = StreamController<User?>();
+    final mockUser = MockUser();
+
+    try {
+      final app = FocusBloomApp(
+        authStateChanges: streamController.stream,
+        signedInHome: const Scaffold(body: Text('Home', key: Key('home_text'))),
+        currentUserGetter: () => mockUser,
+        sessionValidator: () async => false,
+        signOutAction: () async {
+          streamController.add(null);
+        },
+      );
+
+      streamController.add(mockUser);
+
+      await tester.pumpWidget(app);
+      await tester.pump();
+      await tester.pump();
+
+      expect(find.byKey(const Key('login_email_field')), findsOneWidget);
+      expect(find.byKey(const Key('home_text')), findsNothing);
+    } finally {
+      await streamController.close();
+    }
   });
 }
