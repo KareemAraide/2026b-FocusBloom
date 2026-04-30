@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -14,6 +15,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
   bool _isPasswordHidden = true;
   bool _isSubmitting = false;
+  String? _authMessage;
 
   @override
   void dispose() {
@@ -46,24 +48,61 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _onLoginPressed() async {
+    await _authenticate(isSignUp: false);
+  }
+
+  Future<void> _onSignUpPressed() async {
+    await _authenticate(isSignUp: true);
+  }
+
+  Future<void> _authenticate({required bool isSignUp}) async {
     final isValid = _formKey.currentState?.validate() ?? false;
     if (!isValid) return;
 
     FocusScope.of(context).unfocus();
-    setState(() => _isSubmitting = true);
-    await Future<void>.delayed(const Duration(milliseconds: 600));
-    if (!mounted) return;
-    setState(() => _isSubmitting = false);
+    setState(() {
+      _isSubmitting = true;
+      _authMessage = null;
+    });
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Login flow will be connected next.')),
-    );
-  }
+    final email = _emailController.text.trim();
+    final password = _passwordController.text;
 
-  void _onSignUpPressed() {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Sign Up flow will be connected next.')),
-    );
+    try {
+      if (isSignUp) {
+        await FirebaseAuth.instance.createUserWithEmailAndPassword(
+          email: email,
+          password: password,
+        );
+      } else {
+        await FirebaseAuth.instance.signInWithEmailAndPassword(
+          email: email,
+          password: password,
+        );
+      }
+      if (!mounted) return;
+      setState(() {
+        _isSubmitting = false;
+        _authMessage = isSignUp
+            ? 'Sign up successful.'
+            : 'Login successful.';
+      });
+    } on FirebaseAuthException catch (error) {
+      final message = error.message?.trim().isNotEmpty == true
+          ? error.message!.trim()
+          : 'Authentication failed (${error.code}).';
+      if (!mounted) return;
+      setState(() {
+        _isSubmitting = false;
+        _authMessage = message;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _isSubmitting = false;
+        _authMessage = 'Unexpected error. Please try again.';
+      });
+    }
   }
 
   @override
@@ -173,6 +212,20 @@ class _LoginScreenState extends State<LoginScreen> {
                                     : _onSignUpPressed,
                                 child: const Text('Sign Up'),
                               ),
+                              if (_authMessage != null) ...[
+                                const SizedBox(height: 12),
+                                Text(
+                                  _authMessage!,
+                                  key: const Key('auth_message'),
+                                  style: theme.textTheme.bodyMedium?.copyWith(
+                                    color: _authMessage == 'Login successful.' ||
+                                            _authMessage == 'Sign up successful.'
+                                        ? theme.colorScheme.primary
+                                        : theme.colorScheme.error,
+                                  ),
+                                  textAlign: TextAlign.center,
+                                ),
+                              ],
                             ],
                           ),
                         ),

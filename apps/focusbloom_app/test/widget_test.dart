@@ -1,17 +1,42 @@
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/widgets.dart';
+import 'package:mocktail/mocktail.dart';
 
 import 'package:focusbloom/app/focusbloom_app.dart';
 
+class MockUser extends Mock implements User {}
+
 void main() {
-  testWidgets('Login screen renders required fields and buttons', (
+  testWidgets('Signed-out user sees login screen', (
     WidgetTester tester,
   ) async {
-    await tester.pumpWidget(const FocusBloomApp());
+    await tester.pumpWidget(
+      FocusBloomApp(authStateChanges: Stream<User?>.value(null)),
+    );
+    await tester.pump();
 
     expect(find.byKey(const Key('login_email_field')), findsOneWidget);
     expect(find.byKey(const Key('login_password_field')), findsOneWidget);
     expect(find.byKey(const Key('login_button')), findsOneWidget);
     expect(find.byKey(const Key('sign_up_button')), findsOneWidget);
+  });
+
+  testWidgets('Signed-in user skips login and sees home screen', (
+    WidgetTester tester,
+  ) async {
+    final mockUser = MockUser();
+
+    await tester.pumpWidget(
+      FocusBloomApp(
+        authStateChanges: Stream<User?>.value(mockUser),
+        signedInHome: const Scaffold(body: Text('Home', key: Key('home_text'))),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.byKey(const Key('home_text')), findsOneWidget);
+    expect(find.byKey(const Key('login_email_field')), findsNothing);
   });
 }
