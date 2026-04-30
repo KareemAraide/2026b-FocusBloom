@@ -1,4 +1,4 @@
-package com.example.focusbloom
+﻿package com.technion.android.focusbloom
 
 import io.flutter.embedding.android.FlutterActivity
 
