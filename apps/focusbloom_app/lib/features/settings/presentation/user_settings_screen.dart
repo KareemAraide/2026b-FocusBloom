@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../../../shared/navigation/app_routes.dart';
 import '../../../shared/presentation/widgets/app_scaffold.dart';
+import '../../../shared/state/app_gold_store.dart';
 
 class UserSettingsScreen extends StatelessWidget {
   const UserSettingsScreen({super.key});
@@ -26,6 +27,9 @@ class UserSettingsScreen extends StatelessWidget {
               key: const Key('logout_button'),
               onPressed: () async {
                 await FirebaseAuth.instance.signOut();
+                AppGoldStore.instance.reset();
+                if (!context.mounted) return;
+                Navigator.of(context).popUntil((route) => route.isFirst);
               },
               icon: const Icon(Icons.logout),
               label: const Text('Log out'),

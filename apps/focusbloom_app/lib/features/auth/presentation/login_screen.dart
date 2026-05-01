@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
+import '../../../shared/data/user_gold_service.dart';
+
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
 
@@ -72,23 +74,23 @@ class _LoginScreenState extends State<LoginScreen> {
 
     try {
       if (isSignUp) {
-        await FirebaseAuth.instance.createUserWithEmailAndPassword(
-          email: email,
-          password: password,
+        final credential = await FirebaseAuth.instance
+            .createUserWithEmailAndPassword(email: email, password: password);
+        await UserGoldService.instance.ensureAndLoadForUser(
+          credential.user?.uid,
         );
       } else {
-        await FirebaseAuth.instance.signInWithEmailAndPassword(
-          email: email,
-          password: password,
+        final credential = await FirebaseAuth.instance
+            .signInWithEmailAndPassword(email: email, password: password);
+        await UserGoldService.instance.ensureAndLoadForUser(
+          credential.user?.uid,
         );
       }
       if (!mounted) return;
       setState(() {
         _isSubmitting = false;
         _activeAction = null;
-        _authMessage = isSignUp
-            ? 'Sign up successful.'
-            : 'Login successful.';
+        _authMessage = isSignUp ? 'Sign up successful.' : 'Login successful.';
       });
     } on FirebaseAuthException catch (error) {
       final message = error.message?.trim().isNotEmpty == true
@@ -196,8 +198,11 @@ class _LoginScreenState extends State<LoginScreen> {
                               const SizedBox(height: 22),
                               FilledButton(
                                 key: const Key('login_button'),
-                                onPressed: _isSubmitting ? null : _onLoginPressed,
-                                child: _isSubmitting &&
+                                onPressed: _isSubmitting
+                                    ? null
+                                    : _onLoginPressed,
+                                child:
+                                    _isSubmitting &&
                                         _activeAction == _AuthAction.login
                                     ? const SizedBox(
                                         height: 20,
@@ -211,8 +216,11 @@ class _LoginScreenState extends State<LoginScreen> {
                               const SizedBox(height: 10),
                               OutlinedButton(
                                 key: const Key('sign_up_button'),
-                                onPressed: _isSubmitting ? null : _onSignUpPressed,
-                                child: _isSubmitting &&
+                                onPressed: _isSubmitting
+                                    ? null
+                                    : _onSignUpPressed,
+                                child:
+                                    _isSubmitting &&
                                         _activeAction == _AuthAction.signUp
                                     ? const SizedBox(
                                         height: 20,
@@ -229,8 +237,10 @@ class _LoginScreenState extends State<LoginScreen> {
                                   _authMessage!,
                                   key: const Key('auth_message'),
                                   style: theme.textTheme.bodyMedium?.copyWith(
-                                    color: _authMessage == 'Login successful.' ||
-                                            _authMessage == 'Sign up successful.'
+                                    color:
+                                        _authMessage == 'Login successful.' ||
+                                            _authMessage ==
+                                                'Sign up successful.'
                                         ? theme.colorScheme.primary
                                         : theme.colorScheme.error,
                                   ),

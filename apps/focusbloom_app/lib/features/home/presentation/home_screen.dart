@@ -13,7 +13,6 @@ class HomeScreen extends StatelessWidget {
     return AppScaffold(
       title: 'FocusBloom',
       currentRoute: AppRoutes.home,
-      goldAmount: 0,
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
         child: Column(

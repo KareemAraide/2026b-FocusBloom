@@ -17,6 +17,8 @@ void main() {
         authStateChanges: Stream<User?>.value(null),
         currentUserGetter: () => null,
         signOutAction: () async {},
+        loadGoldForUser: (_) async {},
+        clearGoldLocal: () {},
       ),
     );
     await tester.pump();
@@ -31,6 +33,7 @@ void main() {
     WidgetTester tester,
   ) async {
     final mockUser = MockUser();
+    when(() => mockUser.uid).thenReturn('test-user-1');
 
     await tester.pumpWidget(
       FocusBloomApp(
@@ -39,6 +42,8 @@ void main() {
         currentUserGetter: () => mockUser,
         sessionValidator: () async => true,
         signOutAction: () async {},
+        loadGoldForUser: (_) async {},
+        clearGoldLocal: () {},
       ),
     );
     await tester.pump();
@@ -53,6 +58,7 @@ void main() {
   ) async {
     final streamController = StreamController<User?>();
     final mockUser = MockUser();
+    when(() => mockUser.uid).thenReturn('test-user-2');
 
     try {
       final app = FocusBloomApp(
@@ -63,6 +69,8 @@ void main() {
         signOutAction: () async {
           streamController.add(null);
         },
+        loadGoldForUser: (_) async {},
+        clearGoldLocal: () {},
       );
 
       streamController.add(mockUser);

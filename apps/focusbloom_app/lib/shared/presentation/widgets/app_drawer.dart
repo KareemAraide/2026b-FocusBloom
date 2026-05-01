@@ -62,7 +62,10 @@ class AppDrawer extends StatelessWidget {
                 onTap: () {
                   Navigator.of(context).pop();
                   if (!isSelected) {
-                    Navigator.of(context).pushReplacementNamed(item.route);
+                    Navigator.of(context).popUntil((route) => route.isFirst);
+                    if (item.route != AppRoutes.home) {
+                      Navigator.of(context).pushNamed(item.route);
+                    }
                   }
                 },
               );
