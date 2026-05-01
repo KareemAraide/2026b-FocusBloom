@@ -11,9 +11,7 @@ import 'package:focusbloom/app/focusbloom_app.dart';
 class MockUser extends Mock implements User {}
 
 void main() {
-  testWidgets('Signed-out user sees login screen', (
-    WidgetTester tester,
-  ) async {
+  testWidgets('Signed-out user sees login screen', (WidgetTester tester) async {
     await tester.pumpWidget(
       FocusBloomApp(
         authStateChanges: Stream<User?>.value(null),

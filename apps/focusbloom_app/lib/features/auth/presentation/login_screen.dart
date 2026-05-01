@@ -15,6 +15,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
   bool _isPasswordHidden = true;
   bool _isSubmitting = false;
+  _AuthAction? _activeAction;
   String? _authMessage;
 
   @override
@@ -62,6 +63,7 @@ class _LoginScreenState extends State<LoginScreen> {
     FocusScope.of(context).unfocus();
     setState(() {
       _isSubmitting = true;
+      _activeAction = isSignUp ? _AuthAction.signUp : _AuthAction.login;
       _authMessage = null;
     });
 
@@ -83,6 +85,7 @@ class _LoginScreenState extends State<LoginScreen> {
       if (!mounted) return;
       setState(() {
         _isSubmitting = false;
+        _activeAction = null;
         _authMessage = isSignUp
             ? 'Sign up successful.'
             : 'Login successful.';
@@ -94,12 +97,14 @@ class _LoginScreenState extends State<LoginScreen> {
       if (!mounted) return;
       setState(() {
         _isSubmitting = false;
+        _activeAction = null;
         _authMessage = message;
       });
     } catch (_) {
       if (!mounted) return;
       setState(() {
         _isSubmitting = false;
+        _activeAction = null;
         _authMessage = 'Unexpected error. Please try again.';
       });
     }
@@ -191,10 +196,9 @@ class _LoginScreenState extends State<LoginScreen> {
                               const SizedBox(height: 22),
                               FilledButton(
                                 key: const Key('login_button'),
-                                onPressed: _isSubmitting
-                                    ? null
-                                    : _onLoginPressed,
-                                child: _isSubmitting
+                                onPressed: _isSubmitting ? null : _onLoginPressed,
+                                child: _isSubmitting &&
+                                        _activeAction == _AuthAction.login
                                     ? const SizedBox(
                                         height: 20,
                                         width: 20,
@@ -207,10 +211,17 @@ class _LoginScreenState extends State<LoginScreen> {
                               const SizedBox(height: 10),
                               OutlinedButton(
                                 key: const Key('sign_up_button'),
-                                onPressed: _isSubmitting
-                                    ? null
-                                    : _onSignUpPressed,
-                                child: const Text('Sign Up'),
+                                onPressed: _isSubmitting ? null : _onSignUpPressed,
+                                child: _isSubmitting &&
+                                        _activeAction == _AuthAction.signUp
+                                    ? const SizedBox(
+                                        height: 20,
+                                        width: 20,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2.2,
+                                        ),
+                                      )
+                                    : const Text('Sign Up'),
                               ),
                               if (_authMessage != null) ...[
                                 const SizedBox(height: 12),
@@ -241,3 +252,5 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 }
+
+enum _AuthAction { login, signUp }

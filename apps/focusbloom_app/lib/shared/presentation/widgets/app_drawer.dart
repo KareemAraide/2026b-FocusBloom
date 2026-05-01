@@ -1,0 +1,87 @@
+import 'package:flutter/material.dart';
+
+import '../../navigation/app_routes.dart';
+
+class AppDrawer extends StatelessWidget {
+  const AppDrawer({super.key, required this.currentRoute});
+
+  final String currentRoute;
+
+  @override
+  Widget build(BuildContext context) {
+    final items = <_DrawerItem>[
+      const _DrawerItem(
+        route: AppRoutes.home,
+        icon: Icons.home_outlined,
+        label: 'Home',
+      ),
+      const _DrawerItem(
+        route: AppRoutes.calendar,
+        icon: Icons.calendar_month_outlined,
+        label: 'Calendar',
+      ),
+      const _DrawerItem(
+        route: AppRoutes.timer,
+        icon: Icons.timer_outlined,
+        label: 'Timer',
+      ),
+      const _DrawerItem(
+        route: AppRoutes.shop,
+        icon: Icons.shopping_bag_outlined,
+        label: 'Shop',
+      ),
+      const _DrawerItem(
+        route: AppRoutes.history,
+        icon: Icons.history_outlined,
+        label: 'History',
+      ),
+      const _DrawerItem(
+        route: AppRoutes.settings,
+        icon: Icons.settings_outlined,
+        label: 'User Settings',
+      ),
+    ];
+
+    return Drawer(
+      child: SafeArea(
+        child: ListView(
+          padding: EdgeInsets.zero,
+          children: [
+            const ListTile(
+              title: Text(
+                'Navigate',
+                style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
+              ),
+            ),
+            ...items.map((item) {
+              final isSelected = item.route == currentRoute;
+              return ListTile(
+                leading: Icon(item.icon),
+                title: Text(item.label),
+                selected: isSelected,
+                onTap: () {
+                  Navigator.of(context).pop();
+                  if (!isSelected) {
+                    Navigator.of(context).pushReplacementNamed(item.route);
+                  }
+                },
+              );
+            }),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _DrawerItem {
+  const _DrawerItem({
+    required this.route,
+    required this.icon,
+    required this.label,
+  });
+
+  final String route;
+  final IconData icon;
+  final String label;
+}
