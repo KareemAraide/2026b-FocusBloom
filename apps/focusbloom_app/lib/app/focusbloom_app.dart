@@ -8,7 +8,9 @@ import '../features/home/presentation/home_screen.dart';
 import '../features/settings/presentation/user_settings_screen.dart';
 import '../features/shop/presentation/shop_screen.dart';
 import '../features/timer/presentation/timer_screen.dart';
+import '../shared/data/user_gold_service.dart';
 import '../shared/navigation/app_routes.dart';
+import '../shared/state/app_gold_store.dart';
 
 class FocusBloomApp extends StatelessWidget {
   const FocusBloomApp({
@@ -18,6 +20,8 @@ class FocusBloomApp extends StatelessWidget {
     this.currentUserGetter,
     this.sessionValidator,
     this.signOutAction,
+    this.loadGoldForUser,
+    this.clearGoldLocal,
   });
 
   final Stream<User?>? authStateChanges;
@@ -25,6 +29,8 @@ class FocusBloomApp extends StatelessWidget {
   final User? Function()? currentUserGetter;
   final Future<bool> Function()? sessionValidator;
   final Future<void> Function()? signOutAction;
+  final Future<void> Function(String? uid)? loadGoldForUser;
+  final void Function()? clearGoldLocal;
 
   @override
   Widget build(BuildContext context) {
@@ -51,6 +57,9 @@ class FocusBloomApp extends StatelessWidget {
             currentUserGetter ?? (() => FirebaseAuth.instance.currentUser),
         sessionValidator: sessionValidator,
         signOutAction: signOutAction ?? (() => FirebaseAuth.instance.signOut()),
+        loadGoldForUser:
+            loadGoldForUser ?? UserGoldService.instance.ensureAndLoadForUser,
+        clearGoldLocal: clearGoldLocal ?? AppGoldStore.instance.reset,
       ),
     );
   }
@@ -64,6 +73,8 @@ class AuthSessionGate extends StatefulWidget {
     required this.currentUserGetter,
     this.sessionValidator,
     required this.signOutAction,
+    required this.loadGoldForUser,
+    required this.clearGoldLocal,
   });
 
   final Stream<User?> authStateChanges;
@@ -71,6 +82,8 @@ class AuthSessionGate extends StatefulWidget {
   final User? Function() currentUserGetter;
   final Future<bool> Function()? sessionValidator;
   final Future<void> Function() signOutAction;
+  final Future<void> Function(String? uid) loadGoldForUser;
+  final void Function() clearGoldLocal;
 
   @override
   State<AuthSessionGate> createState() => _AuthSessionGateState();
@@ -93,7 +106,12 @@ class _AuthSessionGateState extends State<AuthSessionGate> {
               _validateCurrentSession(currentUser));
       if (!isValid) {
         await widget.signOutAction();
+        widget.clearGoldLocal();
+      } else {
+        await widget.loadGoldForUser(currentUser.uid);
       }
+    } else {
+      widget.clearGoldLocal();
     }
 
     if (!mounted) return;
