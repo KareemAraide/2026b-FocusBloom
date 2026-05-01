@@ -1,8 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
+import '../features/calendar/presentation/calendar_screen.dart';
 import '../features/auth/presentation/login_screen.dart';
+import '../features/history/presentation/history_screen.dart';
 import '../features/home/presentation/home_screen.dart';
+import '../features/settings/presentation/user_settings_screen.dart';
+import '../features/shop/presentation/shop_screen.dart';
+import '../features/timer/presentation/timer_screen.dart';
+import '../shared/navigation/app_routes.dart';
 
 class FocusBloomApp extends StatelessWidget {
   const FocusBloomApp({
@@ -29,11 +35,20 @@ class FocusBloomApp extends StatelessWidget {
         colorScheme: ColorScheme.fromSeed(seedColor: Colors.teal),
         useMaterial3: true,
       ),
+      routes: {
+        AppRoutes.home: (_) => const HomeScreen(),
+        AppRoutes.calendar: (_) => const CalendarScreen(),
+        AppRoutes.timer: (_) => const TimerScreen(),
+        AppRoutes.shop: (_) => const ShopScreen(),
+        AppRoutes.history: (_) => const HistoryScreen(),
+        AppRoutes.settings: (_) => const UserSettingsScreen(),
+      },
       home: AuthSessionGate(
         authStateChanges:
             authStateChanges ?? FirebaseAuth.instance.authStateChanges(),
         signedInHome: signedInHome ?? const HomeScreen(),
-        currentUserGetter: currentUserGetter ?? (() => FirebaseAuth.instance.currentUser),
+        currentUserGetter:
+            currentUserGetter ?? (() => FirebaseAuth.instance.currentUser),
         sessionValidator: sessionValidator,
         signOutAction: signOutAction ?? (() => FirebaseAuth.instance.signOut()),
       ),
@@ -74,7 +89,8 @@ class _AuthSessionGateState extends State<AuthSessionGate> {
     final currentUser = widget.currentUserGetter();
     if (currentUser != null) {
       final isValid =
-          await (widget.sessionValidator?.call() ?? _validateCurrentSession(currentUser));
+          await (widget.sessionValidator?.call() ??
+              _validateCurrentSession(currentUser));
       if (!isValid) {
         await widget.signOutAction();
       }
