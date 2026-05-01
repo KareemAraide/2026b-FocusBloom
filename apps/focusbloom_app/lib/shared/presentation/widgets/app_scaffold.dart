@@ -11,12 +11,14 @@ class AppScaffold extends StatelessWidget {
     required this.currentRoute,
     required this.body,
     this.goldAmount,
+    this.popToRootOnBack = true,
   });
 
   final String title;
   final String currentRoute;
   final Widget body;
   final int? goldAmount;
+  final bool popToRootOnBack;
 
   @override
   Widget build(BuildContext context) {
@@ -38,7 +40,11 @@ class AppScaffold extends StatelessWidget {
       canPop: isHome,
       onPopInvokedWithResult: (didPop, result) {
         if (didPop || isHome) return;
-        Navigator.of(context).popUntil((route) => route.isFirst);
+        if (popToRootOnBack) {
+          Navigator.of(context).popUntil((route) => route.isFirst);
+        } else {
+          Navigator.of(context).pop();
+        }
       },
       child: Scaffold(
         appBar: AppBar(

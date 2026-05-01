@@ -7,6 +7,7 @@ import '../../../shared/data/user_gold_service.dart';
 import '../../../shared/state/app_gold_store.dart';
 import '../../../shared/navigation/app_routes.dart';
 import '../../../shared/presentation/widgets/app_scaffold.dart';
+import '../../../shared/presentation/widgets/focus_mode_bar.dart';
 
 class TimerScreen extends StatefulWidget {
   const TimerScreen({super.key});
@@ -305,7 +306,7 @@ class _TimerScreenState extends State<TimerScreen> {
             ),
           ),
           SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(16, 18, 16, 24),
+            padding: const EdgeInsets.fromLTRB(16, 18, 16, 116),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -505,53 +506,19 @@ class _TimerScreenState extends State<TimerScreen> {
                           ),
                   ),
                 ),
-                const SizedBox(height: 20),
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 12,
-                    ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Focus Mode',
-                                style: theme.textTheme.titleMedium?.copyWith(
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                _blockedApps.isEmpty
-                                    ? 'No blocked apps selected'
-                                    : '${_blockedApps.length} apps selected',
-                                style: theme.textTheme.bodySmall,
-                              ),
-                            ],
-                          ),
-                        ),
-                        Switch(
-                          value: _focusModeEnabled,
-                          onChanged: (value) {
-                            setState(() {
-                              _focusModeEnabled = value;
-                            });
-                          },
-                        ),
-                        IconButton(
-                          onPressed: _openFocusModeSettings,
-                          icon: const Icon(Icons.tune_rounded),
-                          tooltip: 'Focus mode settings (mock)',
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
               ],
+            ),
+          ),
+          FocusModeBarAnchor(
+            child: FocusModeBar(
+              enabled: _focusModeEnabled,
+              blockedCount: _blockedApps.length,
+              onToggle: (value) {
+                setState(() {
+                  _focusModeEnabled = value;
+                });
+              },
+              onSettings: _openFocusModeSettings,
             ),
           ),
         ],
