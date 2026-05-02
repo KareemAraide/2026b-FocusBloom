@@ -105,6 +105,8 @@ class FocusTaskTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
     final now = DateTime.now();
     final isDeadlineOverdue =
         !task.completed &&
@@ -112,89 +114,142 @@ class FocusTaskTile extends StatelessWidget {
         task.deadlineAt!.isBefore(now);
 
     return Card(
-      child: ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-        leading: Checkbox(
-          value: task.completed,
-          onChanged: (value) {
-            if (value == null) return;
-            onToggleComplete(value);
-          },
-        ),
-        title: InkWell(
-          borderRadius: BorderRadius.circular(8),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  formatTaskTitle(task.title),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+      elevation: 0,
+      margin: const EdgeInsets.symmetric(horizontal: 4, vertical: 5),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: colorScheme.outlineVariant.withValues(alpha: 0.5)),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(10, 10, 8, 10),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Checkbox(
+                  value: task.completed,
+                  onChanged: (value) {
+                    if (value == null) return;
+                    onToggleComplete(value);
+                  },
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  '${_formatTime24(task.startAt)} - ${_formatTime24(task.endAt)}'
-                  ' • ${_formatDuration(task.workTimeSeconds)}',
-                ),
-                if (task.deadlineAt != null || (categoryName?.isNotEmpty ?? false))
-                  Padding(
-                    padding: const EdgeInsets.only(top: 2),
-                    child: Wrap(
-                      spacing: 6,
-                      runSpacing: 4,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      formatTaskTitle(task.title),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Row(
                       children: [
-                        if (categoryName?.isNotEmpty ?? false)
-                          ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 170),
-                            child: _metaPill(
-                              context: context,
-                              text: categoryName!,
+                        Icon(
+                          Icons.schedule_rounded,
+                          size: 16,
+                          color: colorScheme.primary,
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            '${_formatTime24(task.startAt)} - ${_formatTime24(task.endAt)}'
+                            ' • ${_formatDuration(task.workTimeSeconds)}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              fontWeight: FontWeight.w600,
+                              color: colorScheme.onSurfaceVariant,
                             ),
                           ),
-                        if (task.deadlineAt != null)
-                          ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 210),
-                            child: _metaPill(
-                              context: context,
-                              text: 'Deadline ${_formatDateTime(task.deadlineAt!)}',
-                              textColor: isDeadlineOverdue
-                                  ? Theme.of(context).colorScheme.error
-                                  : null,
-                              fontWeight: isDeadlineOverdue
-                                  ? FontWeight.w700
-                                  : null,
-                              backgroundColor: isDeadlineOverdue
-                                  ? Theme.of(
-                                      context,
-                                    ).colorScheme.error.withValues(alpha: 0.1)
-                                  : null,
-                            ),
-                          ),
+                        ),
                       ],
                     ),
-                  ),
-                if (task.description.isNotEmpty) ...[
-                  const SizedBox(height: 2),
-                  Text(task.description),
-                ],
-              ],
-            ),
+                    if (task.description.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          color: colorScheme.surfaceContainerLow,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Text(
+                          task.description,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colorScheme.onSurfaceVariant,
+                            height: 1.25,
+                          ),
+                        ),
+                      ),
+                    ],
+                    if (task.deadlineAt != null || (categoryName?.isNotEmpty ?? false))
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          children: [
+                            if (categoryName?.isNotEmpty ?? false)
+                              ConstrainedBox(
+                                constraints: const BoxConstraints(maxWidth: 170),
+                                child: _metaPill(
+                                  context: context,
+                                  text: categoryName!,
+                                ),
+                              ),
+                            if (task.deadlineAt != null)
+                              ConstrainedBox(
+                                constraints: const BoxConstraints(maxWidth: 210),
+                                child: _metaPill(
+                                  context: context,
+                                  text:
+                                      'Deadline ${_formatDateTime(task.deadlineAt!)}',
+                                  textColor: isDeadlineOverdue
+                                      ? colorScheme.error
+                                      : null,
+                                  fontWeight: isDeadlineOverdue
+                                      ? FontWeight.w700
+                                      : null,
+                                  backgroundColor: isDeadlineOverdue
+                                      ? colorScheme.error.withValues(alpha: 0.1)
+                                      : null,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              if (onEdit != null || onDelete != null)
+                Builder(
+                  builder: (menuContext) {
+                    return IconButton(
+                      visualDensity: VisualDensity.compact,
+                      tooltip: 'Task options',
+                      icon: const Icon(Icons.more_vert),
+                      onPressed: () => _openRowMenu(menuContext),
+                    );
+                  },
+                ),
+            ],
           ),
         ),
-        trailing: (onEdit != null || onDelete != null)
-            ? Builder(
-                builder: (menuContext) {
-                  return IconButton(
-                    tooltip: 'Task options',
-                    icon: const Icon(Icons.more_vert),
-                    onPressed: () => _openRowMenu(menuContext),
-                  );
-                },
-              )
-            : null,
       ),
     );
   }

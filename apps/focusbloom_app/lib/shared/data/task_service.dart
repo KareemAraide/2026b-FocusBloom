@@ -100,6 +100,7 @@ class TaskService {
           ? null
           : Timestamp.fromDate(draft.deadlineAt!),
       'completed': false,
+      'completedAt': null,
       'createdAt': now,
       'updatedAt': now,
     });
@@ -150,6 +151,7 @@ class TaskService {
     }
     final patch = <String, dynamic>{
       'completed': completed,
+      'completedAt': completed ? FieldValue.serverTimestamp() : null,
       'updatedAt': FieldValue.serverTimestamp(),
     };
     if (actualFocusMinutes != null) {
