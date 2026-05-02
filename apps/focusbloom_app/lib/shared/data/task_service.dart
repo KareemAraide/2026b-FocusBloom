@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
+import 'category_service.dart';
 import '../models/focus_task.dart';
 
 class TaskService {
@@ -82,6 +83,10 @@ class TaskService {
     if (uid == null || uid.isEmpty) {
       throw StateError('User is not authenticated.');
     }
+    await CategoryService.instance.ensureDefaultCategory();
+    final resolvedCategoryId = await CategoryService.instance.ensureCategoryForTask(
+      preferredId: draft.categoryId,
+    );
     final now = FieldValue.serverTimestamp();
     await _tasksForUser(uid).add({
       'title': draft.title.trim(),
@@ -90,6 +95,10 @@ class TaskService {
       'endAt': Timestamp.fromDate(draft.endAt),
       'workTimeSeconds': draft.workTimeSeconds,
       'workTimeMinutes': draft.workTimeMinutes,
+      'categoryId': resolvedCategoryId,
+      'deadlineAt': draft.deadlineAt == null
+          ? null
+          : Timestamp.fromDate(draft.deadlineAt!),
       'completed': false,
       'createdAt': now,
       'updatedAt': now,
@@ -104,6 +113,9 @@ class TaskService {
     if (uid == null || uid.isEmpty) {
       throw StateError('User is not authenticated.');
     }
+    final resolvedCategoryId = await CategoryService.instance.ensureCategoryForTask(
+      preferredId: draft.categoryId,
+    );
     await _tasksForUser(uid).doc(taskId).set({
       'title': draft.title.trim(),
       'description': draft.description.trim(),
@@ -111,6 +123,10 @@ class TaskService {
       'endAt': Timestamp.fromDate(draft.endAt),
       'workTimeSeconds': draft.workTimeSeconds,
       'workTimeMinutes': draft.workTimeMinutes,
+      'categoryId': resolvedCategoryId,
+      'deadlineAt': draft.deadlineAt == null
+          ? null
+          : Timestamp.fromDate(draft.deadlineAt!),
       'updatedAt': FieldValue.serverTimestamp(),
     }, SetOptions(merge: true));
   }

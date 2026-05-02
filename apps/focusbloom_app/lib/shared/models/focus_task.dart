@@ -1,5 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import 'task_category.dart';
+
 class FocusTask {
   const FocusTask({
     required this.id,
@@ -8,6 +10,8 @@ class FocusTask {
     required this.startAt,
     required this.endAt,
     required this.workTimeSeconds,
+    required this.categoryId,
+    this.deadlineAt,
     required this.completed,
     this.createdAt,
     this.updatedAt,
@@ -19,6 +23,8 @@ class FocusTask {
   final DateTime startAt;
   final DateTime endAt;
   final int workTimeSeconds;
+  final String categoryId;
+  final DateTime? deadlineAt;
   int get workTimeMinutes => (workTimeSeconds / 60).ceil();
   final bool completed;
   final DateTime? createdAt;
@@ -31,6 +37,8 @@ class FocusTask {
     DateTime? startAt,
     DateTime? endAt,
     int? workTimeSeconds,
+    String? categoryId,
+    DateTime? deadlineAt,
     bool? completed,
     DateTime? createdAt,
     DateTime? updatedAt,
@@ -42,6 +50,8 @@ class FocusTask {
       startAt: startAt ?? this.startAt,
       endAt: endAt ?? this.endAt,
       workTimeSeconds: workTimeSeconds ?? this.workTimeSeconds,
+      categoryId: categoryId ?? this.categoryId,
+      deadlineAt: deadlineAt ?? this.deadlineAt,
       completed: completed ?? this.completed,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
@@ -73,6 +83,10 @@ class FocusTask {
       startAt: startAt,
       endAt: endAt,
       workTimeSeconds: seconds,
+      categoryId: ((data['categoryId'] as String?)?.trim().isNotEmpty ?? false)
+          ? (data['categoryId'] as String).trim()
+          : kDefaultCategoryId,
+      deadlineAt: _readTimestamp(data['deadlineAt']),
       completed: data['completed'] == true,
       createdAt: _readTimestamp(data['createdAt']),
       updatedAt: _readTimestamp(data['updatedAt']),
@@ -94,6 +108,8 @@ class TaskDraft {
     required this.startAt,
     required this.endAt,
     required this.workTimeSeconds,
+    required this.categoryId,
+    this.deadlineAt,
   });
 
   final String title;
@@ -101,5 +117,7 @@ class TaskDraft {
   final DateTime startAt;
   final DateTime endAt;
   final int workTimeSeconds;
+  final String categoryId;
+  final DateTime? deadlineAt;
   int get workTimeMinutes => (workTimeSeconds / 60).ceil();
 }
