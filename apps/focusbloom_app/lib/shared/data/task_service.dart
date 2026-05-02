@@ -143,7 +143,7 @@ class TaskService {
   Future<void> setCompleted({
     required String taskId,
     required bool completed,
-    int? actualFocusMinutes,
+    double? actualFocusMinutes,
   }) async {
     final uid = _uid;
     if (uid == null || uid.isEmpty) {
@@ -155,7 +155,7 @@ class TaskService {
       'updatedAt': FieldValue.serverTimestamp(),
     };
     if (actualFocusMinutes != null) {
-      patch['actualFocusMinutes'] = actualFocusMinutes;
+      patch['actualFocusMinutes'] = FieldValue.increment(actualFocusMinutes);
     }
     await _tasksForUser(uid).doc(taskId).set(patch, SetOptions(merge: true));
   }

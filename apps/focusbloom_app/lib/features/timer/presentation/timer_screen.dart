@@ -34,6 +34,12 @@ class _TimerScreenState extends State<TimerScreen> {
   String? _linkedTaskId;
   String? _linkedTaskTitle;
 
+  static const double _stopKeepOpenMultiplier = 0.6;
+  static const double _stopCompleteMultiplier = 0.8;
+  static const double _fullCompleteMultiplier = 1.0;
+
+  bool get _hasLinkedTask => _linkedTaskId != null && _linkedTaskId!.isNotEmpty;
+
   @override
   void initState() {
     super.initState();
@@ -148,7 +154,7 @@ class _TimerScreenState extends State<TimerScreen> {
     });
   }
 
-  void _stopTimer() {
+  void _resetTimerState() {
     _timer?.cancel();
     setState(() {
       _hasStarted = false;
@@ -158,19 +164,126 @@ class _TimerScreenState extends State<TimerScreen> {
     });
   }
 
+  double _elapsedSecondsSoFar() {
+    final elapsedMillis =
+        _initialDuration.inMilliseconds - _remainingDuration.inMilliseconds;
+    if (elapsedMillis <= 0) return 0;
+    return elapsedMillis / 1000.0;
+  }
+
+  Future<void> _applyLinkedTaskProgress({
+    required bool markCompleted,
+    required double elapsedSeconds,
+  }) async {
+    final linkedTaskId = _linkedTaskId;
+    if (linkedTaskId == null || linkedTaskId.isEmpty) return;
+    await TaskService.instance.setCompleted(
+      taskId: linkedTaskId,
+      completed: markCompleted,
+      actualFocusMinutes: elapsedSeconds / 60.0,
+    );
+  }
+
+  Future<void> _stopAndKeepOpen(double elapsedSeconds) async {
+    final hasLinkedTask = _hasLinkedTask;
+    try {
+      if (hasLinkedTask) {
+        await _applyLinkedTaskProgress(
+          markCompleted: false,
+          elapsedSeconds: elapsedSeconds,
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        _showMessage('Could not save linked task focus progress.');
+      }
+    }
+
+    final earnedGold = await UserGoldService.instance.awardGoldForFocusSeconds(
+      elapsedSeconds,
+      multiplier: _stopKeepOpenMultiplier,
+    );
+
+    if (!mounted) return;
+    _resetTimerState();
+    if (hasLinkedTask) {
+      _showMessage(
+        'Session stopped. Task kept open. You earned ${earnedGold.toStringAsFixed(2)} gold.',
+      );
+    } else {
+      _showMessage(
+        'Session stopped. You earned ${earnedGold.toStringAsFixed(2)} gold.',
+      );
+    }
+  }
+
+  Future<void> _stopAndCompleteTask(double elapsedSeconds) async {
+    final hasLinkedTask = _hasLinkedTask;
+    try {
+      if (hasLinkedTask) {
+        await _applyLinkedTaskProgress(
+          markCompleted: true,
+          elapsedSeconds: elapsedSeconds,
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        _showMessage('Could not complete linked task.');
+      }
+    }
+
+    final earnedGold = await UserGoldService.instance.awardGoldForFocusSeconds(
+      elapsedSeconds,
+      multiplier: _stopCompleteMultiplier,
+    );
+
+    if (!mounted) return;
+    _confettiController.play();
+    _resetTimerState();
+    await _showCompletionCelebration(
+      earnedGold: earnedGold,
+      linkedTaskCompleted: hasLinkedTask,
+    );
+  }
+
+  Future<void> _onStopKeepOpenPressed() async {
+    if (!_hasStarted) {
+      _resetTimerState();
+      return;
+    }
+    final elapsedSeconds = _elapsedSecondsSoFar();
+    if (elapsedSeconds <= 0) {
+      _resetTimerState();
+      return;
+    }
+    await _stopAndKeepOpen(elapsedSeconds);
+  }
+
+  Future<void> _onStopCompletePressed() async {
+    if (!_hasStarted) {
+      _resetTimerState();
+      return;
+    }
+    final elapsedSeconds = _elapsedSecondsSoFar();
+    if (elapsedSeconds <= 0) {
+      _resetTimerState();
+      return;
+    }
+    await _stopAndCompleteTask(elapsedSeconds);
+  }
+
   Future<void> _completeTimer({required double elapsedSeconds}) async {
     final earnedGold = await UserGoldService.instance.awardGoldForFocusSeconds(
       elapsedSeconds,
+      multiplier: _fullCompleteMultiplier,
     );
 
     final linkedTaskId = _linkedTaskId;
     if (linkedTaskId != null && linkedTaskId.isNotEmpty) {
       try {
-        final focusMinutes = (elapsedSeconds / 60.0).ceil();
-        await TaskService.instance.setCompleted(
-          taskId: linkedTaskId,
-          completed: true,
-          actualFocusMinutes: focusMinutes,
+        await _applyLinkedTaskProgress(
+          markCompleted: true,
+          elapsedSeconds: elapsedSeconds,
         );
       } catch (_) {
         if (mounted) {
@@ -182,20 +295,26 @@ class _TimerScreenState extends State<TimerScreen> {
     _confettiController.play();
 
     if (!mounted) return;
-    setState(() {
-      _hasStarted = false;
-      _isRunning = false;
-      _initialDuration = Duration.zero;
-      _remainingDuration = Duration.zero;
-    });
+    _resetTimerState();
 
+    await _showCompletionCelebration(
+      earnedGold: earnedGold,
+      linkedTaskCompleted: linkedTaskId != null,
+    );
+  }
+
+  Future<void> _showCompletionCelebration({
+    required double earnedGold,
+    required bool linkedTaskCompleted,
+  }) async {
+    if (!mounted) return;
     await showDialog<void>(
       context: context,
       builder: (dialogContext) {
         return AlertDialog(
           title: const Text('Great job!'),
           content: Text(
-            linkedTaskId == null
+            !linkedTaskCompleted
                 ? 'You earned ${earnedGold.toStringAsFixed(2)} gold.'
                 : 'Task completed and ${earnedGold.toStringAsFixed(2)} gold earned.',
           ),
@@ -337,7 +456,7 @@ class _TimerScreenState extends State<TimerScreen> {
             ),
           ),
           SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(16, 18, 16, 116),
+            padding: const EdgeInsets.fromLTRB(16, 18, 16, 146),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -525,21 +644,10 @@ class _TimerScreenState extends State<TimerScreen> {
                         ? Align(
                             key: const ValueKey('stop-area'),
                             alignment: Alignment.topCenter,
-                            child: FilledButton.icon(
-                              style: FilledButton.styleFrom(
-                                backgroundColor: Colors.red.shade600,
-                                foregroundColor: Colors.white,
-                                padding: const EdgeInsets.symmetric(
-                                  vertical: 14,
-                                  horizontal: 18,
-                                ),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(14),
-                                ),
-                              ),
-                              onPressed: _stopTimer,
-                              icon: const Icon(Icons.stop_circle_outlined),
-                              label: const Text('Stop'),
+                            child: _StopActionButtons(
+                              hasLinkedTask: _hasLinkedTask,
+                              onStopKeepOpen: _onStopKeepOpenPressed,
+                              onStopComplete: _onStopCompletePressed,
                             ),
                           )
                         : Container(
@@ -578,6 +686,57 @@ class _TimerScreenState extends State<TimerScreen> {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _StopActionButtons extends StatelessWidget {
+  const _StopActionButtons({
+    required this.hasLinkedTask,
+    required this.onStopKeepOpen,
+    required this.onStopComplete,
+  });
+
+  final bool hasLinkedTask;
+  final VoidCallback onStopKeepOpen;
+  final VoidCallback onStopComplete;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        FilledButton.icon(
+          style: FilledButton.styleFrom(
+            backgroundColor: Colors.red.shade600,
+            foregroundColor: Colors.white,
+            padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 18),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+            ),
+          ),
+          onPressed: onStopKeepOpen,
+          icon: const Icon(Icons.stop_circle_outlined),
+          label: Text(
+            hasLinkedTask
+                ? 'Stop (Keep Task Open)'
+                : 'Stop (Keep Session Open)',
+          ),
+        ),
+        const SizedBox(height: 10),
+        FilledButton.icon(
+          style: FilledButton.styleFrom(
+            padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 18),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          ),
+          onPressed: onStopComplete,
+          icon: const Icon(Icons.check_circle_outline),
+          label: Text(
+            hasLinkedTask ? 'Stop & Complete Task' : 'Stop & Complete Session',
+          ),
+        ),
+      ],
     );
   }
 }
