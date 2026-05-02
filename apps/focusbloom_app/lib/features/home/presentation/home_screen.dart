@@ -1,14 +1,18 @@
 import 'package:flutter/material.dart';
 
+import '../../../shared/data/category_service.dart';
 import '../../../shared/data/task_service.dart';
 import '../../../shared/models/focus_task.dart';
+import '../../../shared/models/task_category.dart';
+import '../../../shared/models/task_list_filter.dart';
 import '../../../shared/models/timer_launch_request.dart';
+import '../../../shared/navigation/app_route_observer.dart';
 import '../../../shared/navigation/app_routes.dart';
 import '../../../shared/presentation/widgets/app_scaffold.dart';
-import '../../../shared/presentation/widgets/focus_task_tile.dart';
+import '../../../shared/presentation/widgets/grouped_task_list_view.dart';
 import '../../../shared/presentation/widgets/task_timer_action_sheet.dart';
+import '../../../shared/presentation/widgets/task_filters_sheet.dart';
 import '../../../shared/state/focus_mode_store.dart';
-import '../../../shared/utils/task_ordering.dart';
 import '../../calendar/presentation/day_task_list_screen.dart';
 import '../../calendar/presentation/task_editor_dialog.dart';
 
@@ -19,11 +23,58 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class _HomeScreenState extends State<HomeScreen> with RouteAware {
   final ScrollController _todayTasksScrollController = ScrollController();
+  TaskListFilter _filter = const TaskListFilter();
+  PageRoute<dynamic>? _subscribedRoute;
+  late final DateTime _today;
+  late final Stream<List<FocusTask>> _todayTasksStream;
+
+  @override
+  void initState() {
+    super.initState();
+    final now = DateTime.now();
+    _today = DateTime(now.year, now.month, now.day);
+    _todayTasksStream = TaskService.instance.watchTasksForDay(_today);
+    CategoryService.instance.ensureDefaultCategory();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    if (route is PageRoute<dynamic> && route != _subscribedRoute) {
+      if (_subscribedRoute != null) {
+        appRouteObserver.unsubscribe(this);
+      }
+      _subscribedRoute = route;
+      appRouteObserver.subscribe(this, route);
+    }
+  }
+
+  bool get _isFilterDefault =>
+      _filter.completion == CompletionFilter.all && _filter.categoryIds.isEmpty;
+
+  void _resetFilterIfNeeded() {
+    if (_isFilterDefault || !mounted) return;
+    setState(() {
+      _filter = const TaskListFilter();
+    });
+  }
+
+  @override
+  void didPush() {
+    _resetFilterIfNeeded();
+  }
+
+  @override
+  void didPopNext() {
+    _resetFilterIfNeeded();
+  }
 
   @override
   void dispose() {
+    appRouteObserver.unsubscribe(this);
     _todayTasksScrollController.dispose();
     super.dispose();
   }
@@ -61,6 +112,8 @@ class _HomeScreenState extends State<HomeScreen> {
         startAt: task.startAt,
         endAt: task.endAt,
         workTimeSeconds: task.workTimeSeconds,
+        categoryId: task.categoryId,
+        deadlineAt: task.deadlineAt,
       ),
     );
     if (draft == null) return;
@@ -147,12 +200,10 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
     void openTodayTasks() {
       Navigator.of(context).push(
         MaterialPageRoute<void>(
-          builder: (_) => DayTaskListScreen(selectedDate: today),
+          builder: (_) => DayTaskListScreen(selectedDate: _today),
         ),
       );
     }
@@ -209,13 +260,16 @@ class _HomeScreenState extends State<HomeScreen> {
               child: Padding(
                 padding: const EdgeInsets.all(12),
                 child: StreamBuilder<List<FocusTask>>(
-                  stream: TaskService.instance.watchTasksForDay(today),
+                  stream: _todayTasksStream,
                   builder: (context, snapshot) {
                     if (snapshot.hasError) {
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          _todayHeader(theme, openTodayTasks),
+                          _todayHeader(
+                            theme,
+                            openTodayTasks,
+                          ),
                           const SizedBox(height: 10),
                           Text(
                             'Could not load today\'s tasks.',
@@ -231,7 +285,10 @@ class _HomeScreenState extends State<HomeScreen> {
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          _todayHeader(theme, openTodayTasks),
+                          _todayHeader(
+                            theme,
+                            openTodayTasks,
+                          ),
                           const SizedBox(height: 10),
                           const Center(child: CircularProgressIndicator()),
                         ],
@@ -239,44 +296,55 @@ class _HomeScreenState extends State<HomeScreen> {
                     }
 
                     final tasks = snapshot.data ?? const <FocusTask>[];
-                    final sortedTasks = orderTasksForDisplay(tasks);
+                    return StreamBuilder<List<TaskCategory>>(
+                      stream: CategoryService.instance.watchCategories(),
+                      builder: (context, categorySnapshot) {
+                        final categories =
+                            categorySnapshot.data ?? const <TaskCategory>[];
+                        final categoriesById = {
+                          for (final category in categories) category.id: category,
+                        };
 
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        _todayHeader(theme, openTodayTasks),
-                        const SizedBox(height: 10),
-                        if (tasks.isEmpty)
-                          const ListTile(
-                            dense: true,
-                            leading: Icon(Icons.event_note_outlined),
-                            title: Text('No tasks for today'),
-                          )
-                        else
-                          SizedBox(
-                            height: 280,
-                            child: Scrollbar(
-                              controller: _todayTasksScrollController,
-                              thumbVisibility: true,
-                              child: ListView.builder(
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            _todayHeader(
+                              theme,
+                              openTodayTasks,
+                            ),
+                            const SizedBox(height: 10),
+                            SizedBox(
+                              height: 320,
+                              child: Scrollbar(
                                 controller: _todayTasksScrollController,
-                                itemCount: sortedTasks.length,
-                                itemBuilder: (context, index) {
-                                  final task = sortedTasks[index];
-                                  return FocusTaskTile(
-                                    key: ValueKey(task.id),
-                                    task: task,
-                                    onTap: () => _openTaskActions(task),
-                                    onToggleComplete: (value) =>
-                                        _toggleComplete(task, value),
-                                    onEdit: () => _openEditTask(task),
-                                    onDelete: () => _deleteTask(task),
-                                  );
-                                },
+                                thumbVisibility: true,
+                                child: GroupedTaskListView(
+                                  controller: _todayTasksScrollController,
+                                  tasks: tasks,
+                                  categoriesById: categoriesById,
+                                  filter: _filter,
+                                  emptyMessage: 'No tasks for today',
+                                  onOpenFilters: () async {
+                                    final next = await showTaskFiltersSheet(
+                                      context: context,
+                                      current: _filter,
+                                      categories: categories,
+                                    );
+                                    if (next == null || !mounted) return;
+                                    setState(() {
+                                      _filter = next;
+                                    });
+                                  },
+                                  onTaskTap: _openTaskActions,
+                                  onToggleComplete: _toggleComplete,
+                                  onEdit: _openEditTask,
+                                  onDelete: _deleteTask,
+                                ),
                               ),
                             ),
-                          ),
-                      ],
+                          ],
+                        );
+                      },
                     );
                   },
                 ),
@@ -289,7 +357,10 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _todayHeader(ThemeData theme, VoidCallback onTap) {
+  Widget _todayHeader(
+    ThemeData theme,
+    VoidCallback onTap,
+  ) {
     return InkWell(
       borderRadius: BorderRadius.circular(8),
       onTap: onTap,
@@ -297,15 +368,21 @@ class _HomeScreenState extends State<HomeScreen> {
         padding: const EdgeInsets.symmetric(vertical: 4),
         child: Row(
           children: [
-            Text(
-              'Today\'s Tasks',
-              style: theme.textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.w700,
-                decoration: TextDecoration.underline,
+            Expanded(
+              child: Row(
+                children: [
+                  Text(
+                    'Today\'s Tasks',
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      decoration: TextDecoration.underline,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  const Icon(Icons.open_in_new_rounded, size: 16),
+                ],
               ),
             ),
-            const SizedBox(width: 6),
-            const Icon(Icons.open_in_new_rounded, size: 16),
           ],
         ),
       ),

@@ -1,7 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../../shared/data/category_service.dart';
 import '../../../shared/models/focus_task.dart';
+import '../../../shared/models/task_category.dart';
 
 Future<TaskDraft?> showTaskEditorDialog({
   required BuildContext context,
@@ -39,12 +43,18 @@ class _TaskEditorDialogState extends State<_TaskEditorDialog> {
 
   late DateTime _startAt;
   late DateTime _endAt;
+  DateTime? _deadlineAt;
+  bool _isLoadingCategories = true;
+  List<TaskCategory> _categories = const <TaskCategory>[];
+  String? _selectedCategoryId;
+  StreamSubscription<List<TaskCategory>>? _categoriesSubscription;
 
   @override
   void initState() {
     super.initState();
     final baseDraft = widget.initialDraft;
     _startAt = baseDraft?.startAt ?? widget.initialStartAt;
+    _deadlineAt = baseDraft?.deadlineAt;
 
     _titleController = TextEditingController(text: baseDraft?.title ?? '');
     _descriptionController = TextEditingController(
@@ -60,16 +70,60 @@ class _TaskEditorDialogState extends State<_TaskEditorDialog> {
     _setWorkFromDuration(initialDuration);
 
     _endAt = _startAt.add(_readWorkDuration());
+    _selectedCategoryId = baseDraft?.categoryId;
+    _bindCategories();
   }
 
   @override
   void dispose() {
+    _categoriesSubscription?.cancel();
     _titleController.dispose();
     _descriptionController.dispose();
     _hoursController.dispose();
     _minutesController.dispose();
     _secondsController.dispose();
     super.dispose();
+  }
+
+  Future<void> _bindCategories() async {
+    try {
+      await CategoryService.instance.ensureDefaultCategory();
+      _categoriesSubscription = CategoryService.instance.watchCategories().listen((
+        categories,
+      ) {
+        if (!mounted) return;
+        setState(() {
+          _categories = categories;
+          _isLoadingCategories = false;
+          _selectedCategoryId = _resolveSelectedCategoryId(
+            selectedId: _selectedCategoryId,
+            categories: categories,
+          );
+        });
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _isLoadingCategories = false;
+      });
+    }
+  }
+
+  String _resolveSelectedCategoryId({
+    required String? selectedId,
+    required List<TaskCategory> categories,
+  }) {
+    final current = selectedId?.trim();
+    if (current != null && current.isNotEmpty) {
+      final exists = categories.any((category) => category.id == current);
+      if (exists) return current;
+    }
+    final defaultExists = categories.any(
+      (category) => category.id == kDefaultCategoryId,
+    );
+    if (defaultExists) return kDefaultCategoryId;
+    if (categories.isNotEmpty) return categories.first.id;
+    return kDefaultCategoryId;
   }
 
   String _formatDate(DateTime date) {
@@ -192,6 +246,341 @@ class _TaskEditorDialogState extends State<_TaskEditorDialog> {
     });
   }
 
+  Future<void> _pickDeadline() async {
+    final now = DateTime.now();
+    final base = _deadlineAt ?? _startAt;
+    final pickedDate = await showDatePicker(
+      context: context,
+      initialDate: base,
+      firstDate: DateTime(now.year - 2),
+      lastDate: DateTime(now.year + 5),
+    );
+    if (pickedDate == null) return;
+
+    final pickedTime = await _show24hPicker(
+      TimeOfDay(hour: base.hour, minute: base.minute),
+    );
+    if (pickedTime == null) return;
+
+    setState(() {
+      _deadlineAt = DateTime(
+        pickedDate.year,
+        pickedDate.month,
+        pickedDate.day,
+        pickedTime.hour,
+        pickedTime.minute,
+      );
+    });
+  }
+
+  Future<void> _createCategoryFlow() async {
+    final controller = TextEditingController();
+    final createdName = await showDialog<String>(
+      context: context,
+      builder: (context) {
+        return AlertDialog(
+          title: const Text('Create Category'),
+          content: TextField(
+            controller: controller,
+            autofocus: true,
+            decoration: const InputDecoration(
+              labelText: 'Category name',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () =>
+                  Navigator.of(context).pop(controller.text.trim()),
+              child: const Text('Create'),
+            ),
+          ],
+        );
+      },
+    );
+    final name = createdName?.trim() ?? '';
+    if (name.isEmpty) return;
+
+    try {
+      final category = await CategoryService.instance.createCategory(name);
+      if (!mounted) return;
+      setState(() {
+        _selectedCategoryId = category.id;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Could not create category.')));
+    }
+  }
+
+  Future<void> _renameCategory(TaskCategory category) async {
+    final controller = TextEditingController(text: category.name);
+    final newName = await showDialog<String>(
+      context: context,
+      builder: (context) {
+        return AlertDialog(
+          title: const Text('Rename Category'),
+          content: TextField(
+            controller: controller,
+            autofocus: true,
+            decoration: const InputDecoration(
+              labelText: 'Category name',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () =>
+                  Navigator.of(context).pop(controller.text.trim()),
+              child: const Text('Save'),
+            ),
+          ],
+        );
+      },
+    );
+    final name = newName?.trim() ?? '';
+    if (name.isEmpty) return;
+
+    try {
+      await CategoryService.instance.renameCategory(
+        categoryId: category.id,
+        rawName: name,
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Could not rename category.')));
+    }
+  }
+
+  Future<void> _deleteCategory(
+    TaskCategory category,
+    List<TaskCategory> currentCategories,
+  ) async {
+    if (currentCategories.length <= 1) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('At least one category is required.')),
+      );
+      return;
+    }
+
+    final candidateTargets = currentCategories
+        .where((item) => item.id != category.id)
+        .toList(growable: false);
+    if (candidateTargets.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('No target category available.')),
+      );
+      return;
+    }
+
+    bool deleteTasksInCategory = false;
+    String migrateToCategoryId = candidateTargets.first.id;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              title: const Text('Delete Category'),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Delete "${category.name}" tasks handling:'),
+                  const SizedBox(height: 8),
+                  SegmentedButton<bool>(
+                    segments: const [
+                      ButtonSegment<bool>(
+                        value: false,
+                        label: Text('Migrate tasks'),
+                      ),
+                      ButtonSegment<bool>(
+                        value: true,
+                        label: Text('Delete tasks'),
+                      ),
+                    ],
+                    selected: {deleteTasksInCategory},
+                    onSelectionChanged: (selected) {
+                      setDialogState(() {
+                        deleteTasksInCategory = selected.first;
+                      });
+                    },
+                  ),
+                  if (!deleteTasksInCategory)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4, bottom: 8),
+                      child: DropdownButtonFormField<String>(
+                        initialValue: migrateToCategoryId,
+                        decoration: const InputDecoration(
+                          labelText: 'Target category',
+                          border: OutlineInputBorder(),
+                        ),
+                        items: candidateTargets
+                            .map(
+                              (target) => DropdownMenuItem<String>(
+                                value: target.id,
+                                child: Text(target.name),
+                              ),
+                            )
+                            .toList(growable: false),
+                        onChanged: (value) {
+                          if (value == null) return;
+                          setDialogState(() {
+                            migrateToCategoryId = value;
+                          });
+                        },
+                      ),
+                    ),
+                  if (!deleteTasksInCategory)
+                    const Text(
+                      'Tasks will move to selected category before deletion.',
+                    )
+                  else
+                    const Text('All tasks in this category will be deleted.'),
+                  const SizedBox(height: 8),
+                  Text(
+                    'This action deletes the category.',
+                    style: Theme.of(
+                      context,
+                    ).textTheme.bodySmall?.copyWith(color: Colors.red),
+                  ),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(false),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.of(context).pop(true),
+                  child: const Text('Delete'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+    if (confirmed != true) return;
+
+    try {
+      await CategoryService.instance.deleteCategoryWithAction(
+        categoryId: category.id,
+        deleteTasksInCategory: deleteTasksInCategory,
+        migrateToCategoryId: deleteTasksInCategory ? null : migrateToCategoryId,
+      );
+      if (!mounted) return;
+      if (_selectedCategoryId == category.id) {
+        setState(() {
+          _selectedCategoryId = kDefaultCategoryId;
+        });
+      }
+    } catch (error) {
+      if (!mounted) return;
+      final text = error is StateError
+          ? error.message
+          : 'Could not delete category.';
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+    }
+  }
+
+  Future<void> _openManageCategories() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) {
+        return StreamBuilder<List<TaskCategory>>(
+          stream: CategoryService.instance.watchCategories(),
+          builder: (context, snapshot) {
+            final modalCategories = snapshot.data ?? const <TaskCategory>[];
+            return SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Manage Categories',
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                    const SizedBox(height: 12),
+                    if (modalCategories.isEmpty)
+                      const ListTile(
+                        dense: true,
+                        title: Text('No categories'),
+                      )
+                    else
+                      SizedBox(
+                        height: 280,
+                        child: ListView.builder(
+                          itemCount: modalCategories.length,
+                          itemBuilder: (context, index) {
+                            final category = modalCategories[index];
+                            final canDelete = modalCategories.length > 1;
+                            return ListTile(
+                              title: Text(category.name),
+                              subtitle: category.isDefault
+                                  ? const Text('Default')
+                                  : null,
+                              trailing: Wrap(
+                                spacing: 4,
+                                children: [
+                                  IconButton(
+                                    tooltip: 'Rename',
+                                    onPressed: () => _renameCategory(category),
+                                    icon: const Icon(Icons.edit_outlined),
+                                  ),
+                                  IconButton(
+                                    tooltip: canDelete
+                                        ? 'Delete'
+                                        : 'At least one category is required',
+                                    onPressed: canDelete
+                                        ? () => _deleteCategory(
+                                            category,
+                                            modalCategories,
+                                          )
+                                        : null,
+                                    icon: const Icon(Icons.delete_outline),
+                                  ),
+                                ],
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    const SizedBox(height: 8),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: FilledButton.icon(
+                        onPressed: _createCategoryFlow,
+                        icon: const Icon(Icons.add),
+                        label: const Text('Create Category'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
   String? _validateWorkParts() {
     final hours = int.tryParse(_hoursController.text.trim());
     final minutes = int.tryParse(_minutesController.text.trim());
@@ -237,6 +626,8 @@ class _TaskEditorDialogState extends State<_TaskEditorDialog> {
         startAt: _startAt,
         endAt: resolvedEndAt,
         workTimeSeconds: workSeconds,
+        categoryId: _selectedCategoryId ?? kDefaultCategoryId,
+        deadlineAt: _deadlineAt,
       ),
     );
   }
@@ -297,11 +688,89 @@ class _TaskEditorDialogState extends State<_TaskEditorDialog> {
                 TextFormField(
                   controller: _descriptionController,
                   decoration: const InputDecoration(
-                    labelText: 'Description',
+                    labelText: 'Description (Optional)',
                     border: OutlineInputBorder(),
                   ),
                   minLines: 2,
                   maxLines: 4,
+                ),
+                const SizedBox(height: 12),
+                if (_isLoadingCategories)
+                  const LinearProgressIndicator()
+                else
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Expanded(
+                        child: DropdownButtonFormField<String>(
+                          initialValue: _categories.any(
+                            (category) => category.id == _selectedCategoryId,
+                          )
+                              ? _selectedCategoryId
+                              : null,
+                          decoration: const InputDecoration(
+                            labelText: 'Category',
+                            border: OutlineInputBorder(),
+                          ),
+                          items: [
+                            ..._categories.map(
+                              (category) => DropdownMenuItem<String>(
+                                value: category.id,
+                                child: Text(category.name),
+                              ),
+                            ),
+                            const DropdownMenuItem<String>(
+                              value: '__create__',
+                              child: Text('+ Create category'),
+                            ),
+                          ],
+                          onChanged: (value) async {
+                            if (value == null) return;
+                            if (value == '__create__') {
+                              await _createCategoryFlow();
+                              return;
+                            }
+                            setState(() {
+                              _selectedCategoryId = value;
+                            });
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      IconButton(
+                        tooltip: 'Manage categories',
+                        onPressed: _openManageCategories,
+                        icon: const Icon(Icons.tune_rounded),
+                      ),
+                    ],
+                  ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: _pickDeadline,
+                        icon: const Icon(Icons.flag_outlined),
+                        label: Text(
+                          _deadlineAt == null
+                              ? 'Set Deadline (Optional)'
+                              : 'Deadline ${_formatDate(_deadlineAt!)} ${_formatTime24(_deadlineAt!)}',
+                        ),
+                      ),
+                    ),
+                    if (_deadlineAt != null) ...[
+                      const SizedBox(width: 8),
+                      IconButton(
+                        tooltip: 'Clear deadline',
+                        onPressed: () {
+                          setState(() {
+                            _deadlineAt = null;
+                          });
+                        },
+                        icon: const Icon(Icons.clear),
+                      ),
+                    ],
+                  ],
                 ),
                 const SizedBox(height: 12),
                 Row(
@@ -339,7 +808,7 @@ class _TaskEditorDialogState extends State<_TaskEditorDialog> {
                 Align(
                   alignment: Alignment.centerLeft,
                   child: Text(
-                    'Work time (HH MM SS)',
+                    'Work Time',
                     style: Theme.of(context).textTheme.labelLarge,
                   ),
                 ),

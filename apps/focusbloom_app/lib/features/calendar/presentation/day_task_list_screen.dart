@@ -1,15 +1,19 @@
 import 'package:flutter/material.dart';
 
+import '../../../shared/data/category_service.dart';
 import '../../../shared/data/task_service.dart';
 import '../../../shared/models/focus_task.dart';
+import '../../../shared/models/task_category.dart';
+import '../../../shared/models/task_list_filter.dart';
 import '../../../shared/models/timer_launch_request.dart';
+import '../../../shared/navigation/app_route_observer.dart';
 import '../../../shared/navigation/app_routes.dart';
 import '../../../shared/presentation/widgets/app_add_task_fab.dart';
 import '../../../shared/presentation/widgets/app_scaffold.dart';
-import '../../../shared/presentation/widgets/focus_task_tile.dart';
+import '../../../shared/presentation/widgets/grouped_task_list_view.dart';
 import '../../../shared/presentation/widgets/task_timer_action_sheet.dart';
+import '../../../shared/presentation/widgets/task_filters_sheet.dart';
 import '../../../shared/state/focus_mode_store.dart';
-import '../../../shared/utils/task_ordering.dart';
 import 'task_editor_dialog.dart';
 
 class DayTaskListScreen extends StatefulWidget {
@@ -26,7 +30,8 @@ class DayTaskListScreen extends StatefulWidget {
   State<DayTaskListScreen> createState() => _DayTaskListScreenState();
 }
 
-class _DayTaskListScreenState extends State<DayTaskListScreen> {
+class _DayTaskListScreenState extends State<DayTaskListScreen>
+    with RouteAware {
   static const List<String> _monthNames = <String>[
     'January',
     'February',
@@ -43,10 +48,34 @@ class _DayTaskListScreenState extends State<DayTaskListScreen> {
   ];
 
   bool _didAutoOpenCreate = false;
+  TaskListFilter _filter = const TaskListFilter();
+  PageRoute<dynamic>? _subscribedRoute;
+  late final DateTime _dayStart;
+  late final Stream<List<FocusTask>> _dayTasksStream;
+
+  @override
+  void initState() {
+    super.initState();
+    _dayStart = DateTime(
+      widget.selectedDate.year,
+      widget.selectedDate.month,
+      widget.selectedDate.day,
+    );
+    _dayTasksStream = TaskService.instance.watchTasksForDay(_dayStart);
+    CategoryService.instance.ensureDefaultCategory();
+  }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    if (route is PageRoute<dynamic> && route != _subscribedRoute) {
+      if (_subscribedRoute != null) {
+        appRouteObserver.unsubscribe(this);
+      }
+      _subscribedRoute = route;
+      appRouteObserver.subscribe(this, route);
+    }
     if (!widget.openCreateOnOpen || _didAutoOpenCreate) return;
     _didAutoOpenCreate = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -55,11 +84,31 @@ class _DayTaskListScreenState extends State<DayTaskListScreen> {
     });
   }
 
-  DateTime get _dayStart => DateTime(
-    widget.selectedDate.year,
-    widget.selectedDate.month,
-    widget.selectedDate.day,
-  );
+  bool get _isFilterDefault =>
+      _filter.completion == CompletionFilter.all && _filter.categoryIds.isEmpty;
+
+  void _resetFilterIfNeeded() {
+    if (_isFilterDefault || !mounted) return;
+    setState(() {
+      _filter = const TaskListFilter();
+    });
+  }
+
+  @override
+  void didPush() {
+    _resetFilterIfNeeded();
+  }
+
+  @override
+  void didPopNext() {
+    _resetFilterIfNeeded();
+  }
+
+  @override
+  void dispose() {
+    appRouteObserver.unsubscribe(this);
+    super.dispose();
+  }
 
   DateTime _defaultStartAtNowOrSelectedDay() {
     final now = DateTime.now();
@@ -109,6 +158,8 @@ class _DayTaskListScreenState extends State<DayTaskListScreen> {
         startAt: task.startAt,
         endAt: task.endAt,
         workTimeSeconds: task.workTimeSeconds,
+        categoryId: task.categoryId,
+        deadlineAt: task.deadlineAt,
       ),
     );
     if (draft == null) return;
@@ -208,7 +259,7 @@ class _DayTaskListScreenState extends State<DayTaskListScreen> {
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 88),
               child: StreamBuilder<List<FocusTask>>(
-                stream: TaskService.instance.watchTasksForDay(_dayStart),
+                stream: _dayTasksStream,
                 builder: (context, snapshot) {
                   if (snapshot.hasError) {
                     return Center(
@@ -226,30 +277,41 @@ class _DayTaskListScreenState extends State<DayTaskListScreen> {
                   }
 
                   final tasks = snapshot.data ?? const <FocusTask>[];
-                  if (tasks.isEmpty) {
-                    return Center(
-                      child: Text(
-                        'No tasks for this day yet.',
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    );
-                  }
-                  final sortedTasks = orderTasksForDisplay(tasks);
+                  return StreamBuilder<List<TaskCategory>>(
+                    stream: CategoryService.instance.watchCategories(),
+                    builder: (context, categorySnapshot) {
+                      final categories = categorySnapshot.data ?? const <TaskCategory>[];
+                      final categoriesById = {
+                        for (final category in categories) category.id: category,
+                      };
 
-                  return ListView.separated(
-                    itemCount: sortedTasks.length,
-                    separatorBuilder: (_, index) => const SizedBox(height: 10),
-                    itemBuilder: (context, index) {
-                      final task = sortedTasks[index];
-                      return FocusTaskTile(
-                        task: task,
-                        onTap: () => _openTaskActions(task),
-                        onToggleComplete: (value) =>
-                            _toggleComplete(task, value),
-                        onEdit: () => _openEdit(task),
-                        onDelete: () => _delete(task),
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Expanded(
+                            child: GroupedTaskListView(
+                              tasks: tasks,
+                              categoriesById: categoriesById,
+                              filter: _filter,
+                              emptyMessage: 'No tasks for this day yet.',
+                              onOpenFilters: () async {
+                                final next = await showTaskFiltersSheet(
+                                  context: context,
+                                  current: _filter,
+                                  categories: categories,
+                                );
+                                if (next == null || !mounted) return;
+                                setState(() {
+                                  _filter = next;
+                                });
+                              },
+                              onTaskTap: _openTaskActions,
+                              onToggleComplete: _toggleComplete,
+                              onEdit: _openEdit,
+                              onDelete: _delete,
+                            ),
+                          ),
+                        ],
                       );
                     },
                   );

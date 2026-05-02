@@ -10,6 +10,7 @@ import '../features/shop/presentation/shop_screen.dart';
 import '../features/timer/presentation/timer_screen.dart';
 import '../shared/data/user_gold_service.dart';
 import '../shared/models/timer_launch_request.dart';
+import '../shared/navigation/app_route_observer.dart';
 import '../shared/navigation/app_routes.dart';
 import '../shared/state/app_gold_store.dart';
 
@@ -63,6 +64,7 @@ class FocusBloomApp extends StatelessWidget {
         }
         return null;
       },
+      navigatorObservers: [appRouteObserver],
       home: AuthSessionGate(
         authStateChanges:
             authStateChanges ?? FirebaseAuth.instance.authStateChanges(),
