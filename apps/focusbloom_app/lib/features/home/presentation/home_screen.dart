@@ -2,9 +2,13 @@ import 'package:flutter/material.dart';
 
 import '../../../shared/data/task_service.dart';
 import '../../../shared/models/focus_task.dart';
+import '../../../shared/models/timer_launch_request.dart';
 import '../../../shared/navigation/app_routes.dart';
 import '../../../shared/presentation/widgets/app_scaffold.dart';
 import '../../../shared/presentation/widgets/focus_task_tile.dart';
+import '../../../shared/presentation/widgets/task_timer_action_sheet.dart';
+import '../../../shared/state/focus_mode_store.dart';
+import '../../../shared/utils/task_ordering.dart';
 import '../../calendar/presentation/day_task_list_screen.dart';
 import '../../calendar/presentation/task_editor_dialog.dart';
 
@@ -16,10 +20,35 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
+  final ScrollController _todayTasksScrollController = ScrollController();
+
+  @override
+  void dispose() {
+    _todayTasksScrollController.dispose();
+    super.dispose();
+  }
+
   void _showMessage(String message) {
     ScaffoldMessenger.of(
       context,
     ).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _openCreateTodayTask() async {
+    final now = DateTime.now();
+    final draft = await showTaskEditorDialog(
+      context: context,
+      initialStartAt: now,
+    );
+    if (draft == null) return;
+    try {
+      await TaskService.instance.createTask(draft);
+      if (!mounted) return;
+      _showMessage('Task created.');
+    } catch (_) {
+      if (!mounted) return;
+      _showMessage('Could not create task.');
+    }
   }
 
   Future<void> _openEditTask(FocusTask task) async {
@@ -31,7 +60,7 @@ class _HomeScreenState extends State<HomeScreen> {
         description: task.description,
         startAt: task.startAt,
         endAt: task.endAt,
-        workTimeMinutes: task.workTimeMinutes,
+        workTimeSeconds: task.workTimeSeconds,
       ),
     );
     if (draft == null) return;
@@ -65,6 +94,53 @@ class _HomeScreenState extends State<HomeScreen> {
     } catch (_) {
       if (!mounted) return;
       _showMessage('Could not delete task.');
+    }
+  }
+
+  Future<void> _openTaskActions(FocusTask task) async {
+    final action = await showTaskTimerActionSheet(
+      context: context,
+      task: task,
+      onToggleComplete: (value) => _toggleComplete(task, value),
+      onEdit: () => _openEditTask(task),
+    );
+    if (action == null) return;
+    if (action == TaskActionResult.delete) {
+      await _deleteTask(task);
+      return;
+    }
+
+    try {
+      final latestTask = await TaskService.instance.getTaskById(task.id);
+      if (latestTask == null) {
+        if (!mounted) return;
+        _showMessage('This task no longer exists.');
+        return;
+      }
+      if (latestTask.completed) {
+        if (!mounted) return;
+        _showMessage('This task is already completed.');
+        return;
+      }
+      if (latestTask.workTimeSeconds <= 0) {
+        if (!mounted) return;
+        _showMessage('Task work time must be greater than 0.');
+        return;
+      }
+      if (!mounted) return;
+      await Navigator.of(context).pushNamed(
+        AppRoutes.timer,
+        arguments: TimerLaunchRequest(
+          taskId: latestTask.id,
+          taskTitle: latestTask.title,
+          totalSeconds: latestTask.workTimeSeconds,
+          startImmediately: true,
+          focusModeEnabled: FocusModeStore.instance.enabled,
+        ),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      _showMessage('Could not start timer from this task.');
     }
   }
 
@@ -118,6 +194,12 @@ class _HomeScreenState extends State<HomeScreen> {
                       icon: const Icon(Icons.play_circle_outline),
                       label: const Text('Start Focus Timer'),
                     ),
+                    const SizedBox(height: 8),
+                    OutlinedButton.icon(
+                      onPressed: _openCreateTodayTask,
+                      icon: const Icon(Icons.playlist_add_rounded),
+                      label: const Text('Create Today Task'),
+                    ),
                   ],
                 ),
               ),
@@ -157,6 +239,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     }
 
                     final tasks = snapshot.data ?? const <FocusTask>[];
+                    final sortedTasks = orderTasksForDisplay(tasks);
 
                     return Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -173,15 +256,17 @@ class _HomeScreenState extends State<HomeScreen> {
                           SizedBox(
                             height: 280,
                             child: Scrollbar(
+                              controller: _todayTasksScrollController,
                               thumbVisibility: true,
                               child: ListView.builder(
-                                itemCount: tasks.length,
+                                controller: _todayTasksScrollController,
+                                itemCount: sortedTasks.length,
                                 itemBuilder: (context, index) {
-                                  final task = tasks[index];
+                                  final task = sortedTasks[index];
                                   return FocusTaskTile(
                                     key: ValueKey(task.id),
                                     task: task,
-                                    onTap: () => _openEditTask(task),
+                                    onTap: () => _openTaskActions(task),
                                     onToggleComplete: (value) =>
                                         _toggleComplete(task, value),
                                     onEdit: () => _openEditTask(task),

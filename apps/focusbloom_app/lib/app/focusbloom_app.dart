@@ -9,6 +9,7 @@ import '../features/settings/presentation/user_settings_screen.dart';
 import '../features/shop/presentation/shop_screen.dart';
 import '../features/timer/presentation/timer_screen.dart';
 import '../shared/data/user_gold_service.dart';
+import '../shared/models/timer_launch_request.dart';
 import '../shared/navigation/app_routes.dart';
 import '../shared/state/app_gold_store.dart';
 
@@ -22,6 +23,7 @@ class FocusBloomApp extends StatelessWidget {
     this.signOutAction,
     this.loadGoldForUser,
     this.clearGoldLocal,
+    this.stopGoldSync,
   });
 
   final Stream<User?>? authStateChanges;
@@ -31,6 +33,7 @@ class FocusBloomApp extends StatelessWidget {
   final Future<void> Function()? signOutAction;
   final Future<void> Function(String? uid)? loadGoldForUser;
   final void Function()? clearGoldLocal;
+  final void Function()? stopGoldSync;
 
   @override
   Widget build(BuildContext context) {
@@ -44,10 +47,21 @@ class FocusBloomApp extends StatelessWidget {
       routes: {
         AppRoutes.home: (_) => const HomeScreen(),
         AppRoutes.calendar: (_) => const CalendarScreen(),
-        AppRoutes.timer: (_) => const TimerScreen(),
         AppRoutes.shop: (_) => const ShopScreen(),
         AppRoutes.history: (_) => const HistoryScreen(),
         AppRoutes.settings: (_) => const UserSettingsScreen(),
+      },
+      onGenerateRoute: (settings) {
+        if (settings.name == AppRoutes.timer) {
+          final launchRequest = settings.arguments is TimerLaunchRequest
+              ? settings.arguments as TimerLaunchRequest
+              : null;
+          return MaterialPageRoute<void>(
+            settings: settings,
+            builder: (_) => TimerScreen(launchRequest: launchRequest),
+          );
+        }
+        return null;
       },
       home: AuthSessionGate(
         authStateChanges:
@@ -60,6 +74,7 @@ class FocusBloomApp extends StatelessWidget {
         loadGoldForUser:
             loadGoldForUser ?? UserGoldService.instance.ensureAndLoadForUser,
         clearGoldLocal: clearGoldLocal ?? AppGoldStore.instance.reset,
+        stopGoldSync: stopGoldSync ?? UserGoldService.instance.stopGoldSync,
       ),
     );
   }
@@ -75,6 +90,7 @@ class AuthSessionGate extends StatefulWidget {
     required this.signOutAction,
     required this.loadGoldForUser,
     required this.clearGoldLocal,
+    required this.stopGoldSync,
   });
 
   final Stream<User?> authStateChanges;
@@ -84,6 +100,7 @@ class AuthSessionGate extends StatefulWidget {
   final Future<void> Function() signOutAction;
   final Future<void> Function(String? uid) loadGoldForUser;
   final void Function() clearGoldLocal;
+  final void Function() stopGoldSync;
 
   @override
   State<AuthSessionGate> createState() => _AuthSessionGateState();
@@ -106,11 +123,13 @@ class _AuthSessionGateState extends State<AuthSessionGate> {
               _validateCurrentSession(currentUser));
       if (!isValid) {
         await widget.signOutAction();
+        widget.stopGoldSync();
         widget.clearGoldLocal();
       } else {
         await widget.loadGoldForUser(currentUser.uid);
       }
     } else {
+      widget.stopGoldSync();
       widget.clearGoldLocal();
     }
 

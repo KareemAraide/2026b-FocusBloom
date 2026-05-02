@@ -3,14 +3,19 @@ import 'dart:async';
 import 'package:confetti/confetti.dart';
 import 'package:flutter/material.dart';
 
+import '../../../shared/data/task_service.dart';
 import '../../../shared/data/user_gold_service.dart';
-import '../../../shared/state/app_gold_store.dart';
+import '../../../shared/models/timer_launch_request.dart';
 import '../../../shared/navigation/app_routes.dart';
 import '../../../shared/presentation/widgets/app_scaffold.dart';
 import '../../../shared/presentation/widgets/focus_mode_bar.dart';
+import '../../../shared/presentation/widgets/focus_mode_settings_dialog.dart';
+import '../../../shared/state/focus_mode_store.dart';
 
 class TimerScreen extends StatefulWidget {
-  const TimerScreen({super.key});
+  const TimerScreen({super.key, this.launchRequest});
+
+  final TimerLaunchRequest? launchRequest;
 
   @override
   State<TimerScreen> createState() => _TimerScreenState();
@@ -18,23 +23,16 @@ class TimerScreen extends StatefulWidget {
 
 class _TimerScreenState extends State<TimerScreen> {
   static const double _numpadPanelHeight = 288;
-  static const List<String> _mockApps = <String>[
-    'Instagram',
-    'TikTok',
-    'YouTube',
-    'X',
-    'Facebook',
-  ];
 
   late final ConfettiController _confettiController;
   Timer? _timer;
   bool _hasStarted = false;
   bool _isRunning = false;
-  bool _focusModeEnabled = false;
   String _inputDigits = '';
   Duration _initialDuration = Duration.zero;
   Duration _remainingDuration = Duration.zero;
-  Set<String> _blockedApps = <String>{};
+  String? _linkedTaskId;
+  String? _linkedTaskTitle;
 
   @override
   void initState() {
@@ -42,6 +40,7 @@ class _TimerScreenState extends State<TimerScreen> {
     _confettiController = ConfettiController(
       duration: const Duration(seconds: 2),
     );
+    _applyLaunchRequest(widget.launchRequest);
   }
 
   @override
@@ -49,6 +48,25 @@ class _TimerScreenState extends State<TimerScreen> {
     _timer?.cancel();
     _confettiController.dispose();
     super.dispose();
+  }
+
+  void _applyLaunchRequest(TimerLaunchRequest? request) {
+    if (request == null) return;
+
+    final normalizedSeconds = request.totalSeconds < 0
+        ? 0
+        : request.totalSeconds;
+    _linkedTaskId = request.taskId;
+    _linkedTaskTitle = request.taskTitle;
+    _inputDigits = _digitsFromDuration(Duration(seconds: normalizedSeconds));
+    FocusModeStore.instance.setEnabled(request.focusModeEnabled);
+
+    if (!request.startImmediately) return;
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _startOrResumeTimer();
+    });
   }
 
   Duration get _enteredDuration => _durationFromDigits(_inputDigits);
@@ -62,13 +80,37 @@ class _TimerScreenState extends State<TimerScreen> {
     return (done / _initialDuration.inMilliseconds).clamp(0.0, 1.0);
   }
 
-  void _startOrResumeTimer() {
+  Future<void> _startOrResumeTimer() async {
     if (!_hasStarted) {
       final entered = _enteredDuration;
       if (entered == Duration.zero) {
         _showMessage('Please enter timer duration first.');
         return;
       }
+
+      if (_linkedTaskId != null) {
+        try {
+          final linkedTask = await TaskService.instance.getTaskById(
+            _linkedTaskId!,
+          );
+          if (linkedTask == null) {
+            if (!mounted) return;
+            _showMessage('This task no longer exists.');
+            return;
+          }
+          if (linkedTask.completed) {
+            if (!mounted) return;
+            _showMessage('This task is already completed.');
+            return;
+          }
+        } catch (_) {
+          if (!mounted) return;
+          _showMessage('Could not verify task before starting timer.');
+          return;
+        }
+      }
+
+      if (!mounted) return;
       setState(() {
         _hasStarted = true;
         _isRunning = true;
@@ -117,9 +159,26 @@ class _TimerScreenState extends State<TimerScreen> {
   }
 
   Future<void> _completeTimer({required double elapsedSeconds}) async {
-    final earnedGold = elapsedSeconds / 60.0;
-    AppGoldStore.instance.addGold(earnedGold);
-    await UserGoldService.instance.persistCurrentUserGold();
+    final earnedGold = await UserGoldService.instance.awardGoldForFocusSeconds(
+      elapsedSeconds,
+    );
+
+    final linkedTaskId = _linkedTaskId;
+    if (linkedTaskId != null && linkedTaskId.isNotEmpty) {
+      try {
+        final focusMinutes = (elapsedSeconds / 60.0).ceil();
+        await TaskService.instance.setCompleted(
+          taskId: linkedTaskId,
+          completed: true,
+          actualFocusMinutes: focusMinutes,
+        );
+      } catch (_) {
+        if (mounted) {
+          _showMessage('Task was not marked as complete.');
+        }
+      }
+    }
+
     _confettiController.play();
 
     if (!mounted) return;
@@ -132,17 +191,22 @@ class _TimerScreenState extends State<TimerScreen> {
 
     await showDialog<void>(
       context: context,
-      builder: (context) {
+      builder: (dialogContext) {
         return AlertDialog(
           title: const Text('Great job!'),
           content: Text(
-            'Congratulations for completing a task.\n'
-            'You earned ${earnedGold.toStringAsFixed(2)} gold.',
+            linkedTaskId == null
+                ? 'You earned ${earnedGold.toStringAsFixed(2)} gold.'
+                : 'Task completed and ${earnedGold.toStringAsFixed(2)} gold earned.',
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text('OK'),
+              onPressed: () {
+                Navigator.of(dialogContext).pop();
+                if (!mounted) return;
+                Navigator.of(context).popUntil((route) => route.isFirst);
+              },
+              child: const Text('OK, go back to Home page'),
             ),
           ],
         );
@@ -175,6 +239,14 @@ class _TimerScreenState extends State<TimerScreen> {
     final minutes = int.parse(padded.substring(2, 4));
     final seconds = int.parse(padded.substring(4, 6));
     return Duration(hours: hours, minutes: minutes, seconds: seconds);
+  }
+
+  String _digitsFromDuration(Duration duration) {
+    final totalSeconds = duration.inSeconds < 0 ? 0 : duration.inSeconds;
+    final hours = (totalSeconds ~/ 3600).toString().padLeft(2, '0');
+    final minutes = ((totalSeconds % 3600) ~/ 60).toString().padLeft(2, '0');
+    final seconds = (totalSeconds % 60).toString().padLeft(2, '0');
+    return '$hours$minutes$seconds';
   }
 
   String _formatWordDuration(Duration duration) {
@@ -212,55 +284,14 @@ class _TimerScreenState extends State<TimerScreen> {
   }
 
   Future<void> _openFocusModeSettings() async {
-    final local = <String>{..._blockedApps};
-    await showDialog<void>(
+    final store = FocusModeStore.instance;
+    final selected = await showFocusModeSettingsDialog(
       context: context,
-      builder: (context) {
-        return StatefulBuilder(
-          builder: (context, setDialogState) {
-            return AlertDialog(
-              title: const Text('Focus Mode Apps (Mock)'),
-              content: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: _mockApps.map((app) {
-                    return CheckboxListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(app),
-                      value: local.contains(app),
-                      onChanged: (selected) {
-                        setDialogState(() {
-                          if (selected == true) {
-                            local.add(app);
-                          } else {
-                            local.remove(app);
-                          }
-                        });
-                      },
-                    );
-                  }).toList(),
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  child: const Text('Cancel'),
-                ),
-                FilledButton(
-                  onPressed: () {
-                    setState(() {
-                      _blockedApps = local;
-                    });
-                    Navigator.of(context).pop();
-                  },
-                  child: const Text('Save'),
-                ),
-              ],
-            );
-          },
-        );
-      },
+      availableApps: FocusModeStore.mockApps,
+      initiallyBlockedApps: store.blockedApps,
     );
+    if (selected == null) return;
+    store.setBlockedApps(selected);
   }
 
   @override
@@ -328,48 +359,70 @@ class _TimerScreenState extends State<TimerScreen> {
                       width: 1.1,
                     ),
                   ),
-                  child: Row(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      SizedBox(
-                        width: 74,
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          child: Icon(Icons.access_time_rounded, color: accent),
-                        ),
-                      ),
-                      Expanded(
-                        child: Text(
-                          topDurationText,
-                          textAlign: TextAlign.center,
-                          style: theme.textTheme.headlineSmall?.copyWith(
-                            color: titleColor,
-                            fontWeight: FontWeight.w800,
-                            fontFamily: 'monospace',
+                      if (_linkedTaskTitle != null &&
+                          _linkedTaskTitle!.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Text(
+                            'Task: $_linkedTaskTitle',
+                            style: theme.textTheme.labelLarge?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                              fontWeight: FontWeight.w700,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                           ),
                         ),
-                      ),
-                      SizedBox(
-                        width: 74,
-                        child: Align(
-                          alignment: Alignment.centerRight,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 6,
-                            ),
-                            decoration: BoxDecoration(
-                              color: accent.withValues(alpha: 0.14),
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                            child: Text(
-                              '$percent%',
-                              style: theme.textTheme.titleSmall?.copyWith(
+                      Row(
+                        children: [
+                          SizedBox(
+                            width: 74,
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: Icon(
+                                Icons.access_time_rounded,
                                 color: accent,
-                                fontWeight: FontWeight.w700,
                               ),
                             ),
                           ),
-                        ),
+                          Expanded(
+                            child: Text(
+                              topDurationText,
+                              textAlign: TextAlign.center,
+                              style: theme.textTheme.headlineSmall?.copyWith(
+                                color: titleColor,
+                                fontWeight: FontWeight.w800,
+                                fontFamily: 'monospace',
+                              ),
+                            ),
+                          ),
+                          SizedBox(
+                            width: 74,
+                            child: Align(
+                              alignment: Alignment.centerRight,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 6,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: accent.withValues(alpha: 0.14),
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(
+                                  '$percent%',
+                                  style: theme.textTheme.titleSmall?.copyWith(
+                                    color: accent,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                   ),
@@ -510,15 +563,17 @@ class _TimerScreenState extends State<TimerScreen> {
             ),
           ),
           FocusModeBarAnchor(
-            child: FocusModeBar(
-              enabled: _focusModeEnabled,
-              blockedCount: _blockedApps.length,
-              onToggle: (value) {
-                setState(() {
-                  _focusModeEnabled = value;
-                });
+            child: AnimatedBuilder(
+              animation: FocusModeStore.instance,
+              builder: (context, child) {
+                final store = FocusModeStore.instance;
+                return FocusModeBar(
+                  enabled: store.enabled,
+                  blockedCount: store.blockedCount,
+                  onToggle: store.setEnabled,
+                  onSettings: _openFocusModeSettings,
+                );
               },
-              onSettings: _openFocusModeSettings,
             ),
           ),
         ],

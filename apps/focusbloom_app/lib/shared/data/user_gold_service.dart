@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'dart:async';
 
 import '../state/app_gold_store.dart';
 
@@ -10,9 +11,11 @@ class UserGoldService {
 
   CollectionReference<Map<String, dynamic>> get _users =>
       FirebaseFirestore.instance.collection('users');
+  StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _goldSub;
 
   Future<void> ensureAndLoadForUser(String? uid) async {
     if (uid == null || uid.isEmpty) {
+      stopGoldSync();
       AppGoldStore.instance.reset();
       return;
     }
@@ -57,9 +60,47 @@ class UserGoldService {
         };
         await userRef.set(patch, SetOptions(merge: true));
       }
+      startGoldSync(uid);
     } catch (_) {
       AppGoldStore.instance.setGold(0);
     }
+  }
+
+  void startGoldSync(String? uid) {
+    _goldSub?.cancel();
+    _goldSub = null;
+    if (uid == null || uid.isEmpty) {
+      AppGoldStore.instance.reset();
+      return;
+    }
+
+    _goldSub = _users.doc(uid).snapshots().listen((snapshot) {
+      final rawGold = snapshot.data()?['gold'];
+      final double gold = rawGold is num ? rawGold.toDouble() : 0;
+      AppGoldStore.instance.setGold(gold);
+    });
+  }
+
+  void stopGoldSync() {
+    _goldSub?.cancel();
+    _goldSub = null;
+  }
+
+  double goldFromFocusSeconds(double seconds) {
+    if (seconds <= 0) return 0;
+    return seconds / 60.0;
+  }
+
+  Future<double> awardGoldForFocusSeconds(double seconds) async {
+    final amount = goldFromFocusSeconds(seconds);
+    return addGold(amount);
+  }
+
+  Future<double> addGold(double amount) async {
+    if (amount <= 0) return 0;
+    AppGoldStore.instance.addGold(amount);
+    await persistCurrentUserGold();
+    return amount;
   }
 
   Future<void> persistCurrentUserGold() async {

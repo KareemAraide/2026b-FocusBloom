@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../../shared/models/focus_task.dart';
 
@@ -32,7 +33,9 @@ class _TaskEditorDialogState extends State<_TaskEditorDialog> {
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _titleController;
   late final TextEditingController _descriptionController;
-  late final TextEditingController _workMinutesController;
+  late final TextEditingController _hoursController;
+  late final TextEditingController _minutesController;
+  late final TextEditingController _secondsController;
 
   late DateTime _startAt;
   late DateTime _endAt;
@@ -42,24 +45,30 @@ class _TaskEditorDialogState extends State<_TaskEditorDialog> {
     super.initState();
     final baseDraft = widget.initialDraft;
     _startAt = baseDraft?.startAt ?? widget.initialStartAt;
-    _endAt = baseDraft?.endAt ?? _startAt.add(const Duration(minutes: 30));
-    final startMinutes =
-        baseDraft?.workTimeMinutes ?? _endAt.difference(_startAt).inMinutes;
 
     _titleController = TextEditingController(text: baseDraft?.title ?? '');
     _descriptionController = TextEditingController(
       text: baseDraft?.description ?? '',
     );
-    _workMinutesController = TextEditingController(
-      text: startMinutes.clamp(1, 24 * 60).toString(),
+
+    final initialDuration = Duration(
+      seconds: baseDraft?.workTimeSeconds ?? 1800,
     );
+    _hoursController = TextEditingController();
+    _minutesController = TextEditingController();
+    _secondsController = TextEditingController();
+    _setWorkFromDuration(initialDuration);
+
+    _endAt = _startAt.add(_readWorkDuration());
   }
 
   @override
   void dispose() {
     _titleController.dispose();
     _descriptionController.dispose();
-    _workMinutesController.dispose();
+    _hoursController.dispose();
+    _minutesController.dispose();
+    _secondsController.dispose();
     super.dispose();
   }
 
@@ -75,6 +84,38 @@ class _TaskEditorDialogState extends State<_TaskEditorDialog> {
     return '$h:$m';
   }
 
+  void _setWorkFromDuration(Duration duration) {
+    final totalSeconds = duration.inSeconds < 0 ? 0 : duration.inSeconds;
+    final hours = (totalSeconds ~/ 3600).clamp(0, 99);
+    final minutes = ((totalSeconds % 3600) ~/ 60).clamp(0, 59);
+    final seconds = (totalSeconds % 60).clamp(0, 59);
+
+    _hoursController.text = hours.toString().padLeft(2, '0');
+    _minutesController.text = minutes.toString().padLeft(2, '0');
+    _secondsController.text = seconds.toString().padLeft(2, '0');
+  }
+
+  int _readPart(TextEditingController controller) {
+    final value = int.tryParse(controller.text.trim());
+    return value ?? 0;
+  }
+
+  Duration _readWorkDuration() {
+    final hours = _readPart(_hoursController).clamp(0, 99);
+    final minutes = _readPart(_minutesController).clamp(0, 59);
+    final seconds = _readPart(_secondsController).clamp(0, 59);
+    final totalSeconds = (hours * 3600) + (minutes * 60) + seconds;
+    return totalSeconds <= 0
+        ? const Duration(minutes: 30)
+        : Duration(seconds: totalSeconds);
+  }
+
+  void _onWorkPartsChanged() {
+    setState(() {
+      _endAt = _startAt.add(_readWorkDuration());
+    });
+  }
+
   Future<void> _pickDate() async {
     final now = DateTime.now();
     final picked = await showDatePicker(
@@ -86,7 +127,7 @@ class _TaskEditorDialogState extends State<_TaskEditorDialog> {
     if (picked == null) return;
 
     setState(() {
-      final minutes = _readWorkMinutes();
+      final duration = _readWorkDuration();
       _startAt = DateTime(
         picked.year,
         picked.month,
@@ -94,7 +135,7 @@ class _TaskEditorDialogState extends State<_TaskEditorDialog> {
         _startAt.hour,
         _startAt.minute,
       );
-      _endAt = _startAt.add(Duration(minutes: minutes));
+      _endAt = _startAt.add(duration);
     });
   }
 
@@ -118,7 +159,7 @@ class _TaskEditorDialogState extends State<_TaskEditorDialog> {
     if (picked == null) return;
 
     setState(() {
-      final minutes = _readWorkMinutes();
+      final duration = _readWorkDuration();
       _startAt = DateTime(
         _startAt.year,
         _startAt.month,
@@ -126,7 +167,7 @@ class _TaskEditorDialogState extends State<_TaskEditorDialog> {
         picked.hour,
         picked.minute,
       );
-      _endAt = _startAt.add(Duration(minutes: minutes));
+      _endAt = _startAt.add(duration);
     });
   }
 
@@ -147,40 +188,82 @@ class _TaskEditorDialogState extends State<_TaskEditorDialog> {
       if (!_endAt.isAfter(_startAt)) {
         _endAt = _endAt.add(const Duration(days: 1));
       }
-      _workMinutesController.text = _endAt
-          .difference(_startAt)
-          .inMinutes
-          .toString();
+      _setWorkFromDuration(_endAt.difference(_startAt));
     });
   }
 
-  int _readWorkMinutes() {
-    final parsed = int.tryParse(_workMinutesController.text.trim());
-    if (parsed == null || parsed <= 0) {
-      return 30;
+  String? _validateWorkParts() {
+    final hours = int.tryParse(_hoursController.text.trim());
+    final minutes = int.tryParse(_minutesController.text.trim());
+    final seconds = int.tryParse(_secondsController.text.trim());
+
+    if (hours == null || minutes == null || seconds == null) {
+      return 'Work time must be numeric.';
     }
-    return parsed.clamp(1, 24 * 60);
-  }
-
-  void _onWorkMinutesChanged(String value) {
-    final parsed = int.tryParse(value.trim());
-    if (parsed == null || parsed <= 0) return;
-    setState(() {
-      _endAt = _startAt.add(Duration(minutes: parsed.clamp(1, 24 * 60)));
-    });
+    if (hours < 0 || hours > 99) {
+      return 'Hours must be 00-99.';
+    }
+    if (minutes < 0 || minutes > 59) {
+      return 'Minutes must be 00-59.';
+    }
+    if (seconds < 0 || seconds > 59) {
+      return 'Seconds must be 00-59.';
+    }
+    if ((hours * 3600) + (minutes * 60) + seconds <= 0) {
+      return 'Work time must be greater than 00:00:00.';
+    }
+    return null;
   }
 
   void _submit() {
     if (!(_formKey.currentState?.validate() ?? false)) return;
-    final minutes = _readWorkMinutes();
-    final resolvedEndAt = _startAt.add(Duration(minutes: minutes));
+
+    final workError = _validateWorkParts();
+    if (workError != null) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(workError)));
+      return;
+    }
+
+    final workDuration = _readWorkDuration();
+    final workSeconds = workDuration.inSeconds;
+    final resolvedEndAt = _startAt.add(workDuration);
+
     Navigator.of(context).pop(
       TaskDraft(
         title: _titleController.text.trim(),
         description: _descriptionController.text.trim(),
         startAt: _startAt,
         endAt: resolvedEndAt,
-        workTimeMinutes: minutes,
+        workTimeSeconds: workSeconds,
+      ),
+    );
+  }
+
+  Widget _timeBox({
+    required TextEditingController controller,
+    required String label,
+  }) {
+    return Expanded(
+      child: TextFormField(
+        controller: controller,
+        keyboardType: TextInputType.number,
+        textAlign: TextAlign.center,
+        inputFormatters: [
+          FilteringTextInputFormatter.digitsOnly,
+          LengthLimitingTextInputFormatter(2),
+        ],
+        decoration: InputDecoration(
+          labelText: label,
+          border: const OutlineInputBorder(),
+          hintText: '00',
+        ),
+        onChanged: (_) => _onWorkPartsChanged(),
+        validator: (value) {
+          if ((value ?? '').trim().isEmpty) return 'Required';
+          return null;
+        },
       ),
     );
   }
@@ -253,19 +336,28 @@ class _TaskEditorDialogState extends State<_TaskEditorDialog> {
                   ],
                 ),
                 const SizedBox(height: 12),
-                TextFormField(
-                  controller: _workMinutesController,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(
-                    labelText: 'Work time (minutes)',
-                    border: OutlineInputBorder(),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    'Work time (HH MM SS)',
+                    style: Theme.of(context).textTheme.labelLarge,
                   ),
-                  onChanged: _onWorkMinutesChanged,
-                  validator: (value) {
-                    final n = int.tryParse(value?.trim() ?? '');
-                    if (n == null || n <= 0) return 'Enter a positive number';
-                    return null;
-                  },
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    _timeBox(controller: _hoursController, label: 'HH'),
+                    const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 6),
+                      child: Text(':', style: TextStyle(fontSize: 18)),
+                    ),
+                    _timeBox(controller: _minutesController, label: 'MM'),
+                    const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 6),
+                      child: Text(':', style: TextStyle(fontSize: 18)),
+                    ),
+                    _timeBox(controller: _secondsController, label: 'SS'),
+                  ],
                 ),
               ],
             ),

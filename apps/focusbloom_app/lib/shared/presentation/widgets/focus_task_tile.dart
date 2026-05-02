@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../models/focus_task.dart';
+import '../../utils/task_title_formatter.dart';
 
 class FocusTaskTile extends StatelessWidget {
   const FocusTaskTile({
@@ -24,10 +25,14 @@ class FocusTaskTile extends StatelessWidget {
     return '$h:$m';
   }
 
-  String _formatDurationMinutes(int minutes) {
-    final h = minutes ~/ 60;
-    final m = minutes % 60;
-    return '${h.toString().padLeft(2, '0')}h ${m.toString().padLeft(2, '0')}m';
+  String _formatDuration(int seconds) {
+    final safe = seconds < 0 ? 0 : seconds;
+    final h = safe ~/ 3600;
+    final m = (safe % 3600) ~/ 60;
+    final s = safe % 60;
+    return '${h.toString().padLeft(2, '0')}h '
+        '${m.toString().padLeft(2, '0')}m '
+        '${s.toString().padLeft(2, '0')}s';
   }
 
   @override
@@ -43,12 +48,9 @@ class FocusTaskTile extends StatelessWidget {
           },
         ),
         title: Text(
-          task.title.isEmpty ? '(Untitled task)' : task.title,
+          formatTaskTitle(task.title),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: task.completed
-              ? const TextStyle(decoration: TextDecoration.lineThrough)
-              : null,
         ),
         subtitle: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -56,7 +58,7 @@ class FocusTaskTile extends StatelessWidget {
             const SizedBox(height: 4),
             Text(
               '${_formatTime24(task.startAt)} - ${_formatTime24(task.endAt)}'
-              ' • ${_formatDurationMinutes(task.workTimeMinutes)}',
+              ' • ${_formatDuration(task.workTimeSeconds)}',
             ),
             if (task.description.isNotEmpty) ...[
               const SizedBox(height: 2),
