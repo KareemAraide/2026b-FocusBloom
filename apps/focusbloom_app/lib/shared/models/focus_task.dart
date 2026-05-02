@@ -13,6 +13,7 @@ class FocusTask {
     required this.categoryId,
     this.deadlineAt,
     required this.completed,
+    this.completedAt,
     this.createdAt,
     this.updatedAt,
   });
@@ -27,6 +28,7 @@ class FocusTask {
   final DateTime? deadlineAt;
   int get workTimeMinutes => (workTimeSeconds / 60).ceil();
   final bool completed;
+  final DateTime? completedAt;
   final DateTime? createdAt;
   final DateTime? updatedAt;
 
@@ -40,6 +42,7 @@ class FocusTask {
     String? categoryId,
     DateTime? deadlineAt,
     bool? completed,
+    DateTime? completedAt,
     DateTime? createdAt,
     DateTime? updatedAt,
   }) {
@@ -53,6 +56,7 @@ class FocusTask {
       categoryId: categoryId ?? this.categoryId,
       deadlineAt: deadlineAt ?? this.deadlineAt,
       completed: completed ?? this.completed,
+      completedAt: completedAt ?? this.completedAt,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
     );
@@ -88,6 +92,7 @@ class FocusTask {
           : kDefaultCategoryId,
       deadlineAt: _readTimestamp(data['deadlineAt']),
       completed: data['completed'] == true,
+      completedAt: _readTimestamp(data['completedAt']),
       createdAt: _readTimestamp(data['createdAt']),
       updatedAt: _readTimestamp(data['updatedAt']),
     );
