@@ -37,6 +37,17 @@ class TaskService {
         );
   }
 
+  Future<FocusTask?> getTaskById(String taskId) async {
+    final uid = _uid;
+    if (uid == null || uid.isEmpty) {
+      throw StateError('User is not authenticated.');
+    }
+    final snapshot = await _tasksForUser(uid).doc(taskId).get();
+    final data = snapshot.data();
+    if (!snapshot.exists || data == null) return null;
+    return FocusTask.fromMap(id: snapshot.id, data: data);
+  }
+
   Stream<Map<DateTime, int>> watchTaskCountsForRange(
     DateTime start,
     DateTime endExclusive,
@@ -77,6 +88,7 @@ class TaskService {
       'description': draft.description.trim(),
       'startAt': Timestamp.fromDate(draft.startAt),
       'endAt': Timestamp.fromDate(draft.endAt),
+      'workTimeSeconds': draft.workTimeSeconds,
       'workTimeMinutes': draft.workTimeMinutes,
       'completed': false,
       'createdAt': now,
@@ -97,6 +109,7 @@ class TaskService {
       'description': draft.description.trim(),
       'startAt': Timestamp.fromDate(draft.startAt),
       'endAt': Timestamp.fromDate(draft.endAt),
+      'workTimeSeconds': draft.workTimeSeconds,
       'workTimeMinutes': draft.workTimeMinutes,
       'updatedAt': FieldValue.serverTimestamp(),
     }, SetOptions(merge: true));
@@ -113,14 +126,19 @@ class TaskService {
   Future<void> setCompleted({
     required String taskId,
     required bool completed,
+    int? actualFocusMinutes,
   }) async {
     final uid = _uid;
     if (uid == null || uid.isEmpty) {
       throw StateError('User is not authenticated.');
     }
-    await _tasksForUser(uid).doc(taskId).set({
+    final patch = <String, dynamic>{
       'completed': completed,
       'updatedAt': FieldValue.serverTimestamp(),
-    }, SetOptions(merge: true));
+    };
+    if (actualFocusMinutes != null) {
+      patch['actualFocusMinutes'] = actualFocusMinutes;
+    }
+    await _tasksForUser(uid).doc(taskId).set(patch, SetOptions(merge: true));
   }
 }

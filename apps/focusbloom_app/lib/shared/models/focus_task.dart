@@ -7,7 +7,7 @@ class FocusTask {
     required this.description,
     required this.startAt,
     required this.endAt,
-    required this.workTimeMinutes,
+    required this.workTimeSeconds,
     required this.completed,
     this.createdAt,
     this.updatedAt,
@@ -18,7 +18,8 @@ class FocusTask {
   final String description;
   final DateTime startAt;
   final DateTime endAt;
-  final int workTimeMinutes;
+  final int workTimeSeconds;
+  int get workTimeMinutes => (workTimeSeconds / 60).ceil();
   final bool completed;
   final DateTime? createdAt;
   final DateTime? updatedAt;
@@ -29,7 +30,7 @@ class FocusTask {
     String? description,
     DateTime? startAt,
     DateTime? endAt,
-    int? workTimeMinutes,
+    int? workTimeSeconds,
     bool? completed,
     DateTime? createdAt,
     DateTime? updatedAt,
@@ -40,7 +41,7 @@ class FocusTask {
       description: description ?? this.description,
       startAt: startAt ?? this.startAt,
       endAt: endAt ?? this.endAt,
-      workTimeMinutes: workTimeMinutes ?? this.workTimeMinutes,
+      workTimeSeconds: workTimeSeconds ?? this.workTimeSeconds,
       completed: completed ?? this.completed,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
@@ -48,22 +49,30 @@ class FocusTask {
   }
 
   factory FocusTask.fromDoc(QueryDocumentSnapshot<Map<String, dynamic>> doc) {
-    final data = doc.data();
+    return FocusTask.fromMap(id: doc.id, data: doc.data());
+  }
+
+  factory FocusTask.fromMap({
+    required String id,
+    required Map<String, dynamic> data,
+  }) {
     final startAt = _readTimestamp(data['startAt']) ?? DateTime.now();
     final endAt =
         _readTimestamp(data['endAt']) ??
         startAt.add(const Duration(minutes: 30));
-    final minutes = data['workTimeMinutes'] is num
-        ? (data['workTimeMinutes'] as num).toInt()
-        : endAt.difference(startAt).inMinutes.clamp(1, 24 * 60);
+    final seconds = data['workTimeSeconds'] is num
+        ? (data['workTimeSeconds'] as num).toInt()
+        : data['workTimeMinutes'] is num
+        ? ((data['workTimeMinutes'] as num).toInt() * 60)
+        : endAt.difference(startAt).inSeconds.clamp(1, 24 * 60 * 60);
 
     return FocusTask(
-      id: doc.id,
+      id: id,
       title: (data['title'] as String?)?.trim() ?? '',
       description: (data['description'] as String?)?.trim() ?? '',
       startAt: startAt,
       endAt: endAt,
-      workTimeMinutes: minutes,
+      workTimeSeconds: seconds,
       completed: data['completed'] == true,
       createdAt: _readTimestamp(data['createdAt']),
       updatedAt: _readTimestamp(data['updatedAt']),
@@ -84,12 +93,13 @@ class TaskDraft {
     required this.description,
     required this.startAt,
     required this.endAt,
-    required this.workTimeMinutes,
+    required this.workTimeSeconds,
   });
 
   final String title;
   final String description;
   final DateTime startAt;
   final DateTime endAt;
-  final int workTimeMinutes;
+  final int workTimeSeconds;
+  int get workTimeMinutes => (workTimeSeconds / 60).ceil();
 }
