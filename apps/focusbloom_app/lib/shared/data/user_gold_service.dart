@@ -86,13 +86,16 @@ class UserGoldService {
     _goldSub = null;
   }
 
-  double goldFromFocusSeconds(double seconds) {
-    if (seconds <= 0) return 0;
-    return seconds / 60.0;
+  double goldFromFocusSeconds(double seconds, {double multiplier = 1.0}) {
+    if (seconds <= 0 || multiplier <= 0) return 0;
+    return (seconds / 60.0) * multiplier;
   }
 
-  Future<double> awardGoldForFocusSeconds(double seconds) async {
-    final amount = goldFromFocusSeconds(seconds);
+  Future<double> awardGoldForFocusSeconds(
+    double seconds, {
+    double multiplier = 1.0,
+  }) async {
+    final amount = goldFromFocusSeconds(seconds, multiplier: multiplier);
     return addGold(amount);
   }
 

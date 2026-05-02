@@ -96,12 +96,10 @@ class GroupedTaskListView extends StatelessWidget {
     );
   }
 
-  Widget _buildSectionHeader(
-    BuildContext context,
-    TaskSection section,
-  ) {
+  Widget _buildSectionHeader(BuildContext context, TaskSection section) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final stats = _categoryProgress(section);
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(8, 10, 8, 8),
@@ -136,13 +134,16 @@ class GroupedTaskListView extends StatelessWidget {
               ),
               const SizedBox(width: 8),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
                 decoration: BoxDecoration(
                   color: colorScheme.surfaceContainerHighest,
                   borderRadius: BorderRadius.circular(999),
                 ),
                 child: Text(
-                  '${section.tasks.length}',
+                  '${stats.percent}% (${stats.completed}/${stats.total})',
                   style: theme.textTheme.labelLarge?.copyWith(
                     fontWeight: FontWeight.w700,
                   ),
@@ -161,6 +162,30 @@ class GroupedTaskListView extends StatelessWidget {
     );
   }
 
+  _CategoryProgress _categoryProgress(TaskSection section) {
+    final total = tasks
+        .where((task) => _resolvedCategoryId(task) == section.categoryId)
+        .length;
+    final completed = tasks
+        .where(
+          (task) =>
+              _resolvedCategoryId(task) == section.categoryId && task.completed,
+        )
+        .length;
+    final percent = total == 0 ? 0 : ((completed / total) * 100).round();
+    return _CategoryProgress(
+      total: total,
+      completed: completed,
+      percent: percent,
+    );
+  }
+
+  String _resolvedCategoryId(FocusTask task) {
+    return categoriesById.containsKey(task.categoryId)
+        ? task.categoryId
+        : kDefaultCategoryId;
+  }
+
   @override
   Widget build(BuildContext context) {
     final sections = buildTaskSections(
@@ -176,8 +201,7 @@ class GroupedTaskListView extends StatelessWidget {
         physics: physics,
         padding: padding,
         children: [
-          if (onOpenFilters != null)
-            _buildFilterRow(context),
+          if (onOpenFilters != null) _buildFilterRow(context),
           ListTile(
             dense: true,
             leading: const Icon(Icons.event_note_outlined),
@@ -217,4 +241,16 @@ class GroupedTaskListView extends StatelessWidget {
       children: widgets,
     );
   }
+}
+
+class _CategoryProgress {
+  const _CategoryProgress({
+    required this.total,
+    required this.completed,
+    required this.percent,
+  });
+
+  final int total;
+  final int completed;
+  final int percent;
 }
