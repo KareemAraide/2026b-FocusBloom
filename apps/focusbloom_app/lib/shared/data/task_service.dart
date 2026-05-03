@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 import 'category_service.dart';
+import 'history_service.dart';
 import '../models/focus_task.dart';
 
 class TaskService {
@@ -84,11 +85,10 @@ class TaskService {
       throw StateError('User is not authenticated.');
     }
     await CategoryService.instance.ensureDefaultCategory();
-    final resolvedCategoryId = await CategoryService.instance.ensureCategoryForTask(
-      preferredId: draft.categoryId,
-    );
+    final resolvedCategoryId = await CategoryService.instance
+        .ensureCategoryForTask(preferredId: draft.categoryId);
     final now = FieldValue.serverTimestamp();
-    await _tasksForUser(uid).add({
+    final createdRef = await _tasksForUser(uid).add({
       'title': draft.title.trim(),
       'description': draft.description.trim(),
       'startAt': Timestamp.fromDate(draft.startAt),
@@ -104,6 +104,10 @@ class TaskService {
       'createdAt': now,
       'updatedAt': now,
     });
+    await HistoryService.instance.logTaskCreated(
+      taskId: createdRef.id,
+      draft: draft,
+    );
   }
 
   Future<void> updateTask({
@@ -114,9 +118,9 @@ class TaskService {
     if (uid == null || uid.isEmpty) {
       throw StateError('User is not authenticated.');
     }
-    final resolvedCategoryId = await CategoryService.instance.ensureCategoryForTask(
-      preferredId: draft.categoryId,
-    );
+    final beforeTask = await getTaskById(taskId);
+    final resolvedCategoryId = await CategoryService.instance
+        .ensureCategoryForTask(preferredId: draft.categoryId);
     await _tasksForUser(uid).doc(taskId).set({
       'title': draft.title.trim(),
       'description': draft.description.trim(),
@@ -130,6 +134,13 @@ class TaskService {
           : Timestamp.fromDate(draft.deadlineAt!),
       'updatedAt': FieldValue.serverTimestamp(),
     }, SetOptions(merge: true));
+
+    final changedFields = _changedFields(beforeTask, draft, resolvedCategoryId);
+    await HistoryService.instance.logTaskUpdated(
+      taskId: taskId,
+      taskTitle: draft.title.trim(),
+      changedFields: changedFields,
+    );
   }
 
   Future<void> deleteTask(String taskId) async {
@@ -137,7 +148,14 @@ class TaskService {
     if (uid == null || uid.isEmpty) {
       throw StateError('User is not authenticated.');
     }
+    final existingTask = await getTaskById(taskId);
     await _tasksForUser(uid).doc(taskId).delete();
+    await HistoryService.instance.logTaskDeleted(
+      taskId: taskId,
+      taskTitle: existingTask?.title.trim().isNotEmpty == true
+          ? existingTask!.title.trim()
+          : 'Untitled task',
+    );
   }
 
   Future<void> setCompleted({
@@ -149,6 +167,7 @@ class TaskService {
     if (uid == null || uid.isEmpty) {
       throw StateError('User is not authenticated.');
     }
+    final existingTask = await getTaskById(taskId);
     final patch = <String, dynamic>{
       'completed': completed,
       'completedAt': completed ? FieldValue.serverTimestamp() : null,
@@ -158,5 +177,38 @@ class TaskService {
       patch['actualFocusMinutes'] = FieldValue.increment(actualFocusMinutes);
     }
     await _tasksForUser(uid).doc(taskId).set(patch, SetOptions(merge: true));
+    final shouldLogCompletionStateChange = existingTask?.completed != completed;
+    if (shouldLogCompletionStateChange) {
+      await HistoryService.instance.logTaskCompletionChanged(
+        taskId: taskId,
+        taskTitle: existingTask?.title.trim().isNotEmpty == true
+            ? existingTask!.title.trim()
+            : 'Untitled task',
+        completed: completed,
+      );
+    }
+  }
+
+  List<String> _changedFields(
+    FocusTask? previous,
+    TaskDraft next,
+    String resolvedCategoryId,
+  ) {
+    if (previous == null) {
+      return const <String>['details'];
+    }
+    final fields = <String>[];
+    if (previous.title.trim() != next.title.trim()) fields.add('title');
+    if (previous.description.trim() != next.description.trim()) {
+      fields.add('description');
+    }
+    if (previous.startAt != next.startAt) fields.add('start time');
+    if (previous.endAt != next.endAt) fields.add('end time');
+    if (previous.workTimeSeconds != next.workTimeSeconds) {
+      fields.add('work time');
+    }
+    if (previous.categoryId != resolvedCategoryId) fields.add('category');
+    if (previous.deadlineAt != next.deadlineAt) fields.add('deadline');
+    return fields;
   }
 }

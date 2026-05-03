@@ -5,7 +5,9 @@ import 'package:flutter/material.dart';
 
 import '../../../shared/data/task_service.dart';
 import '../../../shared/data/user_gold_service.dart';
+import '../../../shared/data/history_service.dart';
 import '../../../shared/models/timer_launch_request.dart';
+import '../../../shared/models/history_event.dart';
 import '../../../shared/navigation/app_routes.dart';
 import '../../../shared/presentation/widgets/app_scaffold.dart';
 import '../../../shared/presentation/widgets/focus_mode_bar.dart';
@@ -117,6 +119,8 @@ class _TimerScreenState extends State<TimerScreen> {
       }
 
       if (!mounted) return;
+      await _logTimerStartedEvent(entered);
+      if (!mounted) return;
       setState(() {
         _hasStarted = true;
         _isRunning = true;
@@ -203,6 +207,11 @@ class _TimerScreenState extends State<TimerScreen> {
       elapsedSeconds,
       multiplier: _stopKeepOpenMultiplier,
     );
+    await _logTimerRewardAndGold(
+      elapsedSeconds: elapsedSeconds,
+      earnedGold: earnedGold,
+      stopMode: 'stopped_open',
+    );
 
     if (!mounted) return;
     _resetTimerState();
@@ -235,6 +244,11 @@ class _TimerScreenState extends State<TimerScreen> {
     final earnedGold = await UserGoldService.instance.awardGoldForFocusSeconds(
       elapsedSeconds,
       multiplier: _stopCompleteMultiplier,
+    );
+    await _logTimerRewardAndGold(
+      elapsedSeconds: elapsedSeconds,
+      earnedGold: earnedGold,
+      stopMode: 'stopped_complete',
     );
 
     if (!mounted) return;
@@ -276,6 +290,11 @@ class _TimerScreenState extends State<TimerScreen> {
     final earnedGold = await UserGoldService.instance.awardGoldForFocusSeconds(
       elapsedSeconds,
       multiplier: _fullCompleteMultiplier,
+    );
+    await _logTimerRewardAndGold(
+      elapsedSeconds: elapsedSeconds,
+      earnedGold: earnedGold,
+      stopMode: 'completed',
     );
 
     final linkedTaskId = _linkedTaskId;
@@ -329,6 +348,59 @@ class _TimerScreenState extends State<TimerScreen> {
             ),
           ],
         );
+      },
+    );
+  }
+
+  Future<void> _logTimerStartedEvent(Duration entered) async {
+    final linkedTaskId = _linkedTaskId;
+    if (linkedTaskId != null && linkedTaskId.isNotEmpty) {
+      await HistoryService.instance.logTaskTimerStarted(
+        taskId: linkedTaskId,
+        taskTitle: _linkedTaskTitle?.trim().isNotEmpty == true
+            ? _linkedTaskTitle!.trim()
+            : 'Task',
+        plannedWorkTimeSeconds: entered.inSeconds,
+      );
+      return;
+    }
+    await HistoryService.instance.logEvent(
+      category: HistoryEventCategory.tasks,
+      type: 'timer_started',
+      title: 'Timer started: Standalone session',
+      description: 'Planned work time: ${_formatWordDuration(entered)}',
+      data: <String, dynamic>{
+        'timerSource': 'standalone',
+        'plannedWorkTimeSeconds': entered.inSeconds,
+      },
+    );
+  }
+
+  Future<void> _logTimerRewardAndGold({
+    required double elapsedSeconds,
+    required double earnedGold,
+    required String stopMode,
+  }) async {
+    final linkedTaskId = _linkedTaskId;
+    final hasTask = linkedTaskId != null && linkedTaskId.isNotEmpty;
+    await HistoryService.instance.logTimerReward(
+      timerSource: hasTask ? 'task' : 'standalone',
+      stopMode: stopMode,
+      elapsedSeconds: elapsedSeconds.round(),
+      goldEarned: earnedGold,
+      taskId: linkedTaskId,
+      taskTitle: _linkedTaskTitle,
+    );
+    await HistoryService.instance.logGoldTransaction(
+      earned: true,
+      amount: earnedGold,
+      source: 'timer',
+      extra: <String, dynamic>{
+        'timerSource': hasTask ? 'task' : 'standalone',
+        'stopMode': stopMode,
+        'elapsedSeconds': elapsedSeconds.round(),
+        'taskId': linkedTaskId,
+        'taskTitle': _linkedTaskTitle,
       },
     );
   }
@@ -728,7 +800,9 @@ class _StopActionButtons extends StatelessWidget {
         FilledButton.icon(
           style: FilledButton.styleFrom(
             padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 18),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+            ),
           ),
           onPressed: onStopComplete,
           icon: const Icon(Icons.check_circle_outline),
