@@ -1,0 +1,307 @@
+import 'package:flutter/material.dart';
+
+import 'history_event.dart';
+import 'history_list_filter.dart';
+import 'task_list_filter.dart';
+
+enum AppThemeSetting { system, light, dark }
+
+enum AppPaletteSetting { blue, green, purple, pink, orange, custom }
+
+extension AppThemeSettingX on AppThemeSetting {
+  ThemeMode get toThemeMode => switch (this) {
+    AppThemeSetting.system => ThemeMode.system,
+    AppThemeSetting.light => ThemeMode.light,
+    AppThemeSetting.dark => ThemeMode.dark,
+  };
+
+  String get firestoreValue => switch (this) {
+    AppThemeSetting.system => 'system',
+    AppThemeSetting.light => 'light',
+    AppThemeSetting.dark => 'dark',
+  };
+
+  String get label => switch (this) {
+    AppThemeSetting.system => 'System',
+    AppThemeSetting.light => 'Light',
+    AppThemeSetting.dark => 'Dark',
+  };
+
+  static AppThemeSetting fromFirestore(String? value) {
+    return switch (value) {
+      'light' => AppThemeSetting.light,
+      'dark' => AppThemeSetting.dark,
+      _ => AppThemeSetting.system,
+    };
+  }
+}
+
+extension AppPaletteSettingX on AppPaletteSetting {
+  String get firestoreValue => switch (this) {
+    AppPaletteSetting.blue => 'blue',
+    AppPaletteSetting.green => 'green',
+    AppPaletteSetting.purple => 'purple',
+    AppPaletteSetting.pink => 'pink',
+    AppPaletteSetting.orange => 'orange',
+    AppPaletteSetting.custom => 'custom',
+  };
+
+  String get label => switch (this) {
+    AppPaletteSetting.blue => 'Blue',
+    AppPaletteSetting.green => 'Green',
+    AppPaletteSetting.purple => 'Purple',
+    AppPaletteSetting.pink => 'Pink',
+    AppPaletteSetting.orange => 'Orange',
+    AppPaletteSetting.custom => 'Custom (RGB)',
+  };
+
+  Color get seedColor => switch (this) {
+    AppPaletteSetting.blue => Colors.blue,
+    AppPaletteSetting.green => Colors.teal,
+    AppPaletteSetting.purple => Colors.purple,
+    AppPaletteSetting.pink => Colors.pink,
+    AppPaletteSetting.orange => Colors.deepOrange,
+    AppPaletteSetting.custom => Colors.blue,
+  };
+
+  static AppPaletteSetting fromFirestore(String? value) {
+    return switch (value) {
+      'green' => AppPaletteSetting.green,
+      'blue' => AppPaletteSetting.blue,
+      'purple' => AppPaletteSetting.purple,
+      'pink' => AppPaletteSetting.pink,
+      'orange' => AppPaletteSetting.orange,
+      'custom' => AppPaletteSetting.custom,
+      _ => AppPaletteSetting.blue,
+    };
+  }
+}
+
+class AppSettings {
+  const AppSettings({
+    required this.theme,
+    required this.palette,
+    this.customSeedColorValue,
+    required this.defaultStandaloneTimerSeconds,
+    required this.defaultTaskWorkTimeSeconds,
+    required this.defaultTaskFilterCompletion,
+    required this.defaultTaskFilterCategoryIds,
+    required this.defaultHistoryFilterCategory,
+    required this.defaultHistoryFilterFrom,
+    required this.defaultHistoryFilterTo,
+  });
+
+  static const int kDefaultFocusSeconds = 30 * 60;
+
+  static const AppSettings defaults = AppSettings(
+    theme: AppThemeSetting.system,
+    palette: AppPaletteSetting.blue,
+    customSeedColorValue: null,
+    defaultStandaloneTimerSeconds: kDefaultFocusSeconds,
+    defaultTaskWorkTimeSeconds: kDefaultFocusSeconds,
+    defaultTaskFilterCompletion: CompletionFilter.all,
+    defaultTaskFilterCategoryIds: <String>{},
+    defaultHistoryFilterCategory: HistoryCategoryFilter.all,
+    defaultHistoryFilterFrom: null,
+    defaultHistoryFilterTo: null,
+  );
+
+  final AppThemeSetting theme;
+  final AppPaletteSetting palette;
+  final int? customSeedColorValue;
+  final int defaultStandaloneTimerSeconds;
+  final int defaultTaskWorkTimeSeconds;
+  final CompletionFilter defaultTaskFilterCompletion;
+  final Set<String> defaultTaskFilterCategoryIds;
+  final HistoryCategoryFilter defaultHistoryFilterCategory;
+  final DateTime? defaultHistoryFilterFrom;
+  final DateTime? defaultHistoryFilterTo;
+
+  AppSettings copyWith({
+    AppThemeSetting? theme,
+    AppPaletteSetting? palette,
+    int? customSeedColorValue,
+    bool clearCustomSeedColor = false,
+    int? defaultStandaloneTimerSeconds,
+    int? defaultTaskWorkTimeSeconds,
+    CompletionFilter? defaultTaskFilterCompletion,
+    Set<String>? defaultTaskFilterCategoryIds,
+    HistoryCategoryFilter? defaultHistoryFilterCategory,
+    DateTime? defaultHistoryFilterFrom,
+    DateTime? defaultHistoryFilterTo,
+    bool clearHistoryFrom = false,
+    bool clearHistoryTo = false,
+  }) {
+    return AppSettings(
+      theme: theme ?? this.theme,
+      palette: palette ?? this.palette,
+      customSeedColorValue: clearCustomSeedColor
+          ? null
+          : (customSeedColorValue ?? this.customSeedColorValue),
+      defaultStandaloneTimerSeconds:
+          defaultStandaloneTimerSeconds ?? this.defaultStandaloneTimerSeconds,
+      defaultTaskWorkTimeSeconds:
+          defaultTaskWorkTimeSeconds ?? this.defaultTaskWorkTimeSeconds,
+      defaultTaskFilterCompletion:
+          defaultTaskFilterCompletion ?? this.defaultTaskFilterCompletion,
+      defaultTaskFilterCategoryIds:
+          defaultTaskFilterCategoryIds ?? this.defaultTaskFilterCategoryIds,
+      defaultHistoryFilterCategory:
+          defaultHistoryFilterCategory ?? this.defaultHistoryFilterCategory,
+      defaultHistoryFilterFrom: clearHistoryFrom
+          ? null
+          : (defaultHistoryFilterFrom ?? this.defaultHistoryFilterFrom),
+      defaultHistoryFilterTo: clearHistoryTo
+          ? null
+          : (defaultHistoryFilterTo ?? this.defaultHistoryFilterTo),
+    );
+  }
+
+  TaskListFilter get defaultTaskFilter => TaskListFilter(
+    completion: defaultTaskFilterCompletion,
+    categoryIds: defaultTaskFilterCategoryIds,
+  );
+
+  HistoryListFilter get defaultHistoryFilter => HistoryListFilter(
+    category: defaultHistoryFilterCategory,
+    from: defaultHistoryFilterFrom,
+    to: defaultHistoryFilterTo,
+  );
+
+  Color get resolvedSeedColor {
+    if (palette == AppPaletteSetting.custom && customSeedColorValue != null) {
+      return Color(customSeedColorValue!);
+    }
+    return palette.seedColor;
+  }
+
+  Map<String, dynamic> toFirestoreMap() {
+    return <String, dynamic>{
+      'themeMode': theme.firestoreValue,
+      'palette': palette.firestoreValue,
+      'customSeedColorValue': customSeedColorValue,
+      'defaultStandaloneTimerSeconds': defaultStandaloneTimerSeconds,
+      'defaultTaskWorkTimeSeconds': defaultTaskWorkTimeSeconds,
+      'defaultTaskFilter': <String, dynamic>{
+        'completion': _completionToFirestore(defaultTaskFilterCompletion),
+        'categoryIds': defaultTaskFilterCategoryIds.toList(growable: false),
+      },
+      'defaultHistoryFilter': <String, dynamic>{
+        'category': _historyCategoryToFirestore(defaultHistoryFilterCategory),
+        'from': defaultHistoryFilterFrom?.toIso8601String(),
+        'to': defaultHistoryFilterTo?.toIso8601String(),
+      },
+    };
+  }
+
+  static AppSettings fromFirestoreMap(Map<String, dynamic>? map) {
+    if (map == null) return defaults;
+
+    final taskFilterMap = map['defaultTaskFilter'];
+    final historyFilterMap = map['defaultHistoryFilter'];
+
+    final standaloneSeconds = _clampSeconds(
+      _readInt(map['defaultStandaloneTimerSeconds']),
+    );
+    final taskWorkSeconds = _clampSeconds(
+      _readInt(map['defaultTaskWorkTimeSeconds']),
+    );
+
+    final categoryIds = <String>{};
+    if (taskFilterMap is Map<String, dynamic>) {
+      final rawIds = taskFilterMap['categoryIds'];
+      if (rawIds is List) {
+        for (final value in rawIds) {
+          final text = value is String ? value.trim() : '';
+          if (text.isNotEmpty) categoryIds.add(text);
+        }
+      }
+    }
+
+    return AppSettings(
+      theme: AppThemeSettingX.fromFirestore(map['themeMode'] as String?),
+      palette: AppPaletteSettingX.fromFirestore(map['palette'] as String?),
+      customSeedColorValue: _readCustomSeedColor(map['customSeedColorValue']),
+      defaultStandaloneTimerSeconds: standaloneSeconds,
+      defaultTaskWorkTimeSeconds: taskWorkSeconds,
+      defaultTaskFilterCompletion: _completionFromFirestore(
+        taskFilterMap is Map<String, dynamic>
+            ? taskFilterMap['completion'] as String?
+            : null,
+      ),
+      defaultTaskFilterCategoryIds: categoryIds,
+      defaultHistoryFilterCategory: _historyCategoryFromFirestore(
+        historyFilterMap is Map<String, dynamic>
+            ? historyFilterMap['category'] as String?
+            : null,
+      ),
+      defaultHistoryFilterFrom: _readIsoDateTime(
+        historyFilterMap is Map<String, dynamic>
+            ? historyFilterMap['from']
+            : null,
+      ),
+      defaultHistoryFilterTo: _readIsoDateTime(
+        historyFilterMap is Map<String, dynamic>
+            ? historyFilterMap['to']
+            : null,
+      ),
+    );
+  }
+
+  static int _readInt(dynamic value) {
+    if (value is int) return value;
+    if (value is num) return value.toInt();
+    return kDefaultFocusSeconds;
+  }
+
+  static int _clampSeconds(int value) {
+    if (value <= 0) return kDefaultFocusSeconds;
+    const maxSeconds = 99 * 3600 + 59 * 60 + 59;
+    return value.clamp(1, maxSeconds);
+  }
+
+  static DateTime? _readIsoDateTime(dynamic value) {
+    if (value is! String || value.trim().isEmpty) return null;
+    return DateTime.tryParse(value.trim());
+  }
+
+  static int? _readCustomSeedColor(dynamic value) {
+    if (value is int) return value;
+    if (value is num) return value.toInt();
+    return null;
+  }
+
+  static String _completionToFirestore(CompletionFilter completion) {
+    return switch (completion) {
+      CompletionFilter.all => 'all',
+      CompletionFilter.completed => 'completed',
+      CompletionFilter.uncompleted => 'uncompleted',
+    };
+  }
+
+  static CompletionFilter _completionFromFirestore(String? value) {
+    return switch (value) {
+      'completed' => CompletionFilter.completed,
+      'uncompleted' => CompletionFilter.uncompleted,
+      _ => CompletionFilter.all,
+    };
+  }
+
+  static HistoryCategoryFilter _historyCategoryFromFirestore(String? value) {
+    return switch (value) {
+      'tasks' => HistoryCategoryFilter.tasks,
+      'gold_shop' => HistoryCategoryFilter.goldShop,
+      'avatar' => HistoryCategoryFilter.avatar,
+      _ => HistoryCategoryFilter.all,
+    };
+  }
+
+  static String _historyCategoryToFirestore(HistoryCategoryFilter value) {
+    return switch (value) {
+      HistoryCategoryFilter.all => 'all',
+      HistoryCategoryFilter.tasks => 'tasks',
+      HistoryCategoryFilter.goldShop => 'gold_shop',
+      HistoryCategoryFilter.avatar => 'avatar',
+    };
+  }
+}

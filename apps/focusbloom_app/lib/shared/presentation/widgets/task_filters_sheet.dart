@@ -2,37 +2,22 @@ import 'package:flutter/material.dart';
 
 import '../../models/task_category.dart';
 import '../../models/task_list_filter.dart';
+import 'filter_dropdowns.dart';
 
 Widget _completionSegments({
   required CompletionFilter completion,
   required void Function(CompletionFilter value) onChanged,
 }) {
-  return SingleChildScrollView(
-    scrollDirection: Axis.horizontal,
-    child: SegmentedButton<CompletionFilter>(
-      showSelectedIcon: false,
-      segments: const [
-        ButtonSegment(value: CompletionFilter.all, label: Text('All')),
-        ButtonSegment(
-          value: CompletionFilter.uncompleted,
-          label: Text('Uncompleted'),
-        ),
-        ButtonSegment(
-          value: CompletionFilter.completed,
-          label: Text('Completed'),
-        ),
-      ],
-      selected: {completion},
-      onSelectionChanged: (selected) {
-        onChanged(selected.first);
-      },
-    ),
+  return CompletionFilterDropdown(
+    value: completion,
+    onChanged: onChanged,
   );
 }
 
 Future<TaskListFilter?> showTaskFiltersSheet({
   required BuildContext context,
   required TaskListFilter current,
+  required TaskListFilter defaults,
   required List<TaskCategory> categories,
 }) {
   var completion = current.completion;
@@ -102,8 +87,10 @@ Future<TaskListFilter?> showTaskFiltersSheet({
                       TextButton(
                         onPressed: () {
                           setSheetState(() {
-                            completion = CompletionFilter.all;
-                            selectedCategories.clear();
+                            completion = defaults.completion;
+                            selectedCategories
+                              ..clear()
+                              ..addAll(defaults.categoryIds);
                           });
                         },
                         child: const Text('Reset'),

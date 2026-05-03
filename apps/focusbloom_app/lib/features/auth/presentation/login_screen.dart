@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
+import '../../../shared/auth/password_validation.dart';
 import '../../../shared/data/user_gold_service.dart';
+import '../../../shared/data/user_settings_service.dart';
+import '../../../shared/presentation/widgets/auth_password_field.dart';
 import '../../../shared/presentation/widgets/auth_screen_shell.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -16,7 +19,6 @@ class _LoginScreenState extends State<LoginScreen> {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
 
-  bool _isPasswordHidden = true;
   bool _isSubmitting = false;
   _AuthAction? _activeAction;
   String? _authMessage;
@@ -37,16 +39,6 @@ class _LoginScreenState extends State<LoginScreen> {
     final emailRegex = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
     if (!emailRegex.hasMatch(email)) {
       return 'Please enter a valid email address';
-    }
-    return null;
-  }
-
-  String? _validatePassword(String? value) {
-    if (value == null || value.isEmpty) {
-      return 'Password is required';
-    }
-    if (value.length < 6) {
-      return 'Password must be at least 6 characters';
     }
     return null;
   }
@@ -80,10 +72,16 @@ class _LoginScreenState extends State<LoginScreen> {
         await UserGoldService.instance.ensureAndLoadForUser(
           credential.user?.uid,
         );
+        await UserSettingsService.instance.ensureAndLoadForUser(
+          credential.user?.uid,
+        );
       } else {
         final credential = await FirebaseAuth.instance
             .signInWithEmailAndPassword(email: email, password: password);
         await UserGoldService.instance.ensureAndLoadForUser(
+          credential.user?.uid,
+        );
+        await UserSettingsService.instance.ensureAndLoadForUser(
           credential.user?.uid,
         );
       }
@@ -139,31 +137,13 @@ class _LoginScreenState extends State<LoginScreen> {
               validator: _validateEmail,
             ),
             const SizedBox(height: 16),
-            TextFormField(
-              key: const Key('login_password_field'),
+            AuthPasswordField(
+              fieldKey: const Key('login_password_field'),
               controller: _passwordController,
-              obscureText: _isPasswordHidden,
+              labelText: 'Password',
               textInputAction: TextInputAction.done,
-              autofillHints: const [AutofillHints.password],
               onFieldSubmitted: (_) => _onLoginPressed(),
-              decoration: InputDecoration(
-                labelText: 'Password',
-                prefixIcon: const Icon(Icons.lock_outline),
-                border: const OutlineInputBorder(),
-                suffixIcon: IconButton(
-                  onPressed: () {
-                    setState(() {
-                      _isPasswordHidden = !_isPasswordHidden;
-                    });
-                  },
-                  icon: Icon(
-                    _isPasswordHidden
-                        ? Icons.visibility_outlined
-                        : Icons.visibility_off_outlined,
-                  ),
-                ),
-              ),
-              validator: _validatePassword,
+              validator: validatePassword,
             ),
             const SizedBox(height: 22),
             FilledButton(

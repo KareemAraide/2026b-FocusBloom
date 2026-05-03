@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../../../shared/data/category_service.dart';
 import '../../../shared/models/focus_task.dart';
 import '../../../shared/models/task_category.dart';
+import '../../../shared/state/app_settings_store.dart';
 
 Future<TaskDraft?> showTaskEditorDialog({
   required BuildContext context,
@@ -61,8 +62,10 @@ class _TaskEditorDialogState extends State<_TaskEditorDialog> {
       text: baseDraft?.description ?? '',
     );
 
+    final defaultSeconds =
+        AppSettingsStore.instance.settings.defaultTaskWorkTimeSeconds;
     final initialDuration = Duration(
-      seconds: baseDraft?.workTimeSeconds ?? 1800,
+      seconds: baseDraft?.workTimeSeconds ?? defaultSeconds,
     );
     _hoursController = TextEditingController();
     _minutesController = TextEditingController();
@@ -88,19 +91,19 @@ class _TaskEditorDialogState extends State<_TaskEditorDialog> {
   Future<void> _bindCategories() async {
     try {
       await CategoryService.instance.ensureDefaultCategory();
-      _categoriesSubscription = CategoryService.instance.watchCategories().listen((
-        categories,
-      ) {
-        if (!mounted) return;
-        setState(() {
-          _categories = categories;
-          _isLoadingCategories = false;
-          _selectedCategoryId = _resolveSelectedCategoryId(
-            selectedId: _selectedCategoryId,
-            categories: categories,
-          );
-        });
-      });
+      _categoriesSubscription = CategoryService.instance
+          .watchCategories()
+          .listen((categories) {
+            if (!mounted) return;
+            setState(() {
+              _categories = categories;
+              _isLoadingCategories = false;
+              _selectedCategoryId = _resolveSelectedCategoryId(
+                selectedId: _selectedCategoryId,
+                categories: categories,
+              );
+            });
+          });
     } catch (_) {
       if (!mounted) return;
       setState(() {
@@ -313,9 +316,9 @@ class _TaskEditorDialogState extends State<_TaskEditorDialog> {
       });
     } catch (_) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Could not create category.')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not create category.')),
+      );
     }
   }
 
@@ -358,9 +361,9 @@ class _TaskEditorDialogState extends State<_TaskEditorDialog> {
       );
     } catch (_) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Could not rename category.')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not rename category.')),
+      );
     }
   }
 
@@ -519,10 +522,7 @@ class _TaskEditorDialogState extends State<_TaskEditorDialog> {
                     ),
                     const SizedBox(height: 12),
                     if (modalCategories.isEmpty)
-                      const ListTile(
-                        dense: true,
-                        title: Text('No categories'),
-                      )
+                      const ListTile(dense: true, title: Text('No categories'))
                     else
                       SizedBox(
                         height: 280,
@@ -703,9 +703,11 @@ class _TaskEditorDialogState extends State<_TaskEditorDialog> {
                     children: [
                       Expanded(
                         child: DropdownButtonFormField<String>(
-                          initialValue: _categories.any(
-                            (category) => category.id == _selectedCategoryId,
-                          )
+                          initialValue:
+                              _categories.any(
+                                (category) =>
+                                    category.id == _selectedCategoryId,
+                              )
                               ? _selectedCategoryId
                               : null,
                           decoration: const InputDecoration(
