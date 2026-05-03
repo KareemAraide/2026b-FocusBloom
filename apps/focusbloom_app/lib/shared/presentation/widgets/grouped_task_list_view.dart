@@ -4,6 +4,7 @@ import '../../models/focus_task.dart';
 import '../../models/task_category.dart';
 import '../../models/task_list_filter.dart';
 import '../../utils/task_grouping.dart';
+import 'app_filter_row.dart';
 import 'focus_task_tile.dart';
 
 class GroupedTaskListView extends StatelessWidget {
@@ -63,37 +64,8 @@ class GroupedTaskListView extends StatelessWidget {
   }
 
   Widget _buildFilterRow(BuildContext context) {
-    final theme = Theme.of(context);
     final summary = _filterSummaryText();
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(8, 6, 8, 2),
-      child: Row(
-        children: [
-          OutlinedButton.icon(
-            onPressed: onOpenFilters,
-            icon: const Icon(Icons.filter_alt_outlined, size: 18),
-            label: const Text('Filter'),
-            style: OutlinedButton.styleFrom(
-              visualDensity: VisualDensity.compact,
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              summary,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
+    return AppFilterRow(summary: summary, onPressed: onOpenFilters);
   }
 
   Widget _buildSectionHeader(BuildContext context, TaskSection section) {
