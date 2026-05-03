@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../shared/data/user_gold_service.dart';
+import '../../../shared/data/history_service.dart';
 import '../../../shared/data/user_settings_service.dart';
 import '../../../shared/models/app_settings.dart';
 import '../../../shared/models/history_event.dart';
@@ -96,6 +97,49 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
     return total <= 0 ? AppSettings.kDefaultFocusSeconds : total;
   }
 
+  String? _validateSettingsInput() {
+    final hhText = _hoursController.text.trim();
+    final mmText = _minutesController.text.trim();
+    final ssText = _secondsController.text.trim();
+
+    if (hhText.isEmpty || mmText.isEmpty || ssText.isEmpty) {
+      return 'Default work time must include HH, MM, and SS.';
+    }
+
+    final hh = int.tryParse(hhText);
+    final mm = int.tryParse(mmText);
+    final ss = int.tryParse(ssText);
+    if (hh == null || mm == null || ss == null) {
+      return 'Default work time must use valid numbers.';
+    }
+    if (hh < 0 || hh > 99 || mm < 0 || mm > 59 || ss < 0 || ss > 59) {
+      return 'Default work time is out of range (HH: 0-99, MM/SS: 0-59).';
+    }
+    if ((hh * 3600) + (mm * 60) + ss <= 0) {
+      return 'Default work time must be greater than 00:00:00.';
+    }
+
+    if (_palette == AppPaletteSetting.custom) {
+      final rText = _redController.text.trim();
+      final gText = _greenController.text.trim();
+      final bText = _blueController.text.trim();
+      if (rText.isEmpty || gText.isEmpty || bText.isEmpty) {
+        return 'Custom RGB requires R, G, and B values.';
+      }
+      final r = int.tryParse(rText);
+      final g = int.tryParse(gText);
+      final b = int.tryParse(bText);
+      if (r == null || g == null || b == null) {
+        return 'Custom RGB must use valid numbers.';
+      }
+      if (r < 0 || r > 255 || g < 0 || g > 255 || b < 0 || b > 255) {
+        return 'Custom RGB values must be in range 0-255.';
+      }
+    }
+
+    return null;
+  }
+
   void _setRgbFromColor(Color color) {
     final argb = color.toARGB32();
     final r = (argb >> 16) & 0xFF;
@@ -186,6 +230,12 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
   }
 
   Future<void> _saveSettings() async {
+    final validationError = _validateSettingsInput();
+    if (validationError != null) {
+      _showMessage(validationError, isError: true);
+      return;
+    }
+
     setState(() {
       _isSaving = true;
     });
@@ -260,6 +310,10 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
   }
 
   Future<void> _logout() async {
+    await HistoryService.instance.logSessionEvent(
+      action: 'logout',
+      email: FirebaseAuth.instance.currentUser?.email,
+    );
     await FirebaseAuth.instance.signOut();
     UserGoldService.instance.stopGoldSync();
     UserSettingsService.instance.stopSync();

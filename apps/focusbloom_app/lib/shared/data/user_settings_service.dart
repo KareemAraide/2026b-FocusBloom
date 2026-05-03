@@ -69,20 +69,41 @@ class UserSettingsService {
   }
 
   Future<void> updateSettings(AppSettings settings) async {
+    await _updateSettingsInternal(settings, isReset: false);
+  }
+
+  Future<void> _updateSettingsInternal(
+    AppSettings settings, {
+    required bool isReset,
+  }) async {
     final uid = FirebaseAuth.instance.currentUser?.uid;
     if (uid == null || uid.isEmpty) {
       throw StateError('User is not authenticated.');
     }
+
+    final previous = AppSettingsStore.instance.settings;
+    final changedFields = _collectChangedFields(previous, settings);
 
     AppSettingsStore.instance.setSettings(settings);
     await _settingsDoc(uid).set({
       ...settings.toFirestoreMap(),
       'updatedAt': FieldValue.serverTimestamp(),
     }, SetOptions(merge: true));
+
+    if (changedFields.isEmpty) return;
+    if (isReset) {
+      await HistoryService.instance.logUserSettingsReset(
+        resetFields: changedFields,
+      );
+      return;
+    }
+    await HistoryService.instance.logUserSettingsUpdated(
+      changedFields: changedFields,
+    );
   }
 
   Future<void> resetToDefaults() async {
-    await updateSettings(AppSettings.defaults);
+    await _updateSettingsInternal(AppSettings.defaults, isReset: true);
   }
 
   Future<void> sendPasswordResetEmailForCurrentUser() async {
@@ -104,5 +125,39 @@ class UserSettingsService {
       title: 'Avatar customization (mock)',
       description: 'Avatar customization is not implemented yet.',
     );
+  }
+
+  List<String> _collectChangedFields(AppSettings before, AppSettings after) {
+    final changes = <String>[];
+    if (before.theme != after.theme) {
+      changes.add('theme mode');
+    }
+    if (before.palette != after.palette) {
+      changes.add('palette');
+    }
+    if (before.customSeedColorValue != after.customSeedColorValue) {
+      changes.add('custom RGB');
+    }
+    if (before.defaultStandaloneTimerSeconds != after.defaultStandaloneTimerSeconds ||
+        before.defaultTaskWorkTimeSeconds != after.defaultTaskWorkTimeSeconds) {
+      changes.add('default focus/work time');
+    }
+    if (before.defaultTaskFilterCompletion != after.defaultTaskFilterCompletion ||
+        !_sameSet(
+          before.defaultTaskFilterCategoryIds,
+          after.defaultTaskFilterCategoryIds,
+        )) {
+      changes.add('default task filter');
+    }
+    if (before.defaultHistoryFilterCategory != after.defaultHistoryFilterCategory ||
+        before.defaultHistoryFilterFrom != after.defaultHistoryFilterFrom ||
+        before.defaultHistoryFilterTo != after.defaultHistoryFilterTo) {
+      changes.add('default history filter');
+    }
+    return changes;
+  }
+
+  bool _sameSet(Set<String> a, Set<String> b) {
+    return a.length == b.length && a.containsAll(b);
   }
 }

@@ -255,12 +255,14 @@ class _HistoryEventCard extends StatelessWidget {
       HistoryEventCategory.tasks => Icons.task_alt_rounded,
       HistoryEventCategory.goldShop => Icons.monetization_on_outlined,
       HistoryEventCategory.avatar => Icons.face_6_outlined,
+      HistoryEventCategory.userSettings => Icons.manage_accounts_outlined,
     };
 
     final chipColor = switch (event.category) {
       HistoryEventCategory.tasks => theme.colorScheme.primaryContainer,
       HistoryEventCategory.goldShop => theme.colorScheme.tertiaryContainer,
       HistoryEventCategory.avatar => theme.colorScheme.secondaryContainer,
+      HistoryEventCategory.userSettings => theme.colorScheme.secondaryContainer,
     };
 
     return Card(

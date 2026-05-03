@@ -4,9 +4,9 @@ import '../../models/task_category.dart';
 import '../../models/task_list_filter.dart';
 import 'filter_dropdowns.dart';
 
-Widget _completionSegments({
+Widget _completionDropdown({
   required CompletionFilter completion,
-  required void Function(CompletionFilter value) onChanged,
+  required ValueChanged<CompletionFilter> onChanged,
 }) {
   return CompletionFilterDropdown(
     value: completion,
@@ -23,100 +23,93 @@ Future<TaskListFilter?> showTaskFiltersSheet({
   var completion = current.completion;
   final selectedCategories = current.categoryIds.toSet();
 
-  return showModalBottomSheet<TaskListFilter>(
+  return showDialog<TaskListFilter>(
     context: context,
-    showDragHandle: true,
-    isScrollControlled: true,
-    builder: (context) {
+    builder: (dialogContext) {
       return StatefulBuilder(
-        builder: (context, setSheetState) {
-          return SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Task Filters',
-                    style: Theme.of(context).textTheme.titleLarge,
-                  ),
-                  const SizedBox(height: 12),
-                  _completionSegments(
-                    completion: completion,
-                    onChanged: (value) {
-                      setSheetState(() {
-                        completion = value;
-                      });
-                    },
-                  ),
-                  const SizedBox(height: 14),
-                  Text(
-                    'Categories',
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: categories.map((category) {
-                      final isSelected = selectedCategories.contains(category.id);
-                      return FilterChip(
-                        showCheckmark: false,
-                        label: Text(
-                          category.name,
-                          maxLines: 1,
-                          softWrap: false,
-                        ),
-                        selected: isSelected,
-                        onSelected: (selected) {
-                          setSheetState(() {
-                            if (selected) {
-                              selectedCategories.add(category.id);
-                            } else {
-                              selectedCategories.remove(category.id);
-                            }
-                          });
-                        },
-                      );
-                    }).toList(growable: false),
-                  ),
-                  const SizedBox(height: 16),
-                  Row(
-                    children: [
-                      TextButton(
-                        onPressed: () {
-                          setSheetState(() {
-                            completion = defaults.completion;
-                            selectedCategories
-                              ..clear()
-                              ..addAll(defaults.categoryIds);
-                          });
-                        },
-                        child: const Text('Reset'),
-                      ),
-                      const Spacer(),
-                      OutlinedButton(
-                        onPressed: () => Navigator.of(context).pop(),
-                        child: const Text('Cancel'),
-                      ),
-                      const SizedBox(width: 8),
-                      FilledButton(
-                        onPressed: () {
-                          Navigator.of(context).pop(
-                            TaskListFilter(
-                              completion: completion,
-                              categoryIds: selectedCategories,
-                            ),
-                          );
-                        },
-                        child: const Text('Apply'),
-                      ),
-                    ],
-                  ),
-                ],
+        builder: (context, setDialogState) {
+          return AlertDialog(
+            title: const Text('Task Filters'),
+            content: SizedBox(
+              width: 420,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _completionDropdown(
+                      completion: completion,
+                      onChanged: (value) {
+                        setDialogState(() {
+                          completion = value;
+                        });
+                      },
+                    ),
+                    const SizedBox(height: 14),
+                    Text(
+                      'Categories',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: categories.map((category) {
+                        final isSelected = selectedCategories.contains(
+                          category.id,
+                        );
+                        return FilterChip(
+                          showCheckmark: false,
+                          label: Text(
+                            category.name,
+                            maxLines: 1,
+                            softWrap: false,
+                          ),
+                          selected: isSelected,
+                          onSelected: (selected) {
+                            setDialogState(() {
+                              if (selected) {
+                                selectedCategories.add(category.id);
+                              } else {
+                                selectedCategories.remove(category.id);
+                              }
+                            });
+                          },
+                        );
+                      }).toList(growable: false),
+                    ),
+                  ],
+                ),
               ),
             ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: const Text('Cancel'),
+              ),
+              TextButton(
+                onPressed: () {
+                  setDialogState(() {
+                    completion = defaults.completion;
+                    selectedCategories
+                      ..clear()
+                      ..addAll(defaults.categoryIds);
+                  });
+                },
+                child: const Text('Reset'),
+              ),
+              FilledButton(
+                onPressed: () {
+                  Navigator.of(dialogContext).pop(
+                    TaskListFilter(
+                      completion: completion,
+                      categoryIds: selectedCategories,
+                    ),
+                  );
+                },
+                child: const Text('Apply'),
+              ),
+            ],
           );
         },
       );

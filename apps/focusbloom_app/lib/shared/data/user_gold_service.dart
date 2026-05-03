@@ -106,6 +106,14 @@ class UserGoldService {
     return amount;
   }
 
+  Future<bool> spendGold(double amount) async {
+    if (amount <= 0) return true;
+    final success = AppGoldStore.instance.spendGold(amount);
+    if (!success) return false;
+    await persistCurrentUserGold();
+    return true;
+  }
+
   Future<void> persistCurrentUserGold() async {
     final uid = FirebaseAuth.instance.currentUser?.uid;
     if (uid == null || uid.isEmpty) return;
