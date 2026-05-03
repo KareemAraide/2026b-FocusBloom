@@ -12,6 +12,7 @@ import '../../../shared/navigation/app_routes.dart';
 import '../../../shared/presentation/widgets/app_scaffold.dart';
 import '../../../shared/presentation/widgets/focus_mode_bar.dart';
 import '../../../shared/presentation/widgets/focus_mode_settings_dialog.dart';
+import '../../../shared/state/app_settings_store.dart';
 import '../../../shared/state/focus_mode_store.dart';
 
 class TimerScreen extends StatefulWidget {
@@ -49,6 +50,11 @@ class _TimerScreenState extends State<TimerScreen> {
       duration: const Duration(seconds: 2),
     );
     _applyLaunchRequest(widget.launchRequest);
+    if (widget.launchRequest == null) {
+      final seconds =
+          AppSettingsStore.instance.settings.defaultStandaloneTimerSeconds;
+      _inputDigits = _digitsFromDuration(Duration(seconds: seconds));
+    }
   }
 
   @override

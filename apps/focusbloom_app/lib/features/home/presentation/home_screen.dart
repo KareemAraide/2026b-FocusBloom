@@ -12,6 +12,7 @@ import '../../../shared/presentation/widgets/app_scaffold.dart';
 import '../../../shared/presentation/widgets/grouped_task_list_view.dart';
 import '../../../shared/presentation/widgets/task_timer_action_sheet.dart';
 import '../../../shared/presentation/widgets/task_filters_sheet.dart';
+import '../../../shared/state/app_settings_store.dart';
 import '../../../shared/state/focus_mode_store.dart';
 import '../../calendar/presentation/day_task_list_screen.dart';
 import '../../calendar/presentation/task_editor_dialog.dart';
@@ -25,7 +26,7 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> with RouteAware {
   final ScrollController _todayTasksScrollController = ScrollController();
-  TaskListFilter _filter = const TaskListFilter();
+  TaskListFilter _filter = AppSettingsStore.instance.settings.defaultTaskFilter;
   PageRoute<dynamic>? _subscribedRoute;
   late final DateTime _today;
   late final Stream<List<FocusTask>> _todayTasksStream;
@@ -53,12 +54,23 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
   }
 
   bool get _isFilterDefault =>
-      _filter.completion == CompletionFilter.all && _filter.categoryIds.isEmpty;
+      _filter.completion ==
+          AppSettingsStore.instance.settings.defaultTaskFilter.completion &&
+      _filter.categoryIds.length ==
+          AppSettingsStore
+              .instance
+              .settings
+              .defaultTaskFilter
+              .categoryIds
+              .length &&
+      _filter.categoryIds.containsAll(
+        AppSettingsStore.instance.settings.defaultTaskFilter.categoryIds,
+      );
 
   void _resetFilterIfNeeded() {
     if (_isFilterDefault || !mounted) return;
     setState(() {
-      _filter = const TaskListFilter();
+      _filter = AppSettingsStore.instance.settings.defaultTaskFilter;
     });
   }
 
@@ -266,10 +278,7 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          _todayHeader(
-                            theme,
-                            openTodayTasks,
-                          ),
+                          _todayHeader(theme, openTodayTasks),
                           const SizedBox(height: 10),
                           Text(
                             'Could not load today\'s tasks.',
@@ -285,10 +294,7 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          _todayHeader(
-                            theme,
-                            openTodayTasks,
-                          ),
+                          _todayHeader(theme, openTodayTasks),
                           const SizedBox(height: 10),
                           const Center(child: CircularProgressIndicator()),
                         ],
@@ -302,16 +308,14 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
                         final categories =
                             categorySnapshot.data ?? const <TaskCategory>[];
                         final categoriesById = {
-                          for (final category in categories) category.id: category,
+                          for (final category in categories)
+                            category.id: category,
                         };
 
                         return Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            _todayHeader(
-                              theme,
-                              openTodayTasks,
-                            ),
+                            _todayHeader(theme, openTodayTasks),
                             const SizedBox(height: 10),
                             SizedBox(
                               height: 320,
@@ -328,6 +332,10 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
                                     final next = await showTaskFiltersSheet(
                                       context: context,
                                       current: _filter,
+                                      defaults: AppSettingsStore
+                                          .instance
+                                          .settings
+                                          .defaultTaskFilter,
                                       categories: categories,
                                     );
                                     if (next == null || !mounted) return;
@@ -357,10 +365,7 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
     );
   }
 
-  Widget _todayHeader(
-    ThemeData theme,
-    VoidCallback onTap,
-  ) {
+  Widget _todayHeader(ThemeData theme, VoidCallback onTap) {
     return InkWell(
       borderRadius: BorderRadius.circular(8),
       onTap: onTap,

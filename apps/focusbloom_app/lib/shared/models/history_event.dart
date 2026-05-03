@@ -28,6 +28,14 @@ extension HistoryEventCategoryX on HistoryEventCategory {
 }
 
 extension HistoryCategoryFilterX on HistoryCategoryFilter {
+  static const List<HistoryCategoryFilter> dropdownOrder =
+      <HistoryCategoryFilter>[
+        HistoryCategoryFilter.all,
+        HistoryCategoryFilter.tasks,
+        HistoryCategoryFilter.goldShop,
+        HistoryCategoryFilter.avatar,
+      ];
+
   String get label => switch (this) {
     HistoryCategoryFilter.all => 'All',
     HistoryCategoryFilter.tasks => 'Tasks',

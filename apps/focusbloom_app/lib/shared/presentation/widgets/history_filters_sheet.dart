@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
 
-import '../../models/history_event.dart';
 import '../../models/history_list_filter.dart';
+import 'filter_dropdowns.dart';
 
 Future<HistoryListFilter?> showHistoryFiltersSheet({
   required BuildContext context,
   required HistoryListFilter current,
+  required HistoryListFilter defaults,
 }) {
   var selectedCategory = current.category;
   DateTime? from = current.from;
@@ -66,22 +67,9 @@ Future<HistoryListFilter?> showHistoryFiltersSheet({
                     style: Theme.of(context).textTheme.titleLarge,
                   ),
                   const SizedBox(height: 14),
-                  DropdownButtonFormField<HistoryCategoryFilter>(
-                    initialValue: selectedCategory,
-                    decoration: const InputDecoration(
-                      labelText: 'Category',
-                      border: OutlineInputBorder(),
-                    ),
-                    items: HistoryCategoryFilter.values
-                        .map(
-                          (option) => DropdownMenuItem<HistoryCategoryFilter>(
-                            value: option,
-                            child: Text(option.label),
-                          ),
-                        )
-                        .toList(growable: false),
+                  HistoryCategoryFilterDropdown(
+                    value: selectedCategory,
                     onChanged: (next) {
-                      if (next == null) return;
                       setModalState(() {
                         selectedCategory = next;
                       });
@@ -139,9 +127,9 @@ Future<HistoryListFilter?> showHistoryFiltersSheet({
                       TextButton(
                         onPressed: () {
                           setModalState(() {
-                            selectedCategory = HistoryCategoryFilter.all;
-                            from = null;
-                            to = null;
+                            selectedCategory = defaults.category;
+                            from = defaults.from;
+                            to = defaults.to;
                           });
                         },
                         child: const Text('Reset'),

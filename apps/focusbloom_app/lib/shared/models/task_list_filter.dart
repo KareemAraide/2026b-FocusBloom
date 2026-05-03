@@ -1,5 +1,19 @@
 enum CompletionFilter { all, completed, uncompleted }
 
+extension CompletionFilterX on CompletionFilter {
+  static const List<CompletionFilter> dropdownOrder = <CompletionFilter>[
+    CompletionFilter.all,
+    CompletionFilter.uncompleted,
+    CompletionFilter.completed,
+  ];
+
+  String get label => switch (this) {
+    CompletionFilter.all => 'All',
+    CompletionFilter.uncompleted => 'Uncompleted',
+    CompletionFilter.completed => 'Completed',
+  };
+}
+
 class TaskListFilter {
   const TaskListFilter({
     this.completion = CompletionFilter.all,
@@ -19,4 +33,3 @@ class TaskListFilter {
     );
   }
 }
-

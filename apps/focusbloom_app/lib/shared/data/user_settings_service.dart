@@ -1,0 +1,108 @@
+import 'dart:async';
+
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+
+import '../models/app_settings.dart';
+import '../models/history_event.dart';
+import '../state/app_settings_store.dart';
+import 'history_service.dart';
+
+class UserSettingsService {
+  UserSettingsService._();
+
+  static final UserSettingsService instance = UserSettingsService._();
+
+  CollectionReference<Map<String, dynamic>> get _users =>
+      FirebaseFirestore.instance.collection('users');
+
+  StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _sub;
+
+  DocumentReference<Map<String, dynamic>> _settingsDoc(String uid) {
+    return _users.doc(uid).collection('settings').doc('preferences');
+  }
+
+  Future<void> ensureAndLoadForUser(String? uid) async {
+    if (uid == null || uid.isEmpty) {
+      stopSync();
+      AppSettingsStore.instance.reset();
+      return;
+    }
+
+    final doc = _settingsDoc(uid);
+    try {
+      final snapshot = await doc.get();
+      if (!snapshot.exists) {
+        final defaults = AppSettings.defaults;
+        await doc.set({
+          ...defaults.toFirestoreMap(),
+          'createdAt': FieldValue.serverTimestamp(),
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
+        AppSettingsStore.instance.setSettings(defaults);
+      } else {
+        final loaded = AppSettings.fromFirestoreMap(snapshot.data());
+        AppSettingsStore.instance.setSettings(loaded);
+      }
+      startSync(uid);
+    } catch (_) {
+      AppSettingsStore.instance.reset();
+    }
+  }
+
+  void startSync(String? uid) {
+    _sub?.cancel();
+    _sub = null;
+    if (uid == null || uid.isEmpty) {
+      AppSettingsStore.instance.reset();
+      return;
+    }
+    _sub = _settingsDoc(uid).snapshots().listen((snapshot) {
+      final loaded = AppSettings.fromFirestoreMap(snapshot.data());
+      AppSettingsStore.instance.setSettings(loaded);
+    });
+  }
+
+  void stopSync() {
+    _sub?.cancel();
+    _sub = null;
+  }
+
+  Future<void> updateSettings(AppSettings settings) async {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null || uid.isEmpty) {
+      throw StateError('User is not authenticated.');
+    }
+
+    AppSettingsStore.instance.setSettings(settings);
+    await _settingsDoc(uid).set({
+      ...settings.toFirestoreMap(),
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
+  }
+
+  Future<void> resetToDefaults() async {
+    await updateSettings(AppSettings.defaults);
+  }
+
+  Future<void> sendPasswordResetEmailForCurrentUser() async {
+    final email = FirebaseAuth.instance.currentUser?.email?.trim();
+    if (email == null || email.isEmpty) {
+      throw StateError('No email found for current account.');
+    }
+    await FirebaseAuth.instance.sendPasswordResetEmail(email: email);
+  }
+
+  Future<void> logAvatarMockTap() async {
+    await HistoryService.instance.logAvatarCustomization(
+      action: 'mock',
+      detail: 'Avatar customization button tapped',
+    );
+    await HistoryService.instance.logEvent(
+      category: HistoryEventCategory.avatar,
+      type: 'avatar_mock_opened',
+      title: 'Avatar customization (mock)',
+      description: 'Avatar customization is not implemented yet.',
+    );
+  }
+}

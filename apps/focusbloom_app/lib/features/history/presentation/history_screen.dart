@@ -9,6 +9,7 @@ import '../../../shared/navigation/app_routes.dart';
 import '../../../shared/presentation/widgets/app_filter_row.dart';
 import '../../../shared/presentation/widgets/app_scaffold.dart';
 import '../../../shared/presentation/widgets/history_filters_sheet.dart';
+import '../../../shared/state/app_settings_store.dart';
 
 class HistoryScreen extends StatefulWidget {
   const HistoryScreen({super.key});
@@ -23,7 +24,8 @@ class _HistoryScreenState extends State<HistoryScreen> with RouteAware {
   final ScrollController _scrollController = ScrollController();
   final List<HistoryEvent> _events = <HistoryEvent>[];
 
-  HistoryListFilter _filter = const HistoryListFilter();
+  HistoryListFilter _filter =
+      AppSettingsStore.instance.settings.defaultHistoryFilter;
   QueryDocumentSnapshot<Map<String, dynamic>>? _cursor;
   bool _isLoadingInitial = true;
   bool _isLoadingMore = false;
@@ -64,7 +66,7 @@ class _HistoryScreenState extends State<HistoryScreen> with RouteAware {
   void _resetFilterAndReload() {
     if (!mounted) return;
     setState(() {
-      _filter = const HistoryListFilter();
+      _filter = AppSettingsStore.instance.settings.defaultHistoryFilter;
     });
     _loadInitial();
   }
@@ -148,6 +150,7 @@ class _HistoryScreenState extends State<HistoryScreen> with RouteAware {
     final next = await showHistoryFiltersSheet(
       context: context,
       current: _filter,
+      defaults: AppSettingsStore.instance.settings.defaultHistoryFilter,
     );
     if (next == null || !mounted) return;
     final noChange =

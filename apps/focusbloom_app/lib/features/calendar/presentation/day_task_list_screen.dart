@@ -13,6 +13,7 @@ import '../../../shared/presentation/widgets/app_scaffold.dart';
 import '../../../shared/presentation/widgets/grouped_task_list_view.dart';
 import '../../../shared/presentation/widgets/task_timer_action_sheet.dart';
 import '../../../shared/presentation/widgets/task_filters_sheet.dart';
+import '../../../shared/state/app_settings_store.dart';
 import '../../../shared/state/focus_mode_store.dart';
 import 'task_editor_dialog.dart';
 
@@ -30,8 +31,7 @@ class DayTaskListScreen extends StatefulWidget {
   State<DayTaskListScreen> createState() => _DayTaskListScreenState();
 }
 
-class _DayTaskListScreenState extends State<DayTaskListScreen>
-    with RouteAware {
+class _DayTaskListScreenState extends State<DayTaskListScreen> with RouteAware {
   static const List<String> _monthNames = <String>[
     'January',
     'February',
@@ -48,7 +48,7 @@ class _DayTaskListScreenState extends State<DayTaskListScreen>
   ];
 
   bool _didAutoOpenCreate = false;
-  TaskListFilter _filter = const TaskListFilter();
+  TaskListFilter _filter = AppSettingsStore.instance.settings.defaultTaskFilter;
   PageRoute<dynamic>? _subscribedRoute;
   late final DateTime _dayStart;
   late final Stream<List<FocusTask>> _dayTasksStream;
@@ -85,12 +85,23 @@ class _DayTaskListScreenState extends State<DayTaskListScreen>
   }
 
   bool get _isFilterDefault =>
-      _filter.completion == CompletionFilter.all && _filter.categoryIds.isEmpty;
+      _filter.completion ==
+          AppSettingsStore.instance.settings.defaultTaskFilter.completion &&
+      _filter.categoryIds.length ==
+          AppSettingsStore
+              .instance
+              .settings
+              .defaultTaskFilter
+              .categoryIds
+              .length &&
+      _filter.categoryIds.containsAll(
+        AppSettingsStore.instance.settings.defaultTaskFilter.categoryIds,
+      );
 
   void _resetFilterIfNeeded() {
     if (_isFilterDefault || !mounted) return;
     setState(() {
-      _filter = const TaskListFilter();
+      _filter = AppSettingsStore.instance.settings.defaultTaskFilter;
     });
   }
 
@@ -280,9 +291,11 @@ class _DayTaskListScreenState extends State<DayTaskListScreen>
                   return StreamBuilder<List<TaskCategory>>(
                     stream: CategoryService.instance.watchCategories(),
                     builder: (context, categorySnapshot) {
-                      final categories = categorySnapshot.data ?? const <TaskCategory>[];
+                      final categories =
+                          categorySnapshot.data ?? const <TaskCategory>[];
                       final categoriesById = {
-                        for (final category in categories) category.id: category,
+                        for (final category in categories)
+                          category.id: category,
                       };
 
                       return Column(
@@ -298,6 +311,10 @@ class _DayTaskListScreenState extends State<DayTaskListScreen>
                                 final next = await showTaskFiltersSheet(
                                   context: context,
                                   current: _filter,
+                                  defaults: AppSettingsStore
+                                      .instance
+                                      .settings
+                                      .defaultTaskFilter,
                                   categories: categories,
                                 );
                                 if (next == null || !mounted) return;
