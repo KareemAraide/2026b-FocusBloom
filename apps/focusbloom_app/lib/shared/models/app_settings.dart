@@ -292,6 +292,7 @@ class AppSettings {
       'tasks' => HistoryCategoryFilter.tasks,
       'gold_shop' => HistoryCategoryFilter.goldShop,
       'avatar' => HistoryCategoryFilter.avatar,
+      'user_settings' => HistoryCategoryFilter.userSettings,
       _ => HistoryCategoryFilter.all,
     };
   }
@@ -302,6 +303,7 @@ class AppSettings {
       HistoryCategoryFilter.tasks => 'tasks',
       HistoryCategoryFilter.goldShop => 'gold_shop',
       HistoryCategoryFilter.avatar => 'avatar',
+      HistoryCategoryFilter.userSettings => 'user_settings',
     };
   }
 }

@@ -1,5 +1,7 @@
 import 'package:firebase_auth/firebase_auth.dart';
 
+import 'history_service.dart';
+
 class AuthPasswordService {
   AuthPasswordService._();
 
@@ -26,5 +28,6 @@ class AuthPasswordService {
 
     await user.reauthenticateWithCredential(credential);
     await user.updatePassword(newPassword);
+    await HistoryService.instance.logPasswordChanged();
   }
 }

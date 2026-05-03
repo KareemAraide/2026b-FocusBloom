@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 import '../../../shared/auth/password_validation.dart';
+import '../../../shared/data/history_service.dart';
 import '../../../shared/data/user_gold_service.dart';
 import '../../../shared/data/user_settings_service.dart';
 import '../../../shared/presentation/widgets/auth_password_field.dart';
@@ -85,6 +86,11 @@ class _LoginScreenState extends State<LoginScreen> {
           credential.user?.uid,
         );
       }
+      if (!mounted) return;
+      await HistoryService.instance.logSessionEvent(
+        action: 'login',
+        email: email,
+      );
       if (!mounted) return;
       setState(() {
         _isSubmitting = false;

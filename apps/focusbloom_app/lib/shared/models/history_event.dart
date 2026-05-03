@@ -1,20 +1,22 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
-enum HistoryEventCategory { tasks, goldShop, avatar }
+enum HistoryEventCategory { tasks, goldShop, avatar, userSettings }
 
-enum HistoryCategoryFilter { all, tasks, goldShop, avatar }
+enum HistoryCategoryFilter { all, tasks, goldShop, avatar, userSettings }
 
 extension HistoryEventCategoryX on HistoryEventCategory {
   String get firestoreValue => switch (this) {
     HistoryEventCategory.tasks => 'tasks',
     HistoryEventCategory.goldShop => 'gold_shop',
     HistoryEventCategory.avatar => 'avatar',
+    HistoryEventCategory.userSettings => 'user_settings',
   };
 
   String get label => switch (this) {
     HistoryEventCategory.tasks => 'Tasks',
     HistoryEventCategory.goldShop => 'Gold & Shop',
     HistoryEventCategory.avatar => 'Avatar Activity',
+    HistoryEventCategory.userSettings => 'User Settings',
   };
 
   static HistoryEventCategory fromFirestore(String? value) {
@@ -22,6 +24,7 @@ extension HistoryEventCategoryX on HistoryEventCategory {
       'tasks' => HistoryEventCategory.tasks,
       'gold_shop' => HistoryEventCategory.goldShop,
       'avatar' => HistoryEventCategory.avatar,
+      'user_settings' => HistoryEventCategory.userSettings,
       _ => HistoryEventCategory.tasks,
     };
   }
@@ -34,6 +37,7 @@ extension HistoryCategoryFilterX on HistoryCategoryFilter {
         HistoryCategoryFilter.tasks,
         HistoryCategoryFilter.goldShop,
         HistoryCategoryFilter.avatar,
+        HistoryCategoryFilter.userSettings,
       ];
 
   String get label => switch (this) {
@@ -41,6 +45,7 @@ extension HistoryCategoryFilterX on HistoryCategoryFilter {
     HistoryCategoryFilter.tasks => 'Tasks',
     HistoryCategoryFilter.goldShop => 'Gold & Shop',
     HistoryCategoryFilter.avatar => 'Avatar Activity',
+    HistoryCategoryFilter.userSettings => 'User Settings',
   };
 
   HistoryEventCategory? get toCategoryOrNull => switch (this) {
@@ -48,6 +53,7 @@ extension HistoryCategoryFilterX on HistoryCategoryFilter {
     HistoryCategoryFilter.tasks => HistoryEventCategory.tasks,
     HistoryCategoryFilter.goldShop => HistoryEventCategory.goldShop,
     HistoryCategoryFilter.avatar => HistoryEventCategory.avatar,
+    HistoryCategoryFilter.userSettings => HistoryEventCategory.userSettings,
   };
 }
 

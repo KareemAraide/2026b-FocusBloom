@@ -38,10 +38,9 @@ Future<HistoryListFilter?> showHistoryFiltersSheet({
     return DateTime(date.year, date.month, date.day, time.hour, time.minute);
   }
 
-  return showModalBottomSheet<HistoryListFilter>(
+  return showDialog<HistoryListFilter>(
     context: context,
-    showDragHandle: true,
-    builder: (sheetContext) {
+    builder: (dialogContext) {
       return StatefulBuilder(
         builder: (context, setModalState) {
           final localizations = MaterialLocalizations.of(context);
@@ -55,101 +54,87 @@ Future<HistoryListFilter?> showHistoryFiltersSheet({
             return '$date $time';
           }
 
-          return SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    'History Filters',
-                    style: Theme.of(context).textTheme.titleLarge,
-                  ),
-                  const SizedBox(height: 14),
-                  HistoryCategoryFilterDropdown(
-                    value: selectedCategory,
-                    onChanged: (next) {
-                      setModalState(() {
-                        selectedCategory = next;
-                      });
-                    },
-                  ),
-                  const SizedBox(height: 14),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: () async {
-                            final picked = await pickDateTime(
-                              context,
-                              initial: from ?? DateTime.now(),
-                            );
-                            if (picked == null) return;
-                            setModalState(() {
-                              from = picked;
-                              if (to != null && to!.isBefore(from!)) {
-                                to = from;
-                              }
-                            });
-                          },
-                          child: Text('From: ${formatDateTime(from)}'),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: () async {
-                            final picked = await pickDateTime(
-                              context,
-                              initial: to ?? from ?? DateTime.now(),
-                            );
-                            if (picked == null) return;
-                            setModalState(() {
-                              to = picked;
-                              if (from != null && from!.isAfter(to!)) {
-                                from = to;
-                              }
-                            });
-                          },
-                          child: Text('To: ${formatDateTime(to)}'),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  Row(
-                    children: [
-                      TextButton(
-                        onPressed: () {
-                          setModalState(() {
-                            selectedCategory = defaults.category;
-                            from = defaults.from;
-                            to = defaults.to;
-                          });
-                        },
-                        child: const Text('Reset'),
-                      ),
-                      const Spacer(),
-                      FilledButton(
-                        onPressed: () => Navigator.of(sheetContext).pop(
-                          HistoryListFilter(
-                            category: selectedCategory,
-                            from: from,
-                            to: to,
-                          ),
-                        ),
-                        child: const Text('Apply'),
-                      ),
-                    ],
-                  ),
-                ],
+          return AlertDialog(
+            title: const Text('History Filters'),
+            content: SizedBox(
+              width: 420,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    HistoryCategoryFilterDropdown(
+                      value: selectedCategory,
+                      onChanged: (next) {
+                        setModalState(() {
+                          selectedCategory = next;
+                        });
+                      },
+                    ),
+                    const SizedBox(height: 14),
+                    OutlinedButton(
+                      onPressed: () async {
+                        final picked = await pickDateTime(
+                          context,
+                          initial: from ?? DateTime.now(),
+                        );
+                        if (picked == null) return;
+                        setModalState(() {
+                          from = picked;
+                          if (to != null && to!.isBefore(from!)) {
+                            to = from;
+                          }
+                        });
+                      },
+                      child: Text('From: ${formatDateTime(from)}'),
+                    ),
+                    const SizedBox(height: 8),
+                    OutlinedButton(
+                      onPressed: () async {
+                        final picked = await pickDateTime(
+                          context,
+                          initial: to ?? from ?? DateTime.now(),
+                        );
+                        if (picked == null) return;
+                        setModalState(() {
+                          to = picked;
+                          if (from != null && from!.isAfter(to!)) {
+                            from = to;
+                          }
+                        });
+                      },
+                      child: Text('To: ${formatDateTime(to)}'),
+                    ),
+                  ],
+                ),
               ),
             ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: const Text('Cancel'),
+              ),
+              TextButton(
+                onPressed: () {
+                  setModalState(() {
+                    selectedCategory = defaults.category;
+                    from = defaults.from;
+                    to = defaults.to;
+                  });
+                },
+                child: const Text('Reset'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.of(dialogContext).pop(
+                  HistoryListFilter(
+                    category: selectedCategory,
+                    from: from,
+                    to: to,
+                  ),
+                ),
+                child: const Text('Apply'),
+              ),
+            ],
           );
         },
       );

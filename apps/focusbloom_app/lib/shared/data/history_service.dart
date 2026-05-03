@@ -256,6 +256,86 @@ class HistoryService {
     );
   }
 
+  Future<void> logUserSettingsUpdated({
+    required List<String> changedFields,
+    Map<String, dynamic> data = const <String, dynamic>{},
+  }) async {
+    if (changedFields.isEmpty) return;
+    await logEvent(
+      category: HistoryEventCategory.userSettings,
+      type: 'settings_updated',
+      title: 'Settings updated',
+      description: 'Changed: ${changedFields.join(', ')}',
+      data: <String, dynamic>{
+        'changedFields': changedFields,
+        ...data,
+      },
+    );
+  }
+
+  Future<void> logUserSettingsReset({
+    required List<String> resetFields,
+    Map<String, dynamic> data = const <String, dynamic>{},
+  }) async {
+    await logEvent(
+      category: HistoryEventCategory.userSettings,
+      type: 'settings_reset',
+      title: 'Settings reset to defaults',
+      description: resetFields.isEmpty
+          ? 'No custom settings were active.'
+          : 'Reset: ${resetFields.join(', ')}',
+      data: <String, dynamic>{
+        'resetFields': resetFields,
+        ...data,
+      },
+    );
+  }
+
+  Future<void> logPasswordChanged() async {
+    await logEvent(
+      category: HistoryEventCategory.userSettings,
+      type: 'password_changed',
+      title: 'Password changed',
+      description: 'Password was updated successfully.',
+    );
+  }
+
+  Future<void> logSessionEvent({
+    required String action,
+    String? email,
+  }) async {
+    final normalized = action.trim().toLowerCase();
+    final isLogin = normalized == 'login';
+    await logEvent(
+      category: HistoryEventCategory.userSettings,
+      type: isLogin ? 'session_login' : 'session_logout',
+      title: isLogin ? 'Login' : 'Logout',
+      description: email?.trim().isNotEmpty == true
+          ? 'Account: ${email!.trim()}'
+          : 'Account session updated.',
+      data: <String, dynamic>{'action': normalized, 'email': email},
+    );
+  }
+
+  Future<void> logShopPurchase({
+    required String itemName,
+    required double amountSpent,
+    Map<String, dynamic> extra = const <String, dynamic>{},
+  }) async {
+    final safeName = itemName.trim().isEmpty ? 'Item' : itemName.trim();
+    await logEvent(
+      category: HistoryEventCategory.goldShop,
+      type: 'shop_purchase',
+      title: 'Shop purchase: $safeName',
+      description: '-${amountSpent.toStringAsFixed(2)} gold',
+      data: <String, dynamic>{
+        'itemName': safeName,
+        'amountSpent': amountSpent,
+        ...extra,
+      },
+    );
+  }
+
   String _fmtDateTime(DateTime dateTime) {
     final y = dateTime.year.toString().padLeft(4, '0');
     final m = dateTime.month.toString().padLeft(2, '0');

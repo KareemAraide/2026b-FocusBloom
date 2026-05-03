@@ -21,6 +21,17 @@ class AppGoldStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  bool spendGold(double amount) {
+    if (amount <= 0) return true;
+    if (_preciseGold + 1e-9 < amount) return false;
+    _preciseGold -= amount;
+    if (_preciseGold < 0) {
+      _preciseGold = 0;
+    }
+    notifyListeners();
+    return true;
+  }
+
   void reset() {
     _preciseGold = 0;
     notifyListeners();
