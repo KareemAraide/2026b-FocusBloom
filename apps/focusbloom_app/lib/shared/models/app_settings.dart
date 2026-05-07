@@ -92,12 +92,13 @@ class AppSettings {
   });
 
   static const int kDefaultFocusSeconds = 30 * 60;
+  static const int kDefaultStandaloneTimerSeconds = 0;
 
   static const AppSettings defaults = AppSettings(
     theme: AppThemeSetting.system,
     palette: AppPaletteSetting.blue,
     customSeedColorValue: null,
-    defaultStandaloneTimerSeconds: kDefaultFocusSeconds,
+    defaultStandaloneTimerSeconds: kDefaultStandaloneTimerSeconds,
     defaultTaskWorkTimeSeconds: kDefaultFocusSeconds,
     defaultTaskFilterCompletion: CompletionFilter.all,
     defaultTaskFilterCategoryIds: <String>{},
@@ -200,11 +201,17 @@ class AppSettings {
     final taskFilterMap = map['defaultTaskFilter'];
     final historyFilterMap = map['defaultHistoryFilter'];
 
-    final standaloneSeconds = _clampSeconds(
-      _readInt(map['defaultStandaloneTimerSeconds']),
+    final standaloneSeconds = _clampStandaloneSeconds(
+      _readInt(
+        map['defaultStandaloneTimerSeconds'],
+        defaults.defaultStandaloneTimerSeconds,
+      ),
     );
-    final taskWorkSeconds = _clampSeconds(
-      _readInt(map['defaultTaskWorkTimeSeconds']),
+    final taskWorkSeconds = _clampTaskWorkSeconds(
+      _readInt(
+        map['defaultTaskWorkTimeSeconds'],
+        defaults.defaultTaskWorkTimeSeconds,
+      ),
     );
 
     final categoryIds = <String>{};
@@ -248,13 +255,18 @@ class AppSettings {
     );
   }
 
-  static int _readInt(dynamic value) {
+  static int _readInt(dynamic value, int fallback) {
     if (value is int) return value;
     if (value is num) return value.toInt();
-    return kDefaultFocusSeconds;
+    return fallback;
   }
 
-  static int _clampSeconds(int value) {
+  static int _clampStandaloneSeconds(int value) {
+    const maxSeconds = 99 * 3600 + 59 * 60 + 59;
+    return value.clamp(0, maxSeconds);
+  }
+
+  static int _clampTaskWorkSeconds(int value) {
     if (value <= 0) return kDefaultFocusSeconds;
     const maxSeconds = 99 * 3600 + 59 * 60 + 59;
     return value.clamp(1, maxSeconds);

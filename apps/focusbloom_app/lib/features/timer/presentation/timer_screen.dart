@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:confetti/confetti.dart';
 import 'package:flutter/material.dart';
 
 import '../../../shared/data/task_service.dart';
@@ -12,8 +11,11 @@ import '../../../shared/navigation/app_routes.dart';
 import '../../../shared/presentation/widgets/app_scaffold.dart';
 import '../../../shared/presentation/widgets/focus_mode_bar.dart';
 import '../../../shared/presentation/widgets/focus_mode_settings_dialog.dart';
+import '../../../shared/presentation/widgets/home_avatar.dart';
 import '../../../shared/state/app_settings_store.dart';
+import '../../../shared/state/avatar_state_store.dart';
 import '../../../shared/state/focus_mode_store.dart';
+import 'timer_completion_screen.dart';
 
 class TimerScreen extends StatefulWidget {
   const TimerScreen({super.key, this.launchRequest});
@@ -27,7 +29,6 @@ class TimerScreen extends StatefulWidget {
 class _TimerScreenState extends State<TimerScreen> {
   static const double _numpadPanelHeight = 288;
 
-  late final ConfettiController _confettiController;
   Timer? _timer;
   bool _hasStarted = false;
   bool _isRunning = false;
@@ -36,6 +37,7 @@ class _TimerScreenState extends State<TimerScreen> {
   Duration _remainingDuration = Duration.zero;
   String? _linkedTaskId;
   String? _linkedTaskTitle;
+  bool _replaceOnNextInput = false;
 
   static const double _stopKeepOpenMultiplier = 0.6;
   static const double _stopCompleteMultiplier = 0.8;
@@ -46,21 +48,20 @@ class _TimerScreenState extends State<TimerScreen> {
   @override
   void initState() {
     super.initState();
-    _confettiController = ConfettiController(
-      duration: const Duration(seconds: 2),
-    );
     _applyLaunchRequest(widget.launchRequest);
     if (widget.launchRequest == null) {
       final seconds =
           AppSettingsStore.instance.settings.defaultStandaloneTimerSeconds;
-      _inputDigits = _digitsFromDuration(Duration(seconds: seconds));
+      _inputDigits = seconds <= 0
+          ? ''
+          : _digitsFromDuration(Duration(seconds: seconds));
+      _replaceOnNextInput = _inputDigits.isNotEmpty;
     }
   }
 
   @override
   void dispose() {
     _timer?.cancel();
-    _confettiController.dispose();
     super.dispose();
   }
 
@@ -73,6 +74,7 @@ class _TimerScreenState extends State<TimerScreen> {
     _linkedTaskId = request.taskId;
     _linkedTaskTitle = request.taskTitle;
     _inputDigits = _digitsFromDuration(Duration(seconds: normalizedSeconds));
+    _replaceOnNextInput = !request.startImmediately && _inputDigits.isNotEmpty;
     FocusModeStore.instance.setEnabled(request.focusModeEnabled);
 
     if (!request.startImmediately) return;
@@ -138,6 +140,7 @@ class _TimerScreenState extends State<TimerScreen> {
         _isRunning = true;
       });
     }
+    AvatarStateStore.instance.setFocused();
 
     _timer?.cancel();
     _timer = Timer.periodic(const Duration(milliseconds: 100), (timer) {
@@ -162,9 +165,10 @@ class _TimerScreenState extends State<TimerScreen> {
     setState(() {
       _isRunning = false;
     });
+    AvatarStateStore.instance.setIdle();
   }
 
-  void _resetTimerState() {
+  void _resetTimerState({bool keepAvatarFocused = false}) {
     _timer?.cancel();
     setState(() {
       _hasStarted = false;
@@ -172,6 +176,28 @@ class _TimerScreenState extends State<TimerScreen> {
       _initialDuration = Duration.zero;
       _remainingDuration = Duration.zero;
     });
+    if (!keepAvatarFocused) {
+      AvatarStateStore.instance.setIdle();
+    }
+  }
+
+  void _switchToStandaloneTimer() {
+    _timer?.cancel();
+    final defaultSeconds =
+        AppSettingsStore.instance.settings.defaultStandaloneTimerSeconds;
+    setState(() {
+      _hasStarted = false;
+      _isRunning = false;
+      _initialDuration = Duration.zero;
+      _remainingDuration = Duration.zero;
+      _linkedTaskId = null;
+      _linkedTaskTitle = null;
+      _inputDigits = defaultSeconds <= 0
+          ? ''
+          : _digitsFromDuration(Duration(seconds: defaultSeconds));
+      _replaceOnNextInput = _inputDigits.isNotEmpty;
+    });
+    AvatarStateStore.instance.setIdle();
   }
 
   double _elapsedSecondsSoFar() {
@@ -258,7 +284,6 @@ class _TimerScreenState extends State<TimerScreen> {
     );
 
     if (!mounted) return;
-    _confettiController.play();
     _resetTimerState();
     await _showCompletionCelebration(
       earnedGold: earnedGold,
@@ -317,8 +342,6 @@ class _TimerScreenState extends State<TimerScreen> {
       }
     }
 
-    _confettiController.play();
-
     if (!mounted) return;
     _resetTimerState();
 
@@ -333,28 +356,14 @@ class _TimerScreenState extends State<TimerScreen> {
     required bool linkedTaskCompleted,
   }) async {
     if (!mounted) return;
-    await showDialog<void>(
-      context: context,
-      builder: (dialogContext) {
-        return AlertDialog(
-          title: const Text('Great job!'),
-          content: Text(
-            !linkedTaskCompleted
-                ? 'You earned ${earnedGold.toStringAsFixed(2)} gold.'
-                : 'Task completed and ${earnedGold.toStringAsFixed(2)} gold earned.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () {
-                Navigator.of(dialogContext).pop();
-                if (!mounted) return;
-                Navigator.of(context).popUntil((route) => route.isFirst);
-              },
-              child: const Text('OK, go back to Home page'),
-            ),
-          ],
-        );
-      },
+    _switchToStandaloneTimer();
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => TimerCompletionScreen(
+          earnedGold: earnedGold,
+          linkedTaskCompleted: linkedTaskCompleted,
+        ),
+      ),
     );
   }
 
@@ -414,16 +423,28 @@ class _TimerScreenState extends State<TimerScreen> {
   void _appendInput(String value) {
     if (_hasStarted) return;
     if ((value == '0' || value == '00') && _inputDigits.isEmpty) return;
-    if (_inputDigits.length >= 6) return;
-    if (_inputDigits.length + value.length > 6) return;
 
     setState(() {
-      _inputDigits = _inputDigits + value;
+      if (_replaceOnNextInput) {
+        _replaceOnNextInput = false;
+      }
+
+      if (_inputDigits.length < 6) {
+        if (_inputDigits.length + value.length > 6) return;
+        _inputDigits = _inputDigits + value;
+        return;
+      }
+
+      // At 6 digits, allow shift-append only while left-most digit is 0.
+      if (!_inputDigits.startsWith('0')) return;
+      final combined = _inputDigits + value;
+      _inputDigits = combined.substring(combined.length - 6);
     });
   }
 
   void _deleteInput() {
     if (_hasStarted || _inputDigits.isEmpty) return;
+    _replaceOnNextInput = false;
     setState(() {
       _inputDigits = _inputDigits.substring(0, _inputDigits.length - 1);
     });
@@ -518,19 +539,6 @@ class _TimerScreenState extends State<TimerScreen> {
                   theme.colorScheme.surface,
                 ],
               ),
-            ),
-          ),
-          Align(
-            alignment: Alignment.topCenter,
-            child: ConfettiWidget(
-              confettiController: _confettiController,
-              blastDirectionality: BlastDirectionality.explosive,
-              shouldLoop: false,
-              maxBlastForce: 22,
-              minBlastForce: 10,
-              emissionFrequency: 0.08,
-              numberOfParticles: 18,
-              gravity: 0.18,
             ),
           ),
           SingleChildScrollView(
@@ -662,52 +670,73 @@ class _TimerScreenState extends State<TimerScreen> {
                             color: accent,
                           ),
                         ),
-                        if (!_hasStarted)
-                          InkResponse(
-                            key: const Key('timer_circle_button'),
-                            onTap: _startOrResumeTimer,
-                            radius: 90,
-                            child: Icon(
-                              Icons.play_arrow_rounded,
-                              size: 120,
-                              color: accent,
-                            ),
-                          )
-                        else
-                          InkResponse(
-                            key: const Key('timer_circle_button'),
-                            onTap: _isRunning
-                                ? _pauseTimer
-                                : _startOrResumeTimer,
-                            radius: 90,
+                        const HomeAvatar(
+                          size: 238,
+                          showFrame: false,
+                          animateMotion: false,
+                          animateStateSwap: true,
+                        ),
+                        InkResponse(
+                          key: const Key('timer_circle_button'),
+                          onTap: !_hasStarted
+                              ? _startOrResumeTimer
+                              : (_isRunning ? _pauseTimer : _startOrResumeTimer),
+                          radius: 120,
+                          child: SizedBox(
+                            width: 246,
+                            height: 246,
                             child: Stack(
                               alignment: Alignment.center,
                               children: [
-                                Text(
-                                  _formatClock(shownRemaining),
-                                  style: theme.textTheme.headlineMedium
-                                      ?.copyWith(
-                                        fontWeight: FontWeight.w800,
-                                        letterSpacing: 1.0,
-                                        color: titleColor,
-                                        fontFamily: 'monospace',
-                                      ),
-                                ),
-                                IgnorePointer(
-                                  child: Opacity(
-                                    opacity: 0.28,
+                                if (!_hasStarted)
+                                  Container(
+                                    width: 86,
+                                    height: 86,
+                                    decoration: BoxDecoration(
+                                      color: accent.withValues(alpha: 0.14),
+                                      shape: BoxShape.circle,
+                                    ),
                                     child: Icon(
-                                      _isRunning
-                                          ? Icons.pause_rounded
-                                          : Icons.play_arrow_rounded,
-                                      size: 110,
+                                      Icons.play_arrow_rounded,
+                                      size: 56,
                                       color: accent,
                                     ),
+                                  )
+                                else
+                                  Text(
+                                    _formatClock(shownRemaining),
+                                    style: theme.textTheme.headlineMedium
+                                        ?.copyWith(
+                                          fontWeight: FontWeight.w800,
+                                          letterSpacing: 1.0,
+                                          color: titleColor,
+                                          fontFamily: 'monospace',
+                                          shadows: [
+                                            Shadow(
+                                              color: theme.colorScheme.surface
+                                                  .withValues(alpha: 0.6),
+                                              blurRadius: 8,
+                                            ),
+                                          ],
+                                        ),
                                   ),
-                                ),
+                                if (_hasStarted)
+                                  IgnorePointer(
+                                    child: Opacity(
+                                      opacity: 0.24,
+                                      child: Icon(
+                                        _isRunning
+                                            ? Icons.pause_rounded
+                                            : Icons.play_arrow_rounded,
+                                        size: 110,
+                                        color: accent,
+                                      ),
+                                    ),
+                                  ),
                               ],
                             ),
                           ),
+                        ),
                       ],
                     ),
                   ),

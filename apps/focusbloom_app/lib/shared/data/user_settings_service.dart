@@ -138,9 +138,12 @@ class UserSettingsService {
     if (before.customSeedColorValue != after.customSeedColorValue) {
       changes.add('custom RGB');
     }
-    if (before.defaultStandaloneTimerSeconds != after.defaultStandaloneTimerSeconds ||
-        before.defaultTaskWorkTimeSeconds != after.defaultTaskWorkTimeSeconds) {
-      changes.add('default focus/work time');
+    if (before.defaultStandaloneTimerSeconds !=
+        after.defaultStandaloneTimerSeconds) {
+      changes.add('default standalone timer');
+    }
+    if (before.defaultTaskWorkTimeSeconds != after.defaultTaskWorkTimeSeconds) {
+      changes.add('default task work time');
     }
     if (before.defaultTaskFilterCompletion != after.defaultTaskFilterCompletion ||
         !_sameSet(

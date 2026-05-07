@@ -14,6 +14,7 @@ import '../../../shared/presentation/widgets/grouped_task_list_view.dart';
 import '../../../shared/presentation/widgets/task_timer_action_sheet.dart';
 import '../../../shared/presentation/widgets/task_filters_sheet.dart';
 import '../../../shared/state/app_settings_store.dart';
+import '../../../shared/state/avatar_state_store.dart';
 import '../../../shared/state/focus_mode_store.dart';
 import 'task_editor_dialog.dart';
 
@@ -190,6 +191,9 @@ class _DayTaskListScreenState extends State<DayTaskListScreen> with RouteAware {
         taskId: task.id,
         completed: value,
       );
+      if (value) {
+        AvatarStateStore.instance.celebrate();
+      }
     } catch (_) {
       if (!mounted) return;
       _showMessage('Could not update completion state.');

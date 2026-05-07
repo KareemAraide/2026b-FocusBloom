@@ -28,9 +28,12 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
   late CompletionFilter _taskCompletionFilter;
   late HistoryCategoryFilter _historyCategoryFilter;
 
-  late final TextEditingController _hoursController;
-  late final TextEditingController _minutesController;
-  late final TextEditingController _secondsController;
+  late final TextEditingController _standaloneHoursController;
+  late final TextEditingController _standaloneMinutesController;
+  late final TextEditingController _standaloneSecondsController;
+  late final TextEditingController _taskHoursController;
+  late final TextEditingController _taskMinutesController;
+  late final TextEditingController _taskSecondsController;
   late final TextEditingController _redController;
   late final TextEditingController _greenController;
   late final TextEditingController _blueController;
@@ -41,9 +44,12 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
   @override
   void initState() {
     super.initState();
-    _hoursController = TextEditingController();
-    _minutesController = TextEditingController();
-    _secondsController = TextEditingController();
+    _standaloneHoursController = TextEditingController();
+    _standaloneMinutesController = TextEditingController();
+    _standaloneSecondsController = TextEditingController();
+    _taskHoursController = TextEditingController();
+    _taskMinutesController = TextEditingController();
+    _taskSecondsController = TextEditingController();
     _redController = TextEditingController();
     _greenController = TextEditingController();
     _blueController = TextEditingController();
@@ -53,9 +59,12 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
   @override
   void dispose() {
     _removeMessageOverlay();
-    _hoursController.dispose();
-    _minutesController.dispose();
-    _secondsController.dispose();
+    _standaloneHoursController.dispose();
+    _standaloneMinutesController.dispose();
+    _standaloneSecondsController.dispose();
+    _taskHoursController.dispose();
+    _taskMinutesController.dispose();
+    _taskSecondsController.dispose();
     _redController.dispose();
     _greenController.dispose();
     _blueController.dispose();
@@ -68,20 +77,35 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
     _palette = settings.palette;
     _taskCompletionFilter = settings.defaultTaskFilterCompletion;
     _historyCategoryFilter = settings.defaultHistoryFilterCategory;
-    final duration = Duration(seconds: settings.defaultStandaloneTimerSeconds);
-    _setDuration(duration);
+    _setDuration(
+      Duration(seconds: settings.defaultStandaloneTimerSeconds),
+      hoursController: _standaloneHoursController,
+      minutesController: _standaloneMinutesController,
+      secondsController: _standaloneSecondsController,
+    );
+    _setDuration(
+      Duration(seconds: settings.defaultTaskWorkTimeSeconds),
+      hoursController: _taskHoursController,
+      minutesController: _taskMinutesController,
+      secondsController: _taskSecondsController,
+    );
     final color = settings.resolvedSeedColor;
     _setRgbFromColor(color);
   }
 
-  void _setDuration(Duration duration) {
+  void _setDuration(
+    Duration duration, {
+    required TextEditingController hoursController,
+    required TextEditingController minutesController,
+    required TextEditingController secondsController,
+  }) {
     final safe = duration.inSeconds < 0 ? 0 : duration.inSeconds;
     final h = (safe ~/ 3600).clamp(0, 99);
     final m = ((safe % 3600) ~/ 60).clamp(0, 59);
     final s = (safe % 60).clamp(0, 59);
-    _hoursController.text = h.toString().padLeft(2, '0');
-    _minutesController.text = m.toString().padLeft(2, '0');
-    _secondsController.text = s.toString().padLeft(2, '0');
+    hoursController.text = h.toString().padLeft(2, '0');
+    minutesController.text = m.toString().padLeft(2, '0');
+    secondsController.text = s.toString().padLeft(2, '0');
   }
 
   int _readPart(TextEditingController controller) {
@@ -89,35 +113,67 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
     return value ?? 0;
   }
 
-  int _readDurationSeconds() {
-    final h = _readPart(_hoursController).clamp(0, 99);
-    final m = _readPart(_minutesController).clamp(0, 59);
-    final s = _readPart(_secondsController).clamp(0, 59);
+  int _readDurationSeconds({
+    required TextEditingController hoursController,
+    required TextEditingController minutesController,
+    required TextEditingController secondsController,
+  }) {
+    final h = _readPart(hoursController).clamp(0, 99);
+    final m = _readPart(minutesController).clamp(0, 59);
+    final s = _readPart(secondsController).clamp(0, 59);
     final total = (h * 3600) + (m * 60) + s;
-    return total <= 0 ? AppSettings.kDefaultFocusSeconds : total;
+    return total;
   }
 
   String? _validateSettingsInput() {
-    final hhText = _hoursController.text.trim();
-    final mmText = _minutesController.text.trim();
-    final ssText = _secondsController.text.trim();
+    String? validateDuration(
+      String label, {
+      required TextEditingController h,
+      required TextEditingController m,
+      required TextEditingController s,
+      required bool allowZero,
+    }) {
+      final hhText = h.text.trim();
+      final mmText = m.text.trim();
+      final ssText = s.text.trim();
 
-    if (hhText.isEmpty || mmText.isEmpty || ssText.isEmpty) {
-      return 'Default work time must include HH, MM, and SS.';
+      if (hhText.isEmpty || mmText.isEmpty || ssText.isEmpty) {
+        return '$label must include HH, MM, and SS.';
+      }
+
+      final hh = int.tryParse(hhText);
+      final mm = int.tryParse(mmText);
+      final ss = int.tryParse(ssText);
+      if (hh == null || mm == null || ss == null) {
+        return '$label must use valid numbers.';
+      }
+      if (hh < 0 || hh > 99 || mm < 0 || mm > 59 || ss < 0 || ss > 59) {
+        return '$label is out of range (HH: 0-99, MM/SS: 0-59).';
+      }
+      final total = (hh * 3600) + (mm * 60) + ss;
+      if (!allowZero && total <= 0) {
+        return '$label must be greater than 00:00:00.';
+      }
+      return null;
     }
 
-    final hh = int.tryParse(hhText);
-    final mm = int.tryParse(mmText);
-    final ss = int.tryParse(ssText);
-    if (hh == null || mm == null || ss == null) {
-      return 'Default work time must use valid numbers.';
-    }
-    if (hh < 0 || hh > 99 || mm < 0 || mm > 59 || ss < 0 || ss > 59) {
-      return 'Default work time is out of range (HH: 0-99, MM/SS: 0-59).';
-    }
-    if ((hh * 3600) + (mm * 60) + ss <= 0) {
-      return 'Default work time must be greater than 00:00:00.';
-    }
+    final standaloneError = validateDuration(
+      'Default standalone timer',
+      h: _standaloneHoursController,
+      m: _standaloneMinutesController,
+      s: _standaloneSecondsController,
+      allowZero: true,
+    );
+    if (standaloneError != null) return standaloneError;
+
+    final taskWorkError = validateDuration(
+      'Default task work time',
+      h: _taskHoursController,
+      m: _taskMinutesController,
+      s: _taskSecondsController,
+      allowZero: false,
+    );
+    if (taskWorkError != null) return taskWorkError;
 
     if (_palette == AppPaletteSetting.custom) {
       final rText = _redController.text.trim();
@@ -240,7 +296,16 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
       _isSaving = true;
     });
     try {
-      final seconds = _readDurationSeconds();
+      final standaloneSeconds = _readDurationSeconds(
+        hoursController: _standaloneHoursController,
+        minutesController: _standaloneMinutesController,
+        secondsController: _standaloneSecondsController,
+      );
+      final taskWorkSeconds = _readDurationSeconds(
+        hoursController: _taskHoursController,
+        minutesController: _taskMinutesController,
+        secondsController: _taskSecondsController,
+      );
       final current = AppSettingsStore.instance.settings;
       final customColorValue = _palette == AppPaletteSetting.custom
           ? _readCustomColorValue()
@@ -250,8 +315,8 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
         palette: _palette,
         customSeedColorValue: customColorValue,
         clearCustomSeedColor: _palette != AppPaletteSetting.custom,
-        defaultStandaloneTimerSeconds: seconds,
-        defaultTaskWorkTimeSeconds: seconds,
+        defaultStandaloneTimerSeconds: standaloneSeconds,
+        defaultTaskWorkTimeSeconds: taskWorkSeconds,
         defaultTaskFilterCompletion: _taskCompletionFilter,
         defaultTaskFilterCategoryIds: const <String>{},
         defaultHistoryFilterCategory: _historyCategoryFilter,
@@ -342,6 +407,28 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
           hintText: '00',
         ),
       ),
+    );
+  }
+
+  Widget _durationInputRow({
+    required TextEditingController hoursController,
+    required TextEditingController minutesController,
+    required TextEditingController secondsController,
+  }) {
+    return Row(
+      children: [
+        _timeBox(controller: hoursController, label: 'HH'),
+        const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 6),
+          child: Text(':'),
+        ),
+        _timeBox(controller: minutesController, label: 'MM'),
+        const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 6),
+          child: Text(':'),
+        ),
+        _timeBox(controller: secondsController, label: 'SS'),
+      ],
     );
   }
 
@@ -517,40 +604,52 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
-                                  Text('Tasks', style: theme.textTheme.labelLarge),
+                                  Text(
+                                    'Timer',
+                                    style: theme.textTheme.labelLarge,
+                                  ),
                                   const SizedBox(height: 8),
                                   Text(
-                                    'Default Focus Duration (also used as default Work Time for new tasks)',
+                                    'Default Standalone Timer',
                                     style: theme.textTheme.bodySmall,
                                   ),
                                   const SizedBox(height: 8),
-                                  Row(
-                                    children: [
-                                      _timeBox(
-                                        controller: _hoursController,
-                                        label: 'HH',
-                                      ),
-                                      const Padding(
-                                        padding: EdgeInsets.symmetric(
-                                          horizontal: 6,
-                                        ),
-                                        child: Text(':'),
-                                      ),
-                                      _timeBox(
-                                        controller: _minutesController,
-                                        label: 'MM',
-                                      ),
-                                      const Padding(
-                                        padding: EdgeInsets.symmetric(
-                                          horizontal: 6,
-                                        ),
-                                        child: Text(':'),
-                                      ),
-                                      _timeBox(
-                                        controller: _secondsController,
-                                        label: 'SS',
-                                      ),
-                                    ],
+                                  _durationInputRow(
+                                    hoursController: _standaloneHoursController,
+                                    minutesController:
+                                        _standaloneMinutesController,
+                                    secondsController:
+                                        _standaloneSecondsController,
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            Container(
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                border: Border.all(
+                                  color: theme.colorScheme.outlineVariant,
+                                ),
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Text(
+                                    'Tasks',
+                                    style: theme.textTheme.labelLarge,
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    'Default Task Work Time',
+                                    style: theme.textTheme.bodySmall,
+                                  ),
+                                  const SizedBox(height: 8),
+                                  _durationInputRow(
+                                    hoursController: _taskHoursController,
+                                    minutesController: _taskMinutesController,
+                                    secondsController: _taskSecondsController,
                                   ),
                                   const SizedBox(height: 12),
                                   CompletionFilterDropdown(
