@@ -156,7 +156,10 @@ class _AuthSessionGateState extends State<AuthSessionGate> {
   @override
   void initState() {
     super.initState();
-    _runStartupSessionCheck();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _runStartupSessionCheck();
+    });
   }
 
   Future<void> _runStartupSessionCheck() async {
@@ -251,10 +254,12 @@ class _AuthSessionGateState extends State<AuthSessionGate> {
         _prepareSignedInFuture = null;
         if (!_clearedForSignedOut) {
           _clearedForSignedOut = true;
-          widget.stopGoldSync();
-          widget.stopSettingsSync();
-          widget.clearGoldLocal();
-          widget.clearSettingsLocal();
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            widget.stopGoldSync();
+            widget.stopSettingsSync();
+            widget.clearGoldLocal();
+            widget.clearSettingsLocal();
+          });
         }
 
         return const LoginScreen();

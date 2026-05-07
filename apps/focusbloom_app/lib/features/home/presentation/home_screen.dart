@@ -10,8 +10,10 @@ import '../../../shared/navigation/app_route_observer.dart';
 import '../../../shared/navigation/app_routes.dart';
 import '../../../shared/presentation/widgets/app_scaffold.dart';
 import '../../../shared/presentation/widgets/grouped_task_list_view.dart';
+import '../../../shared/presentation/widgets/home_avatar.dart';
 import '../../../shared/presentation/widgets/task_timer_action_sheet.dart';
 import '../../../shared/presentation/widgets/task_filters_sheet.dart';
+import '../../../shared/state/avatar_state_store.dart';
 import '../../../shared/state/app_settings_store.dart';
 import '../../../shared/state/focus_mode_store.dart';
 import '../../calendar/presentation/day_task_list_screen.dart';
@@ -145,6 +147,9 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
         taskId: task.id,
         completed: value,
       );
+      if (value) {
+        AvatarStateStore.instance.celebrate();
+      }
     } catch (_) {
       if (!mounted) return;
       _showMessage('Could not update completion state.');
@@ -228,12 +233,7 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Center(
-              child: CircleAvatar(
-                radius: 48,
-                child: Icon(Icons.pets, size: 44),
-              ),
-            ),
+            const Center(child: HomeAvatar(size: 128)),
             const SizedBox(height: 12),
             Text(
               'Welcome back',
