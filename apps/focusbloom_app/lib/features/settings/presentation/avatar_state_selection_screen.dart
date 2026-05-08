@@ -104,59 +104,79 @@ class _AvatarStateSelectionScreenState
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return AppScaffold(
       title: AvatarShopCatalog.avatarName(widget.avatarId),
       currentRoute: AppRoutes.settings,
       popToRootOnBack: false,
       body: SafeArea(
-        child: NotificationListener<OverscrollIndicatorNotification>(
-          onNotification: (notification) {
-            notification.disallowIndicator();
-            return true;
-          },
-          child: ListView(
-            physics: const ClampingScrollPhysics(),
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
-            children: [
-              _section(
-                state: AvatarVisualState.idle,
-                selectedVariant: _selection.idleVariant,
-                onSelect: (variant) {
-                  setState(() {
-                    _selection = _selection.copyWith(idleVariant: variant);
-                  });
+        child: Column(
+          children: [
+            Expanded(
+              child: NotificationListener<OverscrollIndicatorNotification>(
+                onNotification: (notification) {
+                  notification.disallowIndicator();
+                  return true;
                 },
+                child: ListView(
+                  physics: const ClampingScrollPhysics(),
+                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
+                  children: [
+                    _section(
+                      state: AvatarVisualState.idle,
+                      selectedVariant: _selection.idleVariant,
+                      onSelect: (variant) {
+                        setState(() {
+                          _selection = _selection.copyWith(idleVariant: variant);
+                        });
+                      },
+                    ),
+                    const SizedBox(height: 16),
+                    _section(
+                      state: AvatarVisualState.focused,
+                      selectedVariant: _selection.focusedVariant,
+                      onSelect: (variant) {
+                        setState(() {
+                          _selection = _selection.copyWith(
+                            focusedVariant: variant,
+                          );
+                        });
+                      },
+                    ),
+                    const SizedBox(height: 16),
+                    _section(
+                      state: AvatarVisualState.celebrating,
+                      selectedVariant: _selection.celebratingVariant,
+                      onSelect: (variant) {
+                        setState(() {
+                          _selection = _selection.copyWith(
+                            celebratingVariant: variant,
+                          );
+                        });
+                      },
+                    ),
+                  ],
+                ),
               ),
-              const SizedBox(height: 16),
-              _section(
-                state: AvatarVisualState.focused,
-                selectedVariant: _selection.focusedVariant,
-                onSelect: (variant) {
-                  setState(() {
-                    _selection = _selection.copyWith(focusedVariant: variant);
-                  });
-                },
+            ),
+            Container(
+              decoration: BoxDecoration(
+                color: theme.colorScheme.surface,
+                border: Border(
+                  top: BorderSide(color: theme.colorScheme.outlineVariant),
+                ),
               ),
-              const SizedBox(height: 16),
-              _section(
-                state: AvatarVisualState.celebrating,
-                selectedVariant: _selection.celebratingVariant,
-                onSelect: (variant) {
-                  setState(() {
-                    _selection = _selection.copyWith(
-                      celebratingVariant: variant,
-                    );
-                  });
-                },
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+              child: SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed: () => Navigator.of(context).pop(_selection),
+                  icon: const Icon(Icons.check),
+                  label: const Text('Apply Avatar Selection'),
+                ),
               ),
-              const SizedBox(height: 18),
-              FilledButton.icon(
-                onPressed: () => Navigator.of(context).pop(_selection),
-                icon: const Icon(Icons.check),
-                label: const Text('Apply Avatar Selection'),
-              ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );

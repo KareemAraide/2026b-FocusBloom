@@ -227,9 +227,9 @@ class AppSettings {
   static AppSettings fromFirestoreMap(Map<String, dynamic>? map) {
     if (map == null) return defaults;
 
-    final taskFilterMap = map['defaultTaskFilter'];
-    final historyFilterMap = map['defaultHistoryFilter'];
-    final avatarSelectionMap = map['avatarSelection'];
+    final taskFilterMap = _asStringKeyedMap(map['defaultTaskFilter']);
+    final historyFilterMap = _asStringKeyedMap(map['defaultHistoryFilter']);
+    final avatarSelectionMap = _asStringKeyedMap(map['avatarSelection']);
 
     final standaloneSeconds = _clampStandaloneSeconds(
       _readInt(
@@ -245,21 +245,17 @@ class AppSettings {
     );
 
     final categoryIds = <String>{};
-    if (taskFilterMap is Map<String, dynamic>) {
-      final rawIds = taskFilterMap['categoryIds'];
-      if (rawIds is List) {
-        for (final value in rawIds) {
-          final text = value is String ? value.trim() : '';
-          if (text.isNotEmpty) categoryIds.add(text);
-        }
+    final rawIds = taskFilterMap?['categoryIds'];
+    if (rawIds is List) {
+      for (final value in rawIds) {
+        final text = value is String ? value.trim() : '';
+        if (text.isNotEmpty) categoryIds.add(text);
       }
     }
 
     final selectedAvatarId = AvatarAssetCatalog.normalizedAvatarId(
       _readNonEmptyText(
-        avatarSelectionMap is Map<String, dynamic>
-            ? avatarSelectionMap['avatarId']
-            : null,
+        avatarSelectionMap?['avatarId'],
         AvatarAssetCatalog.defaultAvatarId,
       ),
     );
@@ -267,9 +263,7 @@ class AppSettings {
       avatarId: selectedAvatarId,
       state: AvatarVisualState.idle,
       variant: _readNonEmptyText(
-        avatarSelectionMap is Map<String, dynamic>
-            ? avatarSelectionMap['idleVariant']
-            : null,
+        avatarSelectionMap?['idleVariant'],
         AvatarAssetCatalog.defaultVariant,
       ),
     );
@@ -277,9 +271,7 @@ class AppSettings {
       avatarId: selectedAvatarId,
       state: AvatarVisualState.focused,
       variant: _readNonEmptyText(
-        avatarSelectionMap is Map<String, dynamic>
-            ? avatarSelectionMap['focusedVariant']
-            : null,
+        avatarSelectionMap?['focusedVariant'],
         AvatarAssetCatalog.defaultVariant,
       ),
     );
@@ -287,9 +279,7 @@ class AppSettings {
       avatarId: selectedAvatarId,
       state: AvatarVisualState.celebrating,
       variant: _readNonEmptyText(
-        avatarSelectionMap is Map<String, dynamic>
-            ? avatarSelectionMap['celebratingVariant']
-            : null,
+        avatarSelectionMap?['celebratingVariant'],
         AvatarAssetCatalog.defaultVariant,
       ),
     );
@@ -301,31 +291,30 @@ class AppSettings {
       defaultStandaloneTimerSeconds: standaloneSeconds,
       defaultTaskWorkTimeSeconds: taskWorkSeconds,
       defaultTaskFilterCompletion: _completionFromFirestore(
-        taskFilterMap is Map<String, dynamic>
-            ? taskFilterMap['completion'] as String?
-            : null,
+        taskFilterMap?['completion'] as String?,
       ),
       defaultTaskFilterCategoryIds: categoryIds,
       defaultHistoryFilterCategory: _historyCategoryFromFirestore(
-        historyFilterMap is Map<String, dynamic>
-            ? historyFilterMap['category'] as String?
-            : null,
+        historyFilterMap?['category'] as String?,
       ),
-      defaultHistoryFilterFrom: _readIsoDateTime(
-        historyFilterMap is Map<String, dynamic>
-            ? historyFilterMap['from']
-            : null,
-      ),
-      defaultHistoryFilterTo: _readIsoDateTime(
-        historyFilterMap is Map<String, dynamic>
-            ? historyFilterMap['to']
-            : null,
-      ),
+      defaultHistoryFilterFrom: _readIsoDateTime(historyFilterMap?['from']),
+      defaultHistoryFilterTo: _readIsoDateTime(historyFilterMap?['to']),
       selectedAvatarId: selectedAvatarId,
       selectedIdleVariant: selectedIdleVariant,
       selectedFocusedVariant: selectedFocusedVariant,
       selectedCelebratingVariant: selectedCelebratingVariant,
     );
+  }
+
+  static Map<String, dynamic>? _asStringKeyedMap(dynamic value) {
+    if (value is! Map) return null;
+    final result = <String, dynamic>{};
+    for (final entry in value.entries) {
+      final key = entry.key;
+      if (key is! String) continue;
+      result[key] = entry.value;
+    }
+    return result;
   }
 
   static int _readInt(dynamic value, int fallback) {
