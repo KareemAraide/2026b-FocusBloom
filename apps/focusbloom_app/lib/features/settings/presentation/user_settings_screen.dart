@@ -2,18 +2,24 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../../shared/avatar/avatar_asset_catalog.dart';
+import '../../../shared/avatar/avatar_inventory_service.dart';
+import '../../../shared/avatar/avatar_shop_catalog.dart';
 import '../../../shared/data/user_gold_service.dart';
 import '../../../shared/data/history_service.dart';
 import '../../../shared/data/user_settings_service.dart';
 import '../../../shared/models/app_settings.dart';
+import '../../../shared/models/avatar_selection_draft.dart';
 import '../../../shared/models/history_event.dart';
 import '../../../shared/models/task_list_filter.dart';
 import '../../../shared/navigation/app_routes.dart';
 import '../../../shared/presentation/widgets/app_scaffold.dart';
+import '../../../shared/presentation/widgets/avatar_square_tile.dart';
 import '../../../shared/presentation/widgets/change_password_dialog.dart';
 import '../../../shared/presentation/widgets/filter_dropdowns.dart';
 import '../../../shared/state/app_gold_store.dart';
 import '../../../shared/state/app_settings_store.dart';
+import 'owned_avatars_screen.dart';
 
 class UserSettingsScreen extends StatefulWidget {
   const UserSettingsScreen({super.key});
@@ -27,6 +33,10 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
   late AppPaletteSetting _palette;
   late CompletionFilter _taskCompletionFilter;
   late HistoryCategoryFilter _historyCategoryFilter;
+  late String _selectedAvatarId;
+  late String _selectedIdleVariant;
+  late String _selectedFocusedVariant;
+  late String _selectedCelebratingVariant;
 
   late final TextEditingController _standaloneHoursController;
   late final TextEditingController _standaloneMinutesController;
@@ -54,6 +64,7 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
     _greenController = TextEditingController();
     _blueController = TextEditingController();
     _loadFromStore();
+    AvatarInventoryService.instance.ensureDefaultsForCurrentUser();
   }
 
   @override
@@ -77,6 +88,10 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
     _palette = settings.palette;
     _taskCompletionFilter = settings.defaultTaskFilterCompletion;
     _historyCategoryFilter = settings.defaultHistoryFilterCategory;
+    _selectedAvatarId = settings.selectedAvatarId;
+    _selectedIdleVariant = settings.selectedIdleVariant;
+    _selectedFocusedVariant = settings.selectedFocusedVariant;
+    _selectedCelebratingVariant = settings.selectedCelebratingVariant;
     _setDuration(
       Duration(seconds: settings.defaultStandaloneTimerSeconds),
       hoursController: _standaloneHoursController,
@@ -255,10 +270,11 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
                 ),
                 decoration: BoxDecoration(
                   color: isError
-                      ? Theme.of(context).colorScheme.errorContainer
-                          .withValues(alpha: 0.94)
+                      ? Theme.of(
+                          context,
+                        ).colorScheme.errorContainer.withValues(alpha: 0.94)
                       : Theme.of(context).colorScheme.surfaceContainerHighest
-                          .withValues(alpha: 0.94),
+                            .withValues(alpha: 0.94),
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Text(
@@ -307,6 +323,11 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
         secondsController: _taskSecondsController,
       );
       final current = AppSettingsStore.instance.settings;
+      final avatarChanged =
+          current.selectedAvatarId != _selectedAvatarId ||
+          current.selectedIdleVariant != _selectedIdleVariant ||
+          current.selectedFocusedVariant != _selectedFocusedVariant ||
+          current.selectedCelebratingVariant != _selectedCelebratingVariant;
       final customColorValue = _palette == AppPaletteSetting.custom
           ? _readCustomColorValue()
           : null;
@@ -320,8 +341,19 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
         defaultTaskFilterCompletion: _taskCompletionFilter,
         defaultTaskFilterCategoryIds: const <String>{},
         defaultHistoryFilterCategory: _historyCategoryFilter,
+        selectedAvatarId: _selectedAvatarId,
+        selectedIdleVariant: _selectedIdleVariant,
+        selectedFocusedVariant: _selectedFocusedVariant,
+        selectedCelebratingVariant: _selectedCelebratingVariant,
       );
       await UserSettingsService.instance.updateSettings(next);
+      if (avatarChanged) {
+        await HistoryService.instance.logAvatarCustomization(
+          action: 'equip',
+          detail:
+              'Avatar: ${AvatarShopCatalog.avatarName(_selectedAvatarId)}, idle: $_selectedIdleVariant, focused: $_selectedFocusedVariant, celebrating: $_selectedCelebratingVariant',
+        );
+      }
       if (!mounted) return;
       _showMessage('Settings saved.');
     } catch (_) {
@@ -366,12 +398,6 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
     );
     if (updated != true || !mounted) return;
     _showMessage('Password changed successfully.');
-  }
-
-  Future<void> _openAvatarMock() async {
-    await UserSettingsService.instance.logAvatarMockTap();
-    if (!mounted) return;
-    _showMessage('Avatar customization is not implemented yet (mock).');
   }
 
   Future<void> _logout() async {
@@ -457,6 +483,93 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
     );
   }
 
+  List<String> _availableVariantsForState({
+    required AvatarInventory inventory,
+    required String avatarId,
+    required AvatarVisualState state,
+  }) {
+    final variants = inventory
+        .variantsForState(avatarId: avatarId, state: state)
+        .toList(growable: false);
+    variants.sort();
+    return variants;
+  }
+
+  void _syncAvatarSelectionWithInventory(AvatarInventory inventory) {
+    final ownedAvatarIds = inventory.ownedAvatarIds.toList(growable: false);
+    if (ownedAvatarIds.isEmpty) return;
+    final preferredAvatar = ownedAvatarIds.contains(_selectedAvatarId)
+        ? _selectedAvatarId
+        : ownedAvatarIds.first;
+
+    final idleVariants = _availableVariantsForState(
+      inventory: inventory,
+      avatarId: preferredAvatar,
+      state: AvatarVisualState.idle,
+    );
+    final focusedVariants = _availableVariantsForState(
+      inventory: inventory,
+      avatarId: preferredAvatar,
+      state: AvatarVisualState.focused,
+    );
+    final celebratingVariants = _availableVariantsForState(
+      inventory: inventory,
+      avatarId: preferredAvatar,
+      state: AvatarVisualState.celebrating,
+    );
+
+    final nextIdle = idleVariants.contains(_selectedIdleVariant)
+        ? _selectedIdleVariant
+        : AvatarAssetCatalog.defaultVariant;
+    final nextFocused = focusedVariants.contains(_selectedFocusedVariant)
+        ? _selectedFocusedVariant
+        : AvatarAssetCatalog.defaultVariant;
+    final nextCelebrating =
+        celebratingVariants.contains(_selectedCelebratingVariant)
+        ? _selectedCelebratingVariant
+        : AvatarAssetCatalog.defaultVariant;
+
+    if (preferredAvatar == _selectedAvatarId &&
+        nextIdle == _selectedIdleVariant &&
+        nextFocused == _selectedFocusedVariant &&
+        nextCelebrating == _selectedCelebratingVariant) {
+      return;
+    }
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      setState(() {
+        _selectedAvatarId = preferredAvatar;
+        _selectedIdleVariant = nextIdle;
+        _selectedFocusedVariant = nextFocused;
+        _selectedCelebratingVariant = nextCelebrating;
+      });
+    });
+  }
+
+  Future<void> _openOwnedAvatars(AvatarInventory inventory) async {
+    final selection = AvatarSelectionDraft(
+      avatarId: _selectedAvatarId,
+      idleVariant: _selectedIdleVariant,
+      focusedVariant: _selectedFocusedVariant,
+      celebratingVariant: _selectedCelebratingVariant,
+    );
+
+    final result = await Navigator.of(context).push<AvatarSelectionDraft>(
+      MaterialPageRoute<AvatarSelectionDraft>(
+        builder: (_) => OwnedAvatarsScreen(selection: selection),
+      ),
+    );
+
+    if (result == null || !mounted) return;
+    setState(() {
+      _selectedAvatarId = result.avatarId;
+      _selectedIdleVariant = result.idleVariant;
+      _selectedFocusedVariant = result.focusedVariant;
+      _selectedCelebratingVariant = result.celebratingVariant;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -516,11 +629,10 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
                               ),
                               items: AppThemeSetting.values
                                   .map(
-                                    (item) =>
-                                        DropdownMenuItem<AppThemeSetting>(
-                                          value: item,
-                                          child: Text(item.label),
-                                        ),
+                                    (item) => DropdownMenuItem<AppThemeSetting>(
+                                      value: item,
+                                      child: Text(item.label),
+                                    ),
                                   )
                                   .toList(growable: false),
                               onChanged: (value) {
@@ -557,7 +669,10 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
                               },
                             ),
                             const SizedBox(height: 10),
-                            Text('Custom RGB', style: theme.textTheme.labelLarge),
+                            Text(
+                              'Custom RGB',
+                              style: theme.textTheme.labelLarge,
+                            ),
                             const SizedBox(height: 8),
                             Row(
                               children: [
@@ -591,7 +706,10 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            Text('Defaults', style: theme.textTheme.titleMedium),
+                            Text(
+                              'Defaults',
+                              style: theme.textTheme.titleMedium,
+                            ),
                             const SizedBox(height: 10),
                             Container(
                               padding: const EdgeInsets.all(10),
@@ -702,19 +820,106 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
                     Card(
                       child: Padding(
                         padding: const EdgeInsets.all(12),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Text('Avatar', style: theme.textTheme.titleMedium),
-                            const SizedBox(height: 10),
-                            OutlinedButton.icon(
-                              onPressed: _openAvatarMock,
-                              icon: const Icon(
-                                Icons.face_retouching_natural_outlined,
-                              ),
-                              label: const Text('Avatar Customization (Mock)'),
-                            ),
-                          ],
+                        child: StreamBuilder<AvatarInventory>(
+                          stream: AvatarInventoryService.instance
+                              .watchInventory(),
+                          builder: (context, inventorySnapshot) {
+                            final inventory =
+                                inventorySnapshot.data ??
+                                AvatarInventory.defaults;
+                            _syncAvatarSelectionWithInventory(inventory);
+
+                            final ownedAvatarIds = inventory.ownedAvatarIds
+                                .toList(growable: false);
+                            final selectedAvatar =
+                                ownedAvatarIds.contains(_selectedAvatarId)
+                                ? _selectedAvatarId
+                                : (ownedAvatarIds.isNotEmpty
+                                      ? ownedAvatarIds.first
+                                      : AvatarAssetCatalog.defaultAvatarId);
+
+                            final idleVariants = _availableVariantsForState(
+                              inventory: inventory,
+                              avatarId: selectedAvatar,
+                              state: AvatarVisualState.idle,
+                            );
+                            final focusedVariants = _availableVariantsForState(
+                              inventory: inventory,
+                              avatarId: selectedAvatar,
+                              state: AvatarVisualState.focused,
+                            );
+                            final celebratingVariants =
+                                _availableVariantsForState(
+                                  inventory: inventory,
+                                  avatarId: selectedAvatar,
+                                  state: AvatarVisualState.celebrating,
+                                );
+
+                            final selectedIdle =
+                                idleVariants.contains(_selectedIdleVariant)
+                                ? _selectedIdleVariant
+                                : AvatarAssetCatalog.defaultVariant;
+                            final selectedFocused =
+                                focusedVariants.contains(
+                                  _selectedFocusedVariant,
+                                )
+                                ? _selectedFocusedVariant
+                                : AvatarAssetCatalog.defaultVariant;
+                            final selectedCelebrating =
+                                celebratingVariants.contains(
+                                  _selectedCelebratingVariant,
+                                )
+                                ? _selectedCelebratingVariant
+                                : AvatarAssetCatalog.defaultVariant;
+
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Text(
+                                  'Avatar',
+                                  style: theme.textTheme.titleMedium,
+                                ),
+                                const SizedBox(height: 10),
+                                Container(
+                                  padding: const EdgeInsets.all(10),
+                                  decoration: BoxDecoration(
+                                    border: Border.all(
+                                      color: theme.colorScheme.outlineVariant,
+                                    ),
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      Text(
+                                        'Equipped Avatar: ${AvatarShopCatalog.avatarName(selectedAvatar)}',
+                                        style: theme.textTheme.titleSmall
+                                            ?.copyWith(
+                                              fontWeight: FontWeight.w800,
+                                            ),
+                                      ),
+                                      const SizedBox(height: 10),
+                                      AvatarStatePreviewStack(
+                                        avatarId: selectedAvatar,
+                                        idleVariant: selectedIdle,
+                                        focusedVariant: selectedFocused,
+                                        celebratingVariant: selectedCelebrating,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(height: 10),
+                                FilledButton.icon(
+                                  onPressed: ownedAvatarIds.isEmpty
+                                      ? null
+                                      : () => _openOwnedAvatars(inventory),
+                                  icon: const Icon(Icons.account_circle_outlined),
+                                  label: const Text('Owned Avatars'),
+                                ),
+                              ],
+                            );
+                          },
                         ),
                       ),
                     ),
@@ -727,9 +932,7 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
               decoration: BoxDecoration(
                 color: theme.colorScheme.surface,
                 border: Border(
-                  top: BorderSide(
-                    color: theme.colorScheme.outlineVariant,
-                  ),
+                  top: BorderSide(color: theme.colorScheme.outlineVariant),
                 ),
               ),
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),

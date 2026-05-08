@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 
-import '../../../shared/data/history_service.dart';
-import '../../../shared/data/user_gold_service.dart';
+import '../../../shared/avatar/avatar_asset_catalog.dart';
+import '../../../shared/avatar/avatar_inventory_service.dart';
+import '../../../shared/avatar/avatar_shop_catalog.dart';
 import '../../../shared/navigation/app_routes.dart';
 import '../../../shared/presentation/widgets/app_scaffold.dart';
+import '../../../shared/presentation/widgets/avatar_square_tile.dart';
 import '../../../shared/state/app_gold_store.dart';
 
 class ShopScreen extends StatefulWidget {
@@ -14,31 +16,15 @@ class ShopScreen extends StatefulWidget {
 }
 
 class _ShopScreenState extends State<ShopScreen> {
-  static const List<_ShopItem> _items = <_ShopItem>[
-    _ShopItem(
-      id: 'shop_flower_hat',
-      name: 'Flower Hat',
-      description: 'A cheerful floral hat for your avatar.',
-      price: 12,
-      icon: Icons.local_florist_outlined,
-    ),
-    _ShopItem(
-      id: 'shop_star_glasses',
-      name: 'Star Glasses',
-      description: 'Shiny glasses to celebrate focused sessions.',
-      price: 18,
-      icon: Icons.star_border_rounded,
-    ),
-    _ShopItem(
-      id: 'shop_pastel_scarf',
-      name: 'Pastel Scarf',
-      description: 'A soft scarf with calm colors.',
-      price: 9,
-      icon: Icons.waves_outlined,
-    ),
-  ];
+  String? _busyItemId;
 
-  bool _isPurchasing = false;
+  @override
+  void initState() {
+    super.initState();
+    AvatarInventoryService.instance.ensureDefaultsForCurrentUser();
+  }
+
+  bool _isBusy(String itemId) => _busyItemId == itemId;
 
   void _showMessage(String message, {bool isError = false}) {
     final theme = Theme.of(context);
@@ -50,111 +36,469 @@ class _ShopScreenState extends State<ShopScreen> {
     );
   }
 
-  Future<void> _buy(_ShopItem item) async {
-    if (_isPurchasing) return;
-    setState(() {
-      _isPurchasing = true;
-    });
-
-    try {
-      final success = await UserGoldService.instance.spendGold(item.price);
-      if (!success) {
-        if (!mounted) return;
-        _showMessage('Not enough gold for ${item.name}.', isError: true);
+  Future<void> _handlePurchaseResult(ShopPurchaseResult result) async {
+    if (!mounted) return;
+    switch (result.status) {
+      case ShopPurchaseStatus.success:
+        _showMessage(result.message ?? 'Purchase completed.');
         return;
-      }
+      case ShopPurchaseStatus.alreadyOwned:
+      case ShopPurchaseStatus.insufficientGold:
+      case ShopPurchaseStatus.requiresBaseAvatar:
+      case ShopPurchaseStatus.itemNotFound:
+      case ShopPurchaseStatus.error:
+        _showMessage(
+          result.message ?? 'Could not complete purchase.',
+          isError: true,
+        );
+    }
+  }
 
-      await HistoryService.instance.logShopPurchase(
-        itemName: item.name,
-        amountSpent: item.price,
-        extra: <String, dynamic>{'itemId': item.id},
-      );
-      await HistoryService.instance.logGoldTransaction(
-        earned: false,
-        amount: item.price,
-        source: 'shop',
-        itemName: item.name,
-        extra: <String, dynamic>{'itemId': item.id},
-      );
-
-      if (!mounted) return;
-      _showMessage('Purchased ${item.name} for ${item.price} gold.');
-    } catch (_) {
-      if (!mounted) return;
-      _showMessage('Could not complete purchase.', isError: true);
+  Future<void> _buyAvatar(AvatarShopAvatarItem item) async {
+    if (_busyItemId != null) return;
+    setState(() {
+      _busyItemId = item.id;
+    });
+    try {
+      final result = await AvatarInventoryService.instance.buyAvatar(item.id);
+      await _handlePurchaseResult(result);
     } finally {
       if (mounted) {
         setState(() {
-          _isPurchasing = false;
+          _busyItemId = null;
         });
       }
     }
   }
 
+  Future<void> _buyStatePack(AvatarShopStatePackItem item) async {
+    if (_busyItemId != null) return;
+    setState(() {
+      _busyItemId = item.id;
+    });
+    try {
+      final result = await AvatarInventoryService.instance.buyStatePack(
+        item.id,
+      );
+      await _handlePurchaseResult(result);
+    } finally {
+      if (mounted) {
+        setState(() {
+          _busyItemId = null;
+        });
+      }
+    }
+  }
+
+  Widget _buildPopupStatePreviewCard(
+    BuildContext context, {
+    required String avatarId,
+    required AvatarVisualState state,
+    required String variant,
+  }) {
+    final previewPath = AvatarAssetCatalog.pathFor(
+      avatarId: avatarId,
+      state: state,
+      variant: variant,
+    );
+    final stateLabel = switch (state) {
+      AvatarVisualState.idle => 'Idle',
+      AvatarVisualState.focused => 'Focused',
+      AvatarVisualState.celebrating => 'Celebrating',
+    };
+    final theme = Theme.of(context);
+
+    return Container(
+      width: 220,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(16),
+        color: theme.colorScheme.surfaceContainerHighest,
+        border: Border.all(color: theme.colorScheme.outlineVariant),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            '$stateLabel Preview',
+            style: theme.textTheme.titleSmall?.copyWith(
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Container(
+            width: 154,
+            height: 154,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: theme.colorScheme.surface,
+              border: Border.all(color: theme.colorScheme.outlineVariant),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(8),
+              child: Image.asset(previewPath, fit: BoxFit.contain),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _openAvatarDialog({
+    required AvatarShopAvatarItem item,
+    required AvatarInventory inventory,
+    required double currentGold,
+  }) async {
+    final owned = inventory.ownsAvatar(item.id);
+    final canAfford = currentGold + 1e-9 >= item.price;
+    final canBuy = !owned && canAfford && !_isBusy(item.id);
+
+    await showDialog<void>(
+      context: context,
+      builder: (context) {
+        return AlertDialog(
+          title: Text(item.name, textAlign: TextAlign.center),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _buildPopupStatePreviewCard(
+                  context,
+                  avatarId: item.id,
+                  state: AvatarVisualState.idle,
+                  variant: AvatarAssetCatalog.defaultVariant,
+                ),
+                const SizedBox(height: 10),
+                _buildPopupStatePreviewCard(
+                  context,
+                  avatarId: item.id,
+                  state: AvatarVisualState.focused,
+                  variant: AvatarAssetCatalog.defaultVariant,
+                ),
+                const SizedBox(height: 10),
+                _buildPopupStatePreviewCard(
+                  context,
+                  avatarId: item.id,
+                  state: AvatarVisualState.celebrating,
+                  variant: AvatarAssetCatalog.defaultVariant,
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: canBuy
+                  ? () async {
+                      Navigator.of(context).pop();
+                      await _buyAvatar(item);
+                    }
+                  : null,
+              child: owned
+                  ? const Text('Owned')
+                  : Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Text('Buy'),
+                        Text(
+                          '${formatGoldShort(item.price)} gold',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            height: 1.1,
+                          ),
+                        ),
+                      ],
+                    ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Future<void> _openPackDialog({
+    required AvatarShopStatePackItem item,
+    required AvatarInventory inventory,
+    required double currentGold,
+  }) async {
+    final ownsPack = inventory.ownsPack(item.id);
+    final ownsBaseAvatar = inventory.ownsAvatar(item.avatarId);
+    final canAfford = currentGold + 1e-9 >= item.price;
+    final canBuy =
+        !ownsPack && ownsBaseAvatar && canAfford && !_isBusy(item.id);
+
+    await showDialog<void>(
+      context: context,
+      builder: (context) {
+        return AlertDialog(
+          title: Text(item.name, textAlign: TextAlign.center),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _buildPopupStatePreviewCard(
+                  context,
+                  avatarId: item.avatarId,
+                  state: item.state,
+                  variant: item.variant,
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: canBuy
+                  ? () async {
+                      Navigator.of(context).pop();
+                      await _buyStatePack(item);
+                    }
+                  : null,
+              child: ownsPack
+                  ? const Text('Owned')
+                  : !ownsBaseAvatar
+                  ? Text(
+                      'Need ${AvatarShopCatalog.avatarName(item.avatarId)}',
+                    )
+                  : Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Text('Buy'),
+                        Text(
+                          '${formatGoldShort(item.price)} gold',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            height: 1.1,
+                          ),
+                        ),
+                      ],
+                    ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildSectionHeader(
+    BuildContext context,
+    String title,
+    String subtitle,
+  ) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          style: theme.textTheme.titleLarge?.copyWith(
+            fontWeight: FontWeight.w900,
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          subtitle,
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildAvatarGrid({
+    required AvatarInventory inventory,
+    required double currentGold,
+  }) {
+    return GridView.builder(
+      itemCount: AvatarShopCatalog.avatars.length,
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 2,
+        mainAxisSpacing: 10,
+        crossAxisSpacing: 10,
+        childAspectRatio: 0.92,
+      ),
+      itemBuilder: (context, index) {
+        final item = AvatarShopCatalog.avatars[index];
+        final owned = inventory.ownsAvatar(item.id);
+        return AvatarSquareTile(
+          title: item.name,
+          avatarId: item.id,
+          state: AvatarVisualState.idle,
+          variant: AvatarAssetCatalog.defaultVariant,
+          selected: owned,
+          footerText: owned ? 'Owned' : '${formatGoldShort(item.price)} gold',
+          onTap: () => _openAvatarDialog(
+            item: item,
+            inventory: inventory,
+            currentGold: currentGold,
+          ),
+          enabled: !_isBusy(item.id),
+        );
+      },
+    );
+  }
+
+  Widget _buildPackGrid({
+    required List<AvatarShopStatePackItem> items,
+    required AvatarInventory inventory,
+    required double currentGold,
+  }) {
+    return GridView.builder(
+      itemCount: items.length,
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 2,
+        mainAxisSpacing: 10,
+        crossAxisSpacing: 10,
+        childAspectRatio: 0.92,
+      ),
+      itemBuilder: (context, index) {
+        final item = items[index];
+        final owned = inventory.ownsPack(item.id);
+        final hasBase = inventory.ownsAvatar(item.avatarId);
+        final footer = owned
+            ? 'Owned'
+            : !hasBase
+            ? 'Need ${AvatarShopCatalog.avatarName(item.avatarId)}'
+            : '${formatGoldShort(item.price)} gold';
+
+        return AvatarSquareTile(
+          title: item.name,
+          avatarId: item.avatarId,
+          state: item.state,
+          variant: item.variant,
+          selected: owned,
+          footerText: footer,
+          onTap: () => _openPackDialog(
+            item: item,
+            inventory: inventory,
+            currentGold: currentGold,
+          ),
+          enabled: !_isBusy(item.id),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+
     return AppScaffold(
       title: 'Shop',
       currentRoute: AppRoutes.shop,
       body: SafeArea(
-        child: AnimatedBuilder(
-          animation: AppGoldStore.instance,
-          builder: (context, _) {
-            final currentGold = AppGoldStore.instance.preciseGold;
-            return ListView(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
-              children: [
-                Text(
-                  'Avatar Store',
-                  style: theme.textTheme.headlineSmall?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  'Buy mock items to test Gold & Shop history events.',
-                  style: theme.textTheme.bodyMedium,
-                ),
-                const SizedBox(height: 12),
-                for (final item in _items)
-                  Card(
-                    margin: const EdgeInsets.only(bottom: 10),
-                    child: ListTile(
-                      leading: CircleAvatar(
-                        child: Icon(item.icon),
-                      ),
-                      title: Text(item.name),
-                      subtitle: Text(item.description),
-                      trailing: FilledButton(
-                        onPressed: _isPurchasing || currentGold < item.price
-                            ? null
-                            : () => _buy(item),
-                        child: Text('${item.price.toStringAsFixed(0)} gold'),
-                      ),
+        child: StreamBuilder<AvatarInventory>(
+          stream: AvatarInventoryService.instance.watchInventory(),
+          builder: (context, inventorySnapshot) {
+            final inventory =
+                inventorySnapshot.data ?? AvatarInventory.defaults;
+            return AnimatedBuilder(
+              animation: AppGoldStore.instance,
+              builder: (context, _) {
+                final currentGold = AppGoldStore.instance.preciseGold;
+                final idlePacks = AvatarShopCatalog.statePacks
+                    .where((item) => item.state == AvatarVisualState.idle)
+                    .toList(growable: false);
+                final focusedPacks = AvatarShopCatalog.statePacks
+                    .where((item) => item.state == AvatarVisualState.focused)
+                    .toList(growable: false);
+                final celebratingPacks = AvatarShopCatalog.statePacks
+                    .where(
+                      (item) => item.state == AvatarVisualState.celebrating,
+                    )
+                    .toList(growable: false);
+
+                return NotificationListener<OverscrollIndicatorNotification>(
+                  onNotification: (notification) {
+                    notification.disallowIndicator();
+                    return true;
+                  },
+                  child: ListView(
+                    physics: const ClampingScrollPhysics(),
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+                    children: [
+                    _buildSectionHeader(
+                      context,
+                      'Avatars',
+                      'Base avatar collections',
                     ),
+                    const SizedBox(height: 8),
+                    _buildAvatarGrid(
+                      inventory: inventory,
+                      currentGold: currentGold,
+                    ),
+                    const SizedBox(height: 14),
+                    _buildSectionHeader(
+                      context,
+                      'Avatar State Packs',
+                      'Extra states for owned avatars',
+                    ),
+                    const SizedBox(height: 10),
+                    if (idlePacks.isNotEmpty) ...[
+                      Text(
+                        'Idle Packs',
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      _buildPackGrid(
+                        items: idlePacks,
+                        inventory: inventory,
+                        currentGold: currentGold,
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+                    if (focusedPacks.isNotEmpty) ...[
+                      Text(
+                        'Focused Packs',
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      _buildPackGrid(
+                        items: focusedPacks,
+                        inventory: inventory,
+                        currentGold: currentGold,
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+                    if (celebratingPacks.isNotEmpty) ...[
+                      Text(
+                        'Celebrating Packs',
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      _buildPackGrid(
+                        items: celebratingPacks,
+                        inventory: inventory,
+                        currentGold: currentGold,
+                      ),
+                    ],
+                    ],
                   ),
-              ],
+                );
+              },
             );
           },
         ),
       ),
     );
   }
-}
-
-class _ShopItem {
-  const _ShopItem({
-    required this.id,
-    required this.name,
-    required this.description,
-    required this.price,
-    required this.icon,
-  });
-
-  final String id;
-  final String name;
-  final String description;
-  final double price;
-  final IconData icon;
 }
