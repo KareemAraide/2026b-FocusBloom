@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../avatar/avatar_asset_catalog.dart';
 import 'history_event.dart';
 import 'history_list_filter.dart';
 import 'task_list_filter.dart';
@@ -89,6 +90,10 @@ class AppSettings {
     required this.defaultHistoryFilterCategory,
     required this.defaultHistoryFilterFrom,
     required this.defaultHistoryFilterTo,
+    required this.selectedAvatarId,
+    required this.selectedIdleVariant,
+    required this.selectedFocusedVariant,
+    required this.selectedCelebratingVariant,
   });
 
   static const int kDefaultFocusSeconds = 30 * 60;
@@ -105,6 +110,10 @@ class AppSettings {
     defaultHistoryFilterCategory: HistoryCategoryFilter.all,
     defaultHistoryFilterFrom: null,
     defaultHistoryFilterTo: null,
+    selectedAvatarId: AvatarAssetCatalog.defaultAvatarId,
+    selectedIdleVariant: AvatarAssetCatalog.defaultVariant,
+    selectedFocusedVariant: AvatarAssetCatalog.defaultVariant,
+    selectedCelebratingVariant: AvatarAssetCatalog.defaultVariant,
   );
 
   final AppThemeSetting theme;
@@ -117,6 +126,10 @@ class AppSettings {
   final HistoryCategoryFilter defaultHistoryFilterCategory;
   final DateTime? defaultHistoryFilterFrom;
   final DateTime? defaultHistoryFilterTo;
+  final String selectedAvatarId;
+  final String selectedIdleVariant;
+  final String selectedFocusedVariant;
+  final String selectedCelebratingVariant;
 
   AppSettings copyWith({
     AppThemeSetting? theme,
@@ -130,6 +143,10 @@ class AppSettings {
     HistoryCategoryFilter? defaultHistoryFilterCategory,
     DateTime? defaultHistoryFilterFrom,
     DateTime? defaultHistoryFilterTo,
+    String? selectedAvatarId,
+    String? selectedIdleVariant,
+    String? selectedFocusedVariant,
+    String? selectedCelebratingVariant,
     bool clearHistoryFrom = false,
     bool clearHistoryTo = false,
   }) {
@@ -155,6 +172,12 @@ class AppSettings {
       defaultHistoryFilterTo: clearHistoryTo
           ? null
           : (defaultHistoryFilterTo ?? this.defaultHistoryFilterTo),
+      selectedAvatarId: selectedAvatarId ?? this.selectedAvatarId,
+      selectedIdleVariant: selectedIdleVariant ?? this.selectedIdleVariant,
+      selectedFocusedVariant:
+          selectedFocusedVariant ?? this.selectedFocusedVariant,
+      selectedCelebratingVariant:
+          selectedCelebratingVariant ?? this.selectedCelebratingVariant,
     );
   }
 
@@ -192,6 +215,12 @@ class AppSettings {
         'from': defaultHistoryFilterFrom?.toIso8601String(),
         'to': defaultHistoryFilterTo?.toIso8601String(),
       },
+      'avatarSelection': <String, dynamic>{
+        'avatarId': selectedAvatarId,
+        'idleVariant': selectedIdleVariant,
+        'focusedVariant': selectedFocusedVariant,
+        'celebratingVariant': selectedCelebratingVariant,
+      },
     };
   }
 
@@ -200,6 +229,7 @@ class AppSettings {
 
     final taskFilterMap = map['defaultTaskFilter'];
     final historyFilterMap = map['defaultHistoryFilter'];
+    final avatarSelectionMap = map['avatarSelection'];
 
     final standaloneSeconds = _clampStandaloneSeconds(
       _readInt(
@@ -224,6 +254,45 @@ class AppSettings {
         }
       }
     }
+
+    final selectedAvatarId = AvatarAssetCatalog.normalizedAvatarId(
+      _readNonEmptyText(
+        avatarSelectionMap is Map<String, dynamic>
+            ? avatarSelectionMap['avatarId']
+            : null,
+        AvatarAssetCatalog.defaultAvatarId,
+      ),
+    );
+    final selectedIdleVariant = AvatarAssetCatalog.normalizedVariant(
+      avatarId: selectedAvatarId,
+      state: AvatarVisualState.idle,
+      variant: _readNonEmptyText(
+        avatarSelectionMap is Map<String, dynamic>
+            ? avatarSelectionMap['idleVariant']
+            : null,
+        AvatarAssetCatalog.defaultVariant,
+      ),
+    );
+    final selectedFocusedVariant = AvatarAssetCatalog.normalizedVariant(
+      avatarId: selectedAvatarId,
+      state: AvatarVisualState.focused,
+      variant: _readNonEmptyText(
+        avatarSelectionMap is Map<String, dynamic>
+            ? avatarSelectionMap['focusedVariant']
+            : null,
+        AvatarAssetCatalog.defaultVariant,
+      ),
+    );
+    final selectedCelebratingVariant = AvatarAssetCatalog.normalizedVariant(
+      avatarId: selectedAvatarId,
+      state: AvatarVisualState.celebrating,
+      variant: _readNonEmptyText(
+        avatarSelectionMap is Map<String, dynamic>
+            ? avatarSelectionMap['celebratingVariant']
+            : null,
+        AvatarAssetCatalog.defaultVariant,
+      ),
+    );
 
     return AppSettings(
       theme: AppThemeSettingX.fromFirestore(map['themeMode'] as String?),
@@ -252,6 +321,10 @@ class AppSettings {
             ? historyFilterMap['to']
             : null,
       ),
+      selectedAvatarId: selectedAvatarId,
+      selectedIdleVariant: selectedIdleVariant,
+      selectedFocusedVariant: selectedFocusedVariant,
+      selectedCelebratingVariant: selectedCelebratingVariant,
     );
   }
 
@@ -281,6 +354,14 @@ class AppSettings {
     if (value is int) return value;
     if (value is num) return value.toInt();
     return null;
+  }
+
+  static String _readNonEmptyText(dynamic value, String fallback) {
+    if (value is String) {
+      final trimmed = value.trim();
+      if (trimmed.isNotEmpty) return trimmed;
+    }
+    return fallback;
   }
 
   static String _completionToFirestore(CompletionFilter completion) {

@@ -116,7 +116,7 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
     }
   }
 
-  Future<void> _openEditTask(FocusTask task) async {
+  Future<FocusTask?> _openEditTask(FocusTask task) async {
     final draft = await showTaskEditorDialog(
       context: context,
       initialStartAt: task.startAt,
@@ -130,14 +130,16 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
         deadlineAt: task.deadlineAt,
       ),
     );
-    if (draft == null) return;
+    if (draft == null) return null;
     try {
       await TaskService.instance.updateTask(taskId: task.id, draft: draft);
-      if (!mounted) return;
+      if (!mounted) return null;
       _showMessage('Task updated.');
+      return TaskService.instance.getTaskById(task.id);
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted) return null;
       _showMessage('Could not update task.');
+      return null;
     }
   }
 
@@ -167,12 +169,13 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
     }
   }
 
-  Future<void> _openTaskActions(FocusTask task) async {
+  Future<void> _openTaskActions(FocusTask task, {String? categoryName}) async {
     final action = await showTaskTimerActionSheet(
       context: context,
       task: task,
       onToggleComplete: (value) => _toggleComplete(task, value),
-      onEdit: () => _openEditTask(task),
+      onEdit: (latestTask) => _openEditTask(latestTask),
+      categoryName: categoryName,
     );
     if (action == null) return;
     if (action == TaskActionResult.delete) {
@@ -343,7 +346,11 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
                                       _filter = next;
                                     });
                                   },
-                                  onTaskTap: _openTaskActions,
+                                  onTaskTap: (task) => _openTaskActions(
+                                    task,
+                                    categoryName:
+                                        categoriesById[task.categoryId]?.name,
+                                  ),
                                   onToggleComplete: _toggleComplete,
                                   onEdit: _openEditTask,
                                   onDelete: _deleteTask,

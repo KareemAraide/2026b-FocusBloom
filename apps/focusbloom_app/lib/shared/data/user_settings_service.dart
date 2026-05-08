@@ -145,17 +145,25 @@ class UserSettingsService {
     if (before.defaultTaskWorkTimeSeconds != after.defaultTaskWorkTimeSeconds) {
       changes.add('default task work time');
     }
-    if (before.defaultTaskFilterCompletion != after.defaultTaskFilterCompletion ||
+    if (before.defaultTaskFilterCompletion !=
+            after.defaultTaskFilterCompletion ||
         !_sameSet(
           before.defaultTaskFilterCategoryIds,
           after.defaultTaskFilterCategoryIds,
         )) {
       changes.add('default task filter');
     }
-    if (before.defaultHistoryFilterCategory != after.defaultHistoryFilterCategory ||
+    if (before.defaultHistoryFilterCategory !=
+            after.defaultHistoryFilterCategory ||
         before.defaultHistoryFilterFrom != after.defaultHistoryFilterFrom ||
         before.defaultHistoryFilterTo != after.defaultHistoryFilterTo) {
       changes.add('default history filter');
+    }
+    if (before.selectedAvatarId != after.selectedAvatarId ||
+        before.selectedIdleVariant != after.selectedIdleVariant ||
+        before.selectedFocusedVariant != after.selectedFocusedVariant ||
+        before.selectedCelebratingVariant != after.selectedCelebratingVariant) {
+      changes.add('avatar customization');
     }
     return changes;
   }

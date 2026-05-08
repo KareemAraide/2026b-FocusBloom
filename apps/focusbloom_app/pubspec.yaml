@@ -66,6 +66,9 @@ flutter:
     - assets/avatars/luffy/idle/
     - assets/avatars/luffy/focused/
     - assets/avatars/luffy/celebrating/
+    - assets/avatars/hello_kitty/idle/
+    - assets/avatars/hello_kitty/focused/
+    - assets/avatars/hello_kitty/celebrating/
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images

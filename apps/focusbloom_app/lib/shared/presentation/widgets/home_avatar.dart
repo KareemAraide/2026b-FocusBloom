@@ -3,6 +3,8 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../avatar/avatar_asset_catalog.dart';
+import '../../models/app_settings.dart';
+import '../../state/app_settings_store.dart';
 import '../../state/avatar_state_store.dart';
 
 class HomeAvatar extends StatefulWidget {
@@ -12,8 +14,8 @@ class HomeAvatar extends StatefulWidget {
     this.showFrame = true,
     this.animateMotion = true,
     this.animateStateSwap = true,
-    this.avatarId = AvatarAssetCatalog.defaultAvatarId,
-    this.variant = AvatarAssetCatalog.defaultVariant,
+    this.avatarId,
+    this.variant,
     this.stateOverride,
   });
 
@@ -21,8 +23,8 @@ class HomeAvatar extends StatefulWidget {
   final bool showFrame;
   final bool animateMotion;
   final bool animateStateSwap;
-  final String avatarId;
-  final String variant;
+  final String? avatarId;
+  final String? variant;
   final AvatarVisualState? stateOverride;
 
   @override
@@ -48,13 +50,22 @@ class _HomeAvatarState extends State<HomeAvatar>
     super.didChangeDependencies();
     if (_didPrecache) return;
     _didPrecache = true;
+    final settings = AppSettingsStore.instance.settings;
+    final selectedAvatarId = AvatarAssetCatalog.normalizedAvatarId(
+      (widget.avatarId ?? settings.selectedAvatarId).trim(),
+    );
     for (final state in AvatarVisualState.values) {
+      final selectedVariant = _variantForState(
+        state,
+        settings: settings,
+        globalOverride: widget.variant,
+      );
       precacheImage(
         AssetImage(
           AvatarAssetCatalog.pathFor(
-            avatarId: widget.avatarId,
+            avatarId: selectedAvatarId,
             state: state,
-            variant: widget.variant,
+            variant: selectedVariant,
           ),
         ),
         context,
@@ -75,11 +86,21 @@ class _HomeAvatarState extends State<HomeAvatar>
       animation: Listenable.merge([
         _motionController,
         AvatarStateStore.instance,
+        AppSettingsStore.instance,
       ]),
       builder: (context, child) {
+        final settings = AppSettingsStore.instance.settings;
         final mood = AvatarStateStore.instance.mood;
         final phase = _motionController.value * 2 * math.pi;
         final visualState = widget.stateOverride ?? _stateFromMood(mood);
+        final selectedAvatarId = AvatarAssetCatalog.normalizedAvatarId(
+          (widget.avatarId ?? settings.selectedAvatarId).trim(),
+        );
+        final selectedVariant = _variantForState(
+          visualState,
+          settings: settings,
+          globalOverride: widget.variant,
+        );
 
         final yOffset = !widget.animateMotion
             ? 0.0
@@ -94,13 +115,14 @@ class _HomeAvatarState extends State<HomeAvatar>
             : switch (visualState) {
                 AvatarVisualState.idle => 1.0 + (math.sin(phase) * 0.006),
                 AvatarVisualState.focused => 1.01 + (math.sin(phase) * 0.008),
-                AvatarVisualState.celebrating => 1.05 + (math.sin(phase) * 0.02),
+                AvatarVisualState.celebrating =>
+                  1.05 + (math.sin(phase) * 0.02),
               };
 
         final assetPath = AvatarAssetCatalog.pathFor(
-          avatarId: widget.avatarId,
+          avatarId: selectedAvatarId,
           state: visualState,
-          variant: widget.variant,
+          variant: selectedVariant,
         );
 
         return Transform.translate(
@@ -174,6 +196,21 @@ class _HomeAvatarState extends State<HomeAvatar>
       AvatarMood.idle => AvatarVisualState.idle,
       AvatarMood.focused => AvatarVisualState.focused,
       AvatarMood.happy => AvatarVisualState.celebrating,
+    };
+  }
+
+  String _variantForState(
+    AvatarVisualState state, {
+    required AppSettings settings,
+    String? globalOverride,
+  }) {
+    if (globalOverride != null && globalOverride.trim().isNotEmpty) {
+      return globalOverride.trim();
+    }
+    return switch (state) {
+      AvatarVisualState.idle => settings.selectedIdleVariant,
+      AvatarVisualState.focused => settings.selectedFocusedVariant,
+      AvatarVisualState.celebrating => settings.selectedCelebratingVariant,
     };
   }
 }

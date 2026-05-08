@@ -20,6 +20,16 @@ class AppScaffold extends StatelessWidget {
   final int? goldAmount;
   final bool popToRootOnBack;
 
+  String _formatGold(int amount) {
+    final isNegative = amount < 0;
+    final digits = amount.abs().toString();
+    final grouped = digits.replaceAllMapped(
+      RegExp(r'\B(?=(\d{3})+(?!\d))'),
+      (_) => ',',
+    );
+    return isNegative ? '-$grouped' : grouped;
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -30,7 +40,7 @@ class AppScaffold extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 8),
         child: Chip(
           avatar: const Icon(Icons.monetization_on_outlined, size: 18),
-          label: Text('$amount'),
+          label: Text(_formatGold(amount)),
           backgroundColor: theme.colorScheme.surfaceContainer,
         ),
       );
