@@ -827,8 +827,8 @@ class _StopActionButtons extends StatelessWidget {
           icon: const Icon(Icons.stop_circle_outlined),
           label: Text(
             hasLinkedTask
-                ? 'Stop (Keep Task Open)'
-                : 'Stop (Keep Session Open)',
+                ? 'Stop (Keep Task Open) - 60% Reward'
+                : 'Stop (Keep Session Open) - 60% Reward',
           ),
         ),
         const SizedBox(height: 10),
@@ -842,7 +842,9 @@ class _StopActionButtons extends StatelessWidget {
           onPressed: onStopComplete,
           icon: const Icon(Icons.check_circle_outline),
           label: Text(
-            hasLinkedTask ? 'Stop & Complete Task' : 'Stop & Complete Session',
+            hasLinkedTask
+                ? 'Stop & Complete Task - 80% Reward'
+                : 'Stop & Complete Session - 80% Reward',
           ),
         ),
       ],

@@ -496,7 +496,8 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
   }
 
   void _syncAvatarSelectionWithInventory(AvatarInventory inventory) {
-    final ownedAvatarIds = inventory.ownedAvatarIds.toList(growable: false);
+    final ownedAvatarIds = inventory.ownedAvatarIds.toList(growable: false)
+      ..sort();
     if (ownedAvatarIds.isEmpty) return;
     final preferredAvatar = ownedAvatarIds.contains(_selectedAvatarId)
         ? _selectedAvatarId
@@ -824,13 +825,17 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
                           stream: AvatarInventoryService.instance
                               .watchInventory(),
                           builder: (context, inventorySnapshot) {
+                            final hasInventory = inventorySnapshot.hasData;
                             final inventory =
                                 inventorySnapshot.data ??
                                 AvatarInventory.defaults;
-                            _syncAvatarSelectionWithInventory(inventory);
+                            if (hasInventory) {
+                              _syncAvatarSelectionWithInventory(inventory);
+                            }
 
                             final ownedAvatarIds = inventory.ownedAvatarIds
-                                .toList(growable: false);
+                                .toList(growable: false)
+                              ..sort();
                             final selectedAvatar =
                                 ownedAvatarIds.contains(_selectedAvatarId)
                                 ? _selectedAvatarId
