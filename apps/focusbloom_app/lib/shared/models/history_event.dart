@@ -61,6 +61,7 @@ class HistoryEvent {
   const HistoryEvent({
     required this.id,
     required this.category,
+    required this.categories,
     required this.type,
     required this.title,
     required this.description,
@@ -70,6 +71,7 @@ class HistoryEvent {
 
   final String id;
   final HistoryEventCategory category;
+  final Set<HistoryEventCategory> categories;
   final String type;
   final String title;
   final String description;
@@ -80,9 +82,22 @@ class HistoryEvent {
     QueryDocumentSnapshot<Map<String, dynamic>> doc,
   ) {
     final map = doc.data();
+    final primary = HistoryEventCategoryX.fromFirestore(
+      map['category'] as String?,
+    );
+    final categories = <HistoryEventCategory>{primary};
+    final rawCategories = map['categories'];
+    if (rawCategories is List) {
+      for (final raw in rawCategories) {
+        final value = raw is String ? raw.trim() : '';
+        if (value.isEmpty) continue;
+        categories.add(HistoryEventCategoryX.fromFirestore(value));
+      }
+    }
     return HistoryEvent(
       id: doc.id,
-      category: HistoryEventCategoryX.fromFirestore(map['category'] as String?),
+      category: primary,
+      categories: categories,
       type: (map['type'] as String?)?.trim() ?? 'unknown',
       title: (map['title'] as String?)?.trim() ?? 'Activity',
       description: (map['description'] as String?)?.trim() ?? '',

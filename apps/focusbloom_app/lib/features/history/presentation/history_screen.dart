@@ -308,11 +308,21 @@ class _HistoryEventCard extends StatelessWidget {
             const SizedBox(height: 10),
             Row(
               children: [
-                Chip(
-                  label: Text(event.category.label),
-                  visualDensity: VisualDensity.compact,
+                Expanded(
+                  child: Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: _orderedCategories(event.categories)
+                        .map(
+                          (category) => Chip(
+                            label: Text(category.label),
+                            visualDensity: VisualDensity.compact,
+                          ),
+                        )
+                        .toList(growable: false),
+                  ),
                 ),
-                const Spacer(),
+                const SizedBox(width: 8),
                 Text(
                   _formatDateTime(context, event.createdAt),
                   style: theme.textTheme.bodySmall?.copyWith(
@@ -336,5 +346,17 @@ class _HistoryEventCard extends StatelessWidget {
       alwaysUse24HourFormat: true,
     );
     return '$date • $time';
+  }
+
+  static List<HistoryEventCategory> _orderedCategories(
+    Set<HistoryEventCategory> categories,
+  ) {
+    const order = <HistoryEventCategory>[
+      HistoryEventCategory.tasks,
+      HistoryEventCategory.goldShop,
+      HistoryEventCategory.avatar,
+      HistoryEventCategory.userSettings,
+    ];
+    return order.where(categories.contains).toList(growable: false);
   }
 }
