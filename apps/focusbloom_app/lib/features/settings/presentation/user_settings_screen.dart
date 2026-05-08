@@ -245,6 +245,31 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
     return Color.fromARGB(255, r, g, b).toARGB32();
   }
 
+  String _avatarSelectionSummary({
+    required String avatarId,
+    required String idleVariant,
+    required String focusedVariant,
+    required String celebratingVariant,
+  }) {
+    final avatarName = AvatarShopCatalog.avatarName(avatarId);
+    final idleLabel = AvatarShopCatalog.variantLabel(
+      avatarId: avatarId,
+      state: AvatarVisualState.idle,
+      variant: idleVariant,
+    );
+    final focusedLabel = AvatarShopCatalog.variantLabel(
+      avatarId: avatarId,
+      state: AvatarVisualState.focused,
+      variant: focusedVariant,
+    );
+    final celebratingLabel = AvatarShopCatalog.variantLabel(
+      avatarId: avatarId,
+      state: AvatarVisualState.celebrating,
+      variant: celebratingVariant,
+    );
+    return '$avatarName (idle: $idleLabel, focused: $focusedLabel, celebrating: $celebratingLabel)';
+  }
+
   void _removeMessageOverlay() {
     _messageOverlayEntry?.remove();
     _messageOverlayEntry = null;
@@ -328,6 +353,18 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
           current.selectedIdleVariant != _selectedIdleVariant ||
           current.selectedFocusedVariant != _selectedFocusedVariant ||
           current.selectedCelebratingVariant != _selectedCelebratingVariant;
+      final previousAvatarSummary = _avatarSelectionSummary(
+        avatarId: current.selectedAvatarId,
+        idleVariant: current.selectedIdleVariant,
+        focusedVariant: current.selectedFocusedVariant,
+        celebratingVariant: current.selectedCelebratingVariant,
+      );
+      final nextAvatarSummary = _avatarSelectionSummary(
+        avatarId: _selectedAvatarId,
+        idleVariant: _selectedIdleVariant,
+        focusedVariant: _selectedFocusedVariant,
+        celebratingVariant: _selectedCelebratingVariant,
+      );
       final customColorValue = _palette == AppPaletteSetting.custom
           ? _readCustomColorValue()
           : null;
@@ -350,8 +387,15 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
       if (avatarChanged) {
         await HistoryService.instance.logAvatarCustomization(
           action: 'equip',
-          detail:
-              'Avatar: ${AvatarShopCatalog.avatarName(_selectedAvatarId)}, idle: $_selectedIdleVariant, focused: $_selectedFocusedVariant, celebrating: $_selectedCelebratingVariant',
+          detail: 'Applied avatar selection from User Settings.',
+          previousValue: previousAvatarSummary,
+          newValue: nextAvatarSummary,
+          extra: <String, dynamic>{
+            'avatarId': _selectedAvatarId,
+            'idleVariant': _selectedIdleVariant,
+            'focusedVariant': _selectedFocusedVariant,
+            'celebratingVariant': _selectedCelebratingVariant,
+          },
         );
       }
       if (!mounted) return;
@@ -833,9 +877,9 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
                               _syncAvatarSelectionWithInventory(inventory);
                             }
 
-                            final ownedAvatarIds = inventory.ownedAvatarIds
-                                .toList(growable: false)
-                              ..sort();
+                            final ownedAvatarIds =
+                                inventory.ownedAvatarIds.toList(growable: false)
+                                  ..sort();
                             final selectedAvatar =
                                 ownedAvatarIds.contains(_selectedAvatarId)
                                 ? _selectedAvatarId
@@ -919,7 +963,9 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
                                   onPressed: ownedAvatarIds.isEmpty
                                       ? null
                                       : () => _openOwnedAvatars(inventory),
-                                  icon: const Icon(Icons.account_circle_outlined),
+                                  icon: const Icon(
+                                    Icons.account_circle_outlined,
+                                  ),
                                   label: const Text('Owned Avatars'),
                                 ),
                               ],

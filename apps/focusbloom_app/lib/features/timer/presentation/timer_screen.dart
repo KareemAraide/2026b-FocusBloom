@@ -12,6 +12,7 @@ import '../../../shared/presentation/widgets/app_scaffold.dart';
 import '../../../shared/presentation/widgets/focus_mode_bar.dart';
 import '../../../shared/presentation/widgets/focus_mode_settings_dialog.dart';
 import '../../../shared/presentation/widgets/home_avatar.dart';
+import '../../../shared/state/app_gold_store.dart';
 import '../../../shared/state/app_settings_store.dart';
 import '../../../shared/state/avatar_state_store.dart';
 import '../../../shared/state/focus_mode_store.dart';
@@ -398,25 +399,19 @@ class _TimerScreenState extends State<TimerScreen> {
   }) async {
     final linkedTaskId = _linkedTaskId;
     final hasTask = linkedTaskId != null && linkedTaskId.isNotEmpty;
+    final newBalance = AppGoldStore.instance.preciseGold;
+    final previousBalance = (newBalance - earnedGold)
+        .clamp(0, double.infinity)
+        .toDouble();
     await HistoryService.instance.logTimerReward(
       timerSource: hasTask ? 'task' : 'standalone',
       stopMode: stopMode,
       elapsedSeconds: elapsedSeconds.round(),
       goldEarned: earnedGold,
+      previousBalance: previousBalance,
+      newBalance: newBalance,
       taskId: linkedTaskId,
       taskTitle: _linkedTaskTitle,
-    );
-    await HistoryService.instance.logGoldTransaction(
-      earned: true,
-      amount: earnedGold,
-      source: 'timer',
-      extra: <String, dynamic>{
-        'timerSource': hasTask ? 'task' : 'standalone',
-        'stopMode': stopMode,
-        'elapsedSeconds': elapsedSeconds.round(),
-        'taskId': linkedTaskId,
-        'taskTitle': _linkedTaskTitle,
-      },
     );
   }
 
@@ -680,7 +675,9 @@ class _TimerScreenState extends State<TimerScreen> {
                           key: const Key('timer_circle_button'),
                           onTap: !_hasStarted
                               ? _startOrResumeTimer
-                              : (_isRunning ? _pauseTimer : _startOrResumeTimer),
+                              : (_isRunning
+                                    ? _pauseTimer
+                                    : _startOrResumeTimer),
                           radius: 120,
                           child: SizedBox(
                             width: 246,

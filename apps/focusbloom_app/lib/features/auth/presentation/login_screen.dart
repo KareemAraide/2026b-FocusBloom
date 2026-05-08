@@ -86,7 +86,6 @@ class _LoginScreenState extends State<LoginScreen> {
           credential.user?.uid,
         );
       }
-      if (!mounted) return;
       await HistoryService.instance.logSessionEvent(
         action: 'login',
         email: email,

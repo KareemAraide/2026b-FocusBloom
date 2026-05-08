@@ -45,39 +45,68 @@ class HistoryService {
       );
     }
 
-    Query<Map<String, dynamic>> query = _historyForUser(
-      uid,
-    ).orderBy('createdAt', descending: true);
     final category = filter.category.toCategoryOrNull;
-    if (category != null) {
-      query = query.where('category', isEqualTo: category.firestoreValue);
+    final events = <HistoryEvent>[];
+    QueryDocumentSnapshot<Map<String, dynamic>>? nextCursor = cursor;
+    var reachedEnd = false;
+    final batchSize = limit < 20 ? 20 : limit;
+
+    while (events.length < limit && !reachedEnd) {
+      Query<Map<String, dynamic>> query = _historyForUser(
+        uid,
+      ).orderBy('createdAt', descending: true);
+      if (filter.from != null) {
+        query = query.where(
+          'createdAt',
+          isGreaterThanOrEqualTo: Timestamp.fromDate(filter.from!),
+        );
+      }
+      if (filter.to != null) {
+        query = query.where(
+          'createdAt',
+          isLessThanOrEqualTo: Timestamp.fromDate(filter.to!),
+        );
+      }
+      if (nextCursor != null) {
+        query = query.startAfterDocument(nextCursor);
+      }
+
+      final snapshot = await query.limit(batchSize).get();
+      final docs = snapshot.docs;
+      if (docs.isEmpty) {
+        reachedEnd = true;
+        break;
+      }
+
+      var consumedAllDocs = true;
+      for (final doc in docs) {
+        nextCursor = doc;
+        final event = HistoryEvent.fromDoc(doc);
+        if (category == null || event.categories.contains(category)) {
+          events.add(event);
+          if (events.length == limit) {
+            consumedAllDocs = false;
+            break;
+          }
+        }
+      }
+
+      if (consumedAllDocs && docs.length < batchSize) {
+        reachedEnd = true;
+      }
     }
-    if (filter.from != null) {
-      query = query.where(
-        'createdAt',
-        isGreaterThanOrEqualTo: Timestamp.fromDate(filter.from!),
-      );
-    }
-    if (filter.to != null) {
-      query = query.where(
-        'createdAt',
-        isLessThanOrEqualTo: Timestamp.fromDate(filter.to!),
-      );
-    }
-    if (cursor != null) {
-      query = query.startAfterDocument(cursor);
-    }
-    final snapshot = await query.limit(limit).get();
-    final docs = snapshot.docs;
+
     return HistoryPage(
-      events: docs.map(HistoryEvent.fromDoc).toList(growable: false),
-      lastSnapshot: docs.isNotEmpty ? docs.last : cursor,
-      hasMore: docs.length == limit,
+      events: events,
+      lastSnapshot: nextCursor,
+      hasMore: !reachedEnd,
     );
   }
 
   Future<void> logEvent({
     required HistoryEventCategory category,
+    List<HistoryEventCategory> additionalCategories =
+        const <HistoryEventCategory>[],
     required String type,
     required String title,
     required String description,
@@ -86,8 +115,13 @@ class HistoryService {
     final uid = _uid;
     if (uid == null || uid.isEmpty) return;
     try {
+      final categories = <String>{category.firestoreValue};
+      for (final extra in additionalCategories) {
+        categories.add(extra.firestoreValue);
+      }
       await _historyForUser(uid).add({
         'category': category.firestoreValue,
+        'categories': categories.toList(growable: false),
         'type': type,
         'title': title,
         'description': description,
@@ -194,6 +228,8 @@ class HistoryService {
     required String stopMode,
     required int elapsedSeconds,
     required double goldEarned,
+    double? previousBalance,
+    double? newBalance,
     String? taskId,
     String? taskTitle,
   }) async {
@@ -201,17 +237,26 @@ class HistoryService {
     final timerTitle = hasTask
         ? 'Timer reward: ${taskTitle?.trim().isNotEmpty == true ? taskTitle!.trim() : 'Task'}'
         : 'Timer reward: Standalone session';
+    final hasBalanceDelta = previousBalance != null && newBalance != null;
+    final balanceText = hasBalanceDelta
+        ? ' • Balance: ${previousBalance.toStringAsFixed(2)} -> ${newBalance.toStringAsFixed(2)}'
+        : '';
     await logEvent(
       category: HistoryEventCategory.tasks,
+      additionalCategories: const <HistoryEventCategory>[
+        HistoryEventCategory.goldShop,
+      ],
       type: 'timer_reward',
       title: timerTitle,
       description:
-          'Elapsed: ${_fmtWork(elapsedSeconds)} • Stop mode: ${_labelStopMode(stopMode)} • Gold: +${goldEarned.toStringAsFixed(2)}',
+          'Elapsed: ${_fmtWork(elapsedSeconds)} • Stop mode: ${_labelStopMode(stopMode)} • Gold: +${goldEarned.toStringAsFixed(2)}$balanceText',
       data: <String, dynamic>{
         'timerSource': timerSource,
         'stopMode': stopMode,
         'elapsedSeconds': elapsedSeconds,
         'goldEarned': goldEarned,
+        'previousBalance': previousBalance,
+        'newBalance': newBalance,
         'taskId': taskId,
         'taskTitle': taskTitle,
       },
@@ -223,21 +268,29 @@ class HistoryService {
     required double amount,
     required String source,
     String? itemName,
+    double? previousBalance,
+    double? newBalance,
     Map<String, dynamic> extra = const <String, dynamic>{},
   }) async {
     final direction = earned ? 'earned' : 'spent';
+    final hasBalanceDelta = previousBalance != null && newBalance != null;
+    final balanceText = hasBalanceDelta
+        ? ' • Balance: ${previousBalance.toStringAsFixed(2)} -> ${newBalance.toStringAsFixed(2)}'
+        : '';
     await logEvent(
       category: HistoryEventCategory.goldShop,
       type: earned ? 'gold_earned' : 'gold_spent',
       title: earned ? 'Gold earned' : 'Gold spent',
       description: earned
-          ? '+${amount.toStringAsFixed(2)} from $source'
-          : '-${amount.toStringAsFixed(2)} on ${itemName?.trim().isNotEmpty == true ? itemName!.trim() : source}',
+          ? '+${amount.toStringAsFixed(2)} from $source$balanceText'
+          : '-${amount.toStringAsFixed(2)} on ${itemName?.trim().isNotEmpty == true ? itemName!.trim() : source}$balanceText',
       data: <String, dynamic>{
         'direction': direction,
         'amount': amount,
         'source': source,
         'itemName': itemName,
+        'previousBalance': previousBalance,
+        'newBalance': newBalance,
         ...extra,
       },
     );
@@ -246,13 +299,66 @@ class HistoryService {
   Future<void> logAvatarCustomization({
     required String action,
     required String detail,
+    String? previousValue,
+    String? newValue,
+    Map<String, dynamic> extra = const <String, dynamic>{},
   }) async {
+    final normalizedAction = action.trim().isEmpty ? 'update' : action.trim();
+    final previousText = previousValue?.trim() ?? '';
+    final nextText = newValue?.trim() ?? '';
+    final hasBeforeAfter = previousText.isNotEmpty && nextText.isNotEmpty;
+    final description = hasBeforeAfter
+        ? '$detail\nFrom: $previousText\nTo: $nextText'
+        : '$normalizedAction: $detail';
     await logEvent(
       category: HistoryEventCategory.avatar,
       type: 'avatar_change',
       title: 'Avatar updated',
-      description: '$action: $detail',
-      data: <String, dynamic>{'action': action, 'detail': detail},
+      description: description,
+      data: <String, dynamic>{
+        'action': normalizedAction,
+        'detail': detail,
+        'previousValue': previousValue,
+        'newValue': newValue,
+        ...extra,
+      },
+    );
+  }
+
+  Future<void> logAvatarItemUnlocked({
+    required String itemType,
+    required String itemName,
+    required String avatarId,
+    String? state,
+    String? variant,
+    double? amountSpent,
+  }) async {
+    final safeItemType = itemType.trim().isEmpty ? 'item' : itemType.trim();
+    final safeName = itemName.trim().isEmpty ? 'Item' : itemName.trim();
+    final title = safeItemType == 'state_pack'
+        ? 'Avatar state pack unlocked: $safeName'
+        : 'Avatar unlocked: $safeName';
+    final detailParts = <String>[
+      'Avatar: $avatarId',
+      if (state != null && state.trim().isNotEmpty) 'State: ${state.trim()}',
+      if (variant != null && variant.trim().isNotEmpty)
+        'Variant: ${variant.trim()}',
+      if (amountSpent != null) 'Cost: ${amountSpent.toStringAsFixed(2)} gold',
+    ];
+    await logEvent(
+      category: HistoryEventCategory.avatar,
+      type: 'avatar_item_unlocked',
+      title: title,
+      description: detailParts.join(' • '),
+      data: <String, dynamic>{
+        'action': 'unlock',
+        'itemType': safeItemType,
+        'itemName': safeName,
+        'avatarId': avatarId,
+        'state': state,
+        'variant': variant,
+        'amountSpent': amountSpent,
+      },
     );
   }
 
@@ -266,10 +372,7 @@ class HistoryService {
       type: 'settings_updated',
       title: 'Settings updated',
       description: 'Changed: ${changedFields.join(', ')}',
-      data: <String, dynamic>{
-        'changedFields': changedFields,
-        ...data,
-      },
+      data: <String, dynamic>{'changedFields': changedFields, ...data},
     );
   }
 
@@ -284,10 +387,7 @@ class HistoryService {
       description: resetFields.isEmpty
           ? 'No custom settings were active.'
           : 'Reset: ${resetFields.join(', ')}',
-      data: <String, dynamic>{
-        'resetFields': resetFields,
-        ...data,
-      },
+      data: <String, dynamic>{'resetFields': resetFields, ...data},
     );
   }
 
@@ -300,10 +400,7 @@ class HistoryService {
     );
   }
 
-  Future<void> logSessionEvent({
-    required String action,
-    String? email,
-  }) async {
+  Future<void> logSessionEvent({required String action, String? email}) async {
     final normalized = action.trim().toLowerCase();
     final isLogin = normalized == 'login';
     await logEvent(
@@ -320,17 +417,25 @@ class HistoryService {
   Future<void> logShopPurchase({
     required String itemName,
     required double amountSpent,
+    double? previousBalance,
+    double? newBalance,
     Map<String, dynamic> extra = const <String, dynamic>{},
   }) async {
     final safeName = itemName.trim().isEmpty ? 'Item' : itemName.trim();
+    final hasBalanceDelta = previousBalance != null && newBalance != null;
+    final balanceText = hasBalanceDelta
+        ? ' • Balance: ${previousBalance.toStringAsFixed(2)} -> ${newBalance.toStringAsFixed(2)}'
+        : '';
     await logEvent(
       category: HistoryEventCategory.goldShop,
       type: 'shop_purchase',
       title: 'Shop purchase: $safeName',
-      description: '-${amountSpent.toStringAsFixed(2)} gold',
+      description: '-${amountSpent.toStringAsFixed(2)} gold$balanceText',
       data: <String, dynamic>{
         'itemName': safeName,
         'amountSpent': amountSpent,
+        'previousBalance': previousBalance,
+        'newBalance': newBalance,
         ...extra,
       },
     );

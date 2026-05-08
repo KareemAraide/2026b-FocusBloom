@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 
 import '../data/history_service.dart';
 import '../data/user_gold_service.dart';
+import '../state/app_gold_store.dart';
 import 'avatar_asset_catalog.dart';
 import 'avatar_shop_catalog.dart';
 
@@ -391,19 +392,13 @@ class AvatarInventoryService {
     }
 
     if (avatarItem.price > 0) {
+      final newBalance = AppGoldStore.instance.preciseGold;
+      final previousBalance = (newBalance + avatarItem.price).toDouble();
       await HistoryService.instance.logShopPurchase(
         itemName: avatarItem.name,
         amountSpent: avatarItem.price,
-        extra: <String, dynamic>{
-          'itemType': 'avatar',
-          'avatarId': avatarItem.id,
-        },
-      );
-      await HistoryService.instance.logGoldTransaction(
-        earned: false,
-        amount: avatarItem.price,
-        source: 'shop',
-        itemName: avatarItem.name,
+        previousBalance: previousBalance,
+        newBalance: newBalance,
         extra: <String, dynamic>{
           'itemType': 'avatar',
           'avatarId': avatarItem.id,
@@ -504,21 +499,13 @@ class AvatarInventoryService {
     }
 
     if (packItem.price > 0) {
+      final newBalance = AppGoldStore.instance.preciseGold;
+      final previousBalance = (newBalance + packItem.price).toDouble();
       await HistoryService.instance.logShopPurchase(
         itemName: packItem.name,
         amountSpent: packItem.price,
-        extra: <String, dynamic>{
-          'itemType': 'state_pack',
-          'avatarId': packItem.avatarId,
-          'state': packItem.state.name,
-          'variant': packItem.variant,
-        },
-      );
-      await HistoryService.instance.logGoldTransaction(
-        earned: false,
-        amount: packItem.price,
-        source: 'shop',
-        itemName: packItem.name,
+        previousBalance: previousBalance,
+        newBalance: newBalance,
         extra: <String, dynamic>{
           'itemType': 'state_pack',
           'avatarId': packItem.avatarId,
