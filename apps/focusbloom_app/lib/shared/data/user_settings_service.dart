@@ -159,6 +159,19 @@ class UserSettingsService {
         before.defaultHistoryFilterTo != after.defaultHistoryFilterTo) {
       changes.add('default history filter');
     }
+    if (before.defaultFocusModeEnabled != after.defaultFocusModeEnabled ||
+        before.defaultFocusModeStrictMode !=
+            after.defaultFocusModeStrictMode ||
+        before.defaultFocusModeUseDoNotDisturb !=
+            after.defaultFocusModeUseDoNotDisturb ||
+        before.defaultFocusModeTargetRingerMode !=
+            after.defaultFocusModeTargetRingerMode ||
+        !_sameSet(
+          before.defaultFocusModeBlockedApps,
+          after.defaultFocusModeBlockedApps,
+        )) {
+      changes.add('focus mode defaults');
+    }
     return changes;
   }
 

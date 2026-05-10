@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../../shared/data/focus_timer_session_store.dart';
 import '../../../shared/data/task_service.dart';
 import '../../../shared/data/user_gold_service.dart';
 import '../../../shared/data/history_service.dart';
@@ -27,7 +28,7 @@ class TimerScreen extends StatefulWidget {
   State<TimerScreen> createState() => _TimerScreenState();
 }
 
-class _TimerScreenState extends State<TimerScreen> {
+class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
   static const double _numpadPanelHeight = 288;
 
   Timer? _timer;
@@ -39,6 +40,7 @@ class _TimerScreenState extends State<TimerScreen> {
   String? _linkedTaskId;
   String? _linkedTaskTitle;
   bool _replaceOnNextInput = false;
+  bool _handledDetached = false;
 
   static const double _stopKeepOpenMultiplier = 0.6;
   static const double _stopCompleteMultiplier = 0.8;
@@ -49,6 +51,8 @@ class _TimerScreenState extends State<TimerScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    unawaited(FocusModeStore.instance.applyDefaultsFromUserSettings());
     _applyLaunchRequest(widget.launchRequest);
     if (widget.launchRequest == null) {
       final seconds =
@@ -58,12 +62,123 @@ class _TimerScreenState extends State<TimerScreen> {
           : _digitsFromDuration(Duration(seconds: seconds));
       _replaceOnNextInput = _inputDigits.isNotEmpty;
     }
+    _tryRestoreStrictSession();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (!_hasStarted) return;
+    if (state == AppLifecycleState.detached && !_handledDetached) {
+      _handledDetached = true;
+      unawaited(_handleOverviewClose());
+      return;
+    }
+    if (state == AppLifecycleState.resumed) {
+      _handledDetached = false;
+    }
+  }
+
+  Future<void> _tryRestoreStrictSession() async {
+    if (widget.launchRequest != null) return;
+    final snapshot = await FocusTimerSessionStore.instance.load();
+    if (!mounted || snapshot == null) return;
+
+    final remainingSeconds = snapshot.remainingSeconds;
+    if (remainingSeconds <= 0) {
+      await FocusTimerSessionStore.instance.clear();
+      _showMessage(
+        'Previous strict focus session expired while app was closed.',
+      );
+      return;
+    }
+
+    setState(() {
+      _linkedTaskId = snapshot.linkedTaskId;
+      _linkedTaskTitle = snapshot.linkedTaskTitle;
+    });
+    _showMessage('Strict focus session is still running.');
+    await _resumeRestoredSession(
+      totalSeconds: snapshot.totalSeconds,
+      remainingSeconds: remainingSeconds,
+      focusModeEnabled: snapshot.focusModeEnabled,
+      strictMode: snapshot.strictMode,
+    );
+  }
+
+  Future<void> _resumeRestoredSession({
+    required int totalSeconds,
+    required int remainingSeconds,
+    required bool focusModeEnabled,
+    required bool strictMode,
+  }) async {
+    final store = FocusModeStore.instance;
+    store.setEnabled(focusModeEnabled);
+    store.setStrictMode(strictMode);
+    setState(() {
+      _hasStarted = true;
+      _isRunning = true;
+      _initialDuration = Duration(seconds: totalSeconds);
+      _remainingDuration = Duration(seconds: remainingSeconds);
+    });
+    AvatarStateStore.instance.setFocused();
+    _startTicker();
+    final endAtEpochMs =
+        DateTime.now()
+            .add(Duration(seconds: remainingSeconds))
+            .millisecondsSinceEpoch;
+    unawaited(_startFocusSideEffects(store, endAtEpochMs));
+  }
+
+  Future<void> _handleOverviewClose() async {
+    final store = FocusModeStore.instance;
+    if (!store.strictMode) {
+      _timer?.cancel();
+      await store.endFocusSession();
+      await FocusTimerSessionStore.instance.clear();
+      if (mounted) {
+        _switchToStandaloneTimer();
+      }
+      return;
+    }
+
+    final remainingMillis = _remainingDuration.inMilliseconds;
+    if (remainingMillis <= 0) {
+      await FocusTimerSessionStore.instance.clear();
+      return;
+    }
+    final snapshot = FocusTimerSessionSnapshot(
+      endAtEpochMs: DateTime.now().millisecondsSinceEpoch + remainingMillis,
+      totalSeconds: _initialDuration.inSeconds,
+      linkedTaskId: _linkedTaskId,
+      linkedTaskTitle: _linkedTaskTitle,
+      focusModeEnabled: store.enabled,
+      strictMode: store.strictMode,
+    );
+    await FocusTimerSessionStore.instance.save(snapshot);
+  }
+
+  Future<void> _persistStrictSessionSnapshotFromRemaining() async {
+    final store = FocusModeStore.instance;
+    if (!store.strictMode) return;
+    if (!_hasStarted) return;
+    final remainingMillis = _remainingDuration.inMilliseconds;
+    if (remainingMillis <= 0) return;
+    final snapshot = FocusTimerSessionSnapshot(
+      endAtEpochMs: DateTime.now().millisecondsSinceEpoch + remainingMillis,
+      totalSeconds: _initialDuration.inSeconds,
+      linkedTaskId: _linkedTaskId,
+      linkedTaskTitle: _linkedTaskTitle,
+      focusModeEnabled: store.enabled,
+      strictMode: store.strictMode,
+    );
+    await FocusTimerSessionStore.instance.save(snapshot);
   }
 
   void _applyLaunchRequest(TimerLaunchRequest? request) {
@@ -98,6 +213,10 @@ class _TimerScreenState extends State<TimerScreen> {
   }
 
   Future<void> _startOrResumeTimer() async {
+    _handledDetached = false;
+    final focusStore = FocusModeStore.instance;
+    await _ensureFocusModeReady(focusStore);
+
     if (!_hasStarted) {
       final entered = _enteredDuration;
       if (entered == Duration.zero) {
@@ -121,14 +240,10 @@ class _TimerScreenState extends State<TimerScreen> {
             return;
           }
         } catch (_) {
-          if (!mounted) return;
-          _showMessage('Could not verify task before starting timer.');
-          return;
+          // Do not block timer start on temporary data/network issues.
         }
       }
 
-      if (!mounted) return;
-      await _logTimerStartedEvent(entered);
       if (!mounted) return;
       setState(() {
         _hasStarted = true;
@@ -136,13 +251,59 @@ class _TimerScreenState extends State<TimerScreen> {
         _initialDuration = entered;
         _remainingDuration = entered;
       });
+      _startTicker();
+      AvatarStateStore.instance.setFocused();
+      final sessionEndEpochMs =
+          DateTime.now().add(entered).millisecondsSinceEpoch;
+      unawaited(_persistStrictSessionSnapshotFromRemaining());
+      unawaited(_logTimerStartedEventSafe(entered));
+      unawaited(_startFocusSideEffects(focusStore, sessionEndEpochMs));
+      return;
     } else {
       setState(() {
         _isRunning = true;
       });
+      _startTicker();
+      AvatarStateStore.instance.setFocused();
+      final sessionEndEpochMs =
+          DateTime.now().add(_remainingDuration).millisecondsSinceEpoch;
+      unawaited(_persistStrictSessionSnapshotFromRemaining());
+      unawaited(_startFocusSideEffects(focusStore, sessionEndEpochMs));
+      return;
     }
-    AvatarStateStore.instance.setFocused();
+  }
 
+  Future<void> _startFocusSideEffects(
+    FocusModeStore focusStore,
+    int sessionEndEpochMs,
+  ) async {
+    try {
+      await focusStore.beginFocusSession(sessionEndEpochMs: sessionEndEpochMs);
+      if (!mounted) return;
+      if (focusStore.lastApplyError != null) {
+        _showMessage(focusStore.lastApplyError!);
+      }
+    } catch (_) {
+      if (!mounted) return;
+      _showMessage('Focus Mode could not be fully applied.');
+    } finally {
+      // Keep strict-session snapshot alive so app relaunch can resume timer.
+      // Non-strict sessions should not be restored, so clear their snapshot.
+      if (!focusStore.strictMode) {
+        await FocusTimerSessionStore.instance.clear();
+      }
+    }
+  }
+
+  Future<void> _logTimerStartedEventSafe(Duration entered) async {
+    try {
+      await _logTimerStartedEvent(entered);
+    } catch (_) {
+      // Non-blocking analytics/history write.
+    }
+  }
+
+  void _startTicker() {
     _timer?.cancel();
     _timer = Timer.periodic(const Duration(milliseconds: 100), (timer) {
       if (!_isRunning) return;
@@ -160,6 +321,10 @@ class _TimerScreenState extends State<TimerScreen> {
         _remainingDuration = next;
       });
     });
+  }
+
+  Future<void> _ensureFocusModeReady(FocusModeStore store) async {
+    await store.refreshDeviceState();
   }
 
   void _pauseTimer() {
@@ -199,6 +364,11 @@ class _TimerScreenState extends State<TimerScreen> {
       _replaceOnNextInput = _inputDigits.isNotEmpty;
     });
     AvatarStateStore.instance.setIdle();
+  }
+
+  Future<void> _clearFocusSessionSideEffects() async {
+    await FocusModeStore.instance.endFocusSession();
+    await FocusTimerSessionStore.instance.clear();
   }
 
   double _elapsedSecondsSoFar() {
@@ -247,6 +417,7 @@ class _TimerScreenState extends State<TimerScreen> {
     );
 
     if (!mounted) return;
+    await _clearFocusSessionSideEffects();
     _resetTimerState();
     if (hasLinkedTask) {
       _showMessage(
@@ -285,6 +456,7 @@ class _TimerScreenState extends State<TimerScreen> {
     );
 
     if (!mounted) return;
+    await _clearFocusSessionSideEffects();
     _resetTimerState();
     await _showCompletionCelebration(
       earnedGold: earnedGold,
@@ -294,11 +466,13 @@ class _TimerScreenState extends State<TimerScreen> {
 
   Future<void> _onStopKeepOpenPressed() async {
     if (!_hasStarted) {
+      await _clearFocusSessionSideEffects();
       _resetTimerState();
       return;
     }
     final elapsedSeconds = _elapsedSecondsSoFar();
     if (elapsedSeconds <= 0) {
+      await _clearFocusSessionSideEffects();
       _resetTimerState();
       return;
     }
@@ -307,11 +481,13 @@ class _TimerScreenState extends State<TimerScreen> {
 
   Future<void> _onStopCompletePressed() async {
     if (!_hasStarted) {
+      await _clearFocusSessionSideEffects();
       _resetTimerState();
       return;
     }
     final elapsedSeconds = _elapsedSecondsSoFar();
     if (elapsedSeconds <= 0) {
+      await _clearFocusSessionSideEffects();
       _resetTimerState();
       return;
     }
@@ -344,6 +520,7 @@ class _TimerScreenState extends State<TimerScreen> {
     }
 
     if (!mounted) return;
+    await _clearFocusSessionSideEffects();
     _resetTimerState();
 
     await _showCompletionCelebration(
@@ -498,13 +675,36 @@ class _TimerScreenState extends State<TimerScreen> {
 
   Future<void> _openFocusModeSettings() async {
     final store = FocusModeStore.instance;
+    await store.refreshDeviceState();
+    await store.refreshAvailableApps();
+    if (!mounted) return;
     final selected = await showFocusModeSettingsDialog(
       context: context,
-      availableApps: FocusModeStore.mockApps,
+      availableApps: store.availableApps,
+      initialStrictMode: store.strictMode,
+      initialUseDoNotDisturb: store.useDoNotDisturb,
+      initialTargetRingerMode: store.targetRingerMode,
       initiallyBlockedApps: store.blockedApps,
+      onOpenDoNotDisturbSettings: store.openDoNotDisturbPermissionSettings,
+      onOpenAppBlockingSettings: store.openAppBlockingPermissionSettings,
+      onRefreshPermissions: store.refreshDeviceState,
+      onReloadDefaults: () async {
+        await store.applyDefaultsFromUserSettings();
+        return FocusModeSettingsDraft(
+          enabled: store.enabled,
+          strictMode: store.strictMode,
+          useDoNotDisturb: store.useDoNotDisturb,
+          targetRingerMode: store.targetRingerMode,
+          blockedApps: store.blockedApps,
+        );
+      },
+      readOnly: _hasStarted,
     );
     if (selected == null) return;
-    store.setBlockedApps(selected);
+    store.setStrictMode(selected.strictMode);
+    store.setUseDoNotDisturb(selected.useDoNotDisturb);
+    store.setTargetRingerMode(selected.targetRingerMode);
+    store.setBlockedApps(selected.blockedApps);
   }
 
   @override
@@ -522,6 +722,9 @@ class _TimerScreenState extends State<TimerScreen> {
     return AppScaffold(
       title: 'Timer',
       currentRoute: AppRoutes.timer,
+      lockNavigation: _hasStarted,
+      lockNavigationMessage:
+          'Stop or finish the timer before leaving the Timer page.',
       body: Stack(
         children: [
           Container(
@@ -782,6 +985,9 @@ class _TimerScreenState extends State<TimerScreen> {
                 return FocusModeBar(
                   enabled: store.enabled,
                   blockedCount: store.blockedCount,
+                  strictMode: store.strictMode,
+                  useDoNotDisturb: store.useDoNotDisturb,
+                  locked: _hasStarted,
                   onToggle: store.setEnabled,
                   onSettings: _openFocusModeSettings,
                 );
