@@ -9,6 +9,7 @@ import '../../../shared/models/timer_launch_request.dart';
 import '../../../shared/navigation/app_route_observer.dart';
 import '../../../shared/navigation/app_routes.dart';
 import '../../../shared/presentation/widgets/app_scaffold.dart';
+import '../../../shared/presentation/widgets/focus_mode_settings_dialog.dart';
 import '../../../shared/presentation/widgets/grouped_task_list_view.dart';
 import '../../../shared/presentation/widgets/home_avatar.dart';
 import '../../../shared/presentation/widgets/task_timer_action_sheet.dart';
@@ -170,11 +171,15 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
   }
 
   Future<void> _openTaskActions(FocusTask task, {String? categoryName}) async {
+    FocusModeSettingsDraft? selectedFocusDraft;
     final action = await showTaskTimerActionSheet(
       context: context,
       task: task,
       onToggleComplete: (value) => _toggleComplete(task, value),
       onEdit: (latestTask) => _openEditTask(latestTask),
+      onStartTimerConfigured: (draft) {
+        selectedFocusDraft = draft;
+      },
       categoryName: categoryName,
     );
     if (action == null) return;
@@ -200,6 +205,15 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
         _showMessage('Task work time must be greater than 0.');
         return;
       }
+      final draft = selectedFocusDraft;
+      if (draft != null) {
+        final store = FocusModeStore.instance;
+        store.setEnabled(draft.enabled);
+        store.setStrictMode(draft.strictMode);
+        store.setUseDoNotDisturb(draft.useDoNotDisturb);
+        store.setTargetRingerMode(draft.targetRingerMode);
+        store.setBlockedApps(draft.blockedApps);
+      }
       if (!mounted) return;
       await Navigator.of(context).pushNamed(
         AppRoutes.timer,
@@ -208,7 +222,7 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
           taskTitle: latestTask.title,
           totalSeconds: latestTask.workTimeSeconds,
           startImmediately: true,
-          focusModeEnabled: FocusModeStore.instance.enabled,
+          focusModeEnabled: draft?.enabled ?? FocusModeStore.instance.enabled,
         ),
       );
     } catch (_) {

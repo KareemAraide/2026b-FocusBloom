@@ -12,6 +12,8 @@ class AppScaffold extends StatelessWidget {
     required this.body,
     this.goldAmount,
     this.popToRootOnBack = true,
+    this.lockNavigation = false,
+    this.lockNavigationMessage = 'Stop the active timer before leaving this page.',
   });
 
   final String title;
@@ -19,6 +21,8 @@ class AppScaffold extends StatelessWidget {
   final Widget body;
   final int? goldAmount;
   final bool popToRootOnBack;
+  final bool lockNavigation;
+  final String lockNavigationMessage;
 
   String _formatGold(int amount) {
     final isNegative = amount < 0;
@@ -47,9 +51,15 @@ class AppScaffold extends StatelessWidget {
     }
 
     return PopScope(
-      canPop: isHome,
+      canPop: isHome || !lockNavigation,
       onPopInvokedWithResult: (didPop, result) {
         if (didPop || isHome) return;
+        if (lockNavigation) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(lockNavigationMessage)),
+          );
+          return;
+        }
         if (popToRootOnBack) {
           Navigator.of(context).popUntil((route) => route.isFirst);
         } else {
@@ -72,7 +82,7 @@ class AppScaffold extends StatelessWidget {
               ),
           ],
         ),
-        drawer: AppDrawer(currentRoute: currentRoute),
+        drawer: lockNavigation ? null : AppDrawer(currentRoute: currentRoute),
         body: body,
       ),
     );

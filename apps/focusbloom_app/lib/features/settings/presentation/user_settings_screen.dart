@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -17,8 +19,10 @@ import '../../../shared/presentation/widgets/app_scaffold.dart';
 import '../../../shared/presentation/widgets/avatar_square_tile.dart';
 import '../../../shared/presentation/widgets/change_password_dialog.dart';
 import '../../../shared/presentation/widgets/filter_dropdowns.dart';
+import '../../../shared/presentation/widgets/focus_mode_settings_dialog.dart';
 import '../../../shared/state/app_gold_store.dart';
 import '../../../shared/state/app_settings_store.dart';
+import '../../../shared/state/focus_mode_store.dart';
 import 'owned_avatars_screen.dart';
 
 class UserSettingsScreen extends StatefulWidget {
@@ -33,6 +37,11 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
   late AppPaletteSetting _palette;
   late CompletionFilter _taskCompletionFilter;
   late HistoryCategoryFilter _historyCategoryFilter;
+  late bool _defaultFocusModeEnabled;
+  late bool _defaultFocusStrictMode;
+  late bool _defaultFocusUseDoNotDisturb;
+  late FocusRingerMode _defaultFocusRingerMode;
+  late Set<String> _defaultFocusBlockedApps;
   late String _selectedAvatarId;
   late String _selectedIdleVariant;
   late String _selectedFocusedVariant;
@@ -64,6 +73,9 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
     _greenController = TextEditingController();
     _blueController = TextEditingController();
     _loadFromStore();
+    unawaited(
+      FocusModeStore.instance.refreshDeviceState(includeAvailableApps: true),
+    );
     AvatarInventoryService.instance.ensureDefaultsForCurrentUser();
   }
 
@@ -88,6 +100,15 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
     _palette = settings.palette;
     _taskCompletionFilter = settings.defaultTaskFilterCompletion;
     _historyCategoryFilter = settings.defaultHistoryFilterCategory;
+    _defaultFocusModeEnabled = settings.defaultFocusModeEnabled;
+    _defaultFocusStrictMode = settings.defaultFocusModeStrictMode;
+    _defaultFocusUseDoNotDisturb = settings.defaultFocusModeUseDoNotDisturb;
+    _defaultFocusRingerMode = FocusRingerModeX.fromPlatformValue(
+      settings.defaultFocusModeTargetRingerMode,
+    );
+    _defaultFocusBlockedApps = Set<String>.from(
+      settings.defaultFocusModeBlockedApps,
+    );
     _selectedAvatarId = settings.selectedAvatarId;
     _selectedIdleVariant = settings.selectedIdleVariant;
     _selectedFocusedVariant = settings.selectedFocusedVariant;
@@ -326,6 +347,24 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
     });
   }
 
+  Future<void> _showCenteredWarning(String message) async {
+    await showDialog<void>(
+      context: context,
+      builder: (warningContext) {
+        return AlertDialog(
+          title: const Text('Permission required'),
+          content: Text(message),
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.of(warningContext).pop(),
+              child: const Text('OK'),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
   Future<void> _saveSettings() async {
     final validationError = _validateSettingsInput();
     if (validationError != null) {
@@ -378,12 +417,19 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
         defaultTaskFilterCompletion: _taskCompletionFilter,
         defaultTaskFilterCategoryIds: const <String>{},
         defaultHistoryFilterCategory: _historyCategoryFilter,
+        defaultFocusModeEnabled: _defaultFocusModeEnabled,
+        defaultFocusModeStrictMode: _defaultFocusStrictMode,
+        defaultFocusModeUseDoNotDisturb: _defaultFocusUseDoNotDisturb,
+        defaultFocusModeTargetRingerMode:
+            _defaultFocusRingerMode.platformValue,
+        defaultFocusModeBlockedApps: _defaultFocusBlockedApps,
         selectedAvatarId: _selectedAvatarId,
         selectedIdleVariant: _selectedIdleVariant,
         selectedFocusedVariant: _selectedFocusedVariant,
         selectedCelebratingVariant: _selectedCelebratingVariant,
       );
       await UserSettingsService.instance.updateSettings(next);
+      await FocusModeStore.instance.applyDefaultsFromUserSettings();
       if (avatarChanged) {
         await HistoryService.instance.logAvatarCustomization(
           action: 'equip',
@@ -651,6 +697,78 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
                               label: const Text('Log out'),
                             ),
                           ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: AnimatedBuilder(
+                          animation: FocusModeStore.instance,
+                          builder: (context, _) {
+                            final store = FocusModeStore.instance;
+                            final availableApps = store.availableApps;
+                            final draft = FocusModeSettingsDraft(
+                              enabled: _defaultFocusModeEnabled,
+                              strictMode: _defaultFocusStrictMode,
+                              useDoNotDisturb: _defaultFocusUseDoNotDisturb,
+                              targetRingerMode: _defaultFocusRingerMode,
+                              blockedApps: _defaultFocusBlockedApps,
+                            );
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Text(
+                                  'Focus Mode Defaults',
+                                  style: theme.textTheme.titleMedium,
+                                ),
+                                const SizedBox(height: 10),
+                                FocusModeSettingsSection(
+                                  draft: draft,
+                                  availableApps: availableApps,
+                                  currentDeviceMode:
+                                      store.currentDeviceRingerMode,
+                                  hasDoNotDisturbPermission:
+                                      store.hasDoNotDisturbPermission,
+                                  hasAppBlockingPermission:
+                                      store.hasAppBlockingPermission,
+                                  showEnabledToggle: true,
+                                  enforcePermissionOnSelection: false,
+                                  onChanged: (next) {
+                                    setState(() {
+                                      _defaultFocusModeEnabled = next.enabled;
+                                      _defaultFocusStrictMode =
+                                          next.strictMode;
+                                      _defaultFocusUseDoNotDisturb =
+                                          next.useDoNotDisturb;
+                                      _defaultFocusRingerMode =
+                                          next.targetRingerMode;
+                                      _defaultFocusBlockedApps =
+                                          next.blockedApps;
+                                    });
+                                  },
+                                  onOpenDoNotDisturbSettings: () async {
+                                    await store
+                                        .openDoNotDisturbPermissionSettings();
+                                    if (!context.mounted) return;
+                                    await store.refreshDeviceState(
+                                      includeAvailableApps: true,
+                                    );
+                                  },
+                                  onOpenAppBlockingSettings: () async {
+                                    await store
+                                        .openAppBlockingPermissionSettings();
+                                    if (!context.mounted) return;
+                                    await store.refreshDeviceState(
+                                      includeAvailableApps: true,
+                                    );
+                                  },
+                                  onPermissionWarning: _showCenteredWarning,
+                                ),
+                              ],
+                            );
+                          },
                         ),
                       ),
                     ),

@@ -8,14 +8,17 @@ import '../features/home/presentation/home_screen.dart';
 import '../features/settings/presentation/user_settings_screen.dart';
 import '../features/shop/presentation/shop_screen.dart';
 import '../features/timer/presentation/timer_screen.dart';
+import '../shared/data/focus_timer_session_store.dart';
 import '../shared/data/user_gold_service.dart';
 import '../shared/data/user_settings_service.dart';
 import '../shared/models/app_settings.dart';
 import '../shared/models/timer_launch_request.dart';
 import '../shared/navigation/app_route_observer.dart';
 import '../shared/navigation/app_routes.dart';
+import '../shared/platform/focus_mode_platform_service.dart';
 import '../shared/state/app_gold_store.dart';
 import '../shared/state/app_settings_store.dart';
+import '../shared/state/focus_mode_store.dart';
 
 class FocusBloomApp extends StatelessWidget {
   const FocusBloomApp({
@@ -151,6 +154,8 @@ class _AuthSessionGateState extends State<AuthSessionGate> {
   bool _isCheckingSession = true;
   String? _preparedUid;
   Future<void>? _prepareSignedInFuture;
+  String? _landingDecisionUid;
+  Future<bool>? _landingDecisionFuture;
   bool _clearedForSignedOut = false;
 
   @override
@@ -177,6 +182,7 @@ class _AuthSessionGateState extends State<AuthSessionGate> {
       } else {
         await widget.loadGoldForUser(currentUser.uid);
         await widget.loadSettingsForUser(currentUser.uid);
+        await FocusModeStore.instance.applyDefaultsFromUserSettings();
       }
     } else {
       widget.stopGoldSync();
@@ -205,6 +211,48 @@ class _AuthSessionGateState extends State<AuthSessionGate> {
   Future<void> _prepareSignedInUser(String uid) async {
     await widget.loadGoldForUser(uid);
     await widget.loadSettingsForUser(uid);
+    await FocusModeStore.instance.applyDefaultsFromUserSettings();
+  }
+
+  Future<bool> _shouldResumeStrictTimerSession() async {
+    final snapshot = await FocusTimerSessionStore.instance.load();
+    if (snapshot != null && snapshot.strictMode) {
+      if (snapshot.remainingSeconds <= 0) {
+        await FocusTimerSessionStore.instance.clear();
+      } else {
+        return true;
+      }
+    }
+
+    // Fallback: read native guard state before entering the app UI.
+    // If strict guard is still active, reconstruct a minimal snapshot
+    // so Timer page can restore the running session.
+    try {
+      final guardState = await FocusModePlatformService.instance
+          .getSessionGuardState();
+      if (guardState == null || !guardState.active || !guardState.strictMode) {
+        return false;
+      }
+      final endAt = guardState.sessionEndEpochMs;
+      if (endAt == null || endAt <= DateTime.now().millisecondsSinceEpoch) {
+        return false;
+      }
+      final totalSeconds = ((endAt - DateTime.now().millisecondsSinceEpoch) /
+              1000)
+          .ceil();
+      final fallback = FocusTimerSessionSnapshot(
+        endAtEpochMs: endAt,
+        totalSeconds: totalSeconds,
+        linkedTaskId: null,
+        linkedTaskTitle: null,
+        focusModeEnabled: true,
+        strictMode: true,
+      );
+      await FocusTimerSessionStore.instance.save(fallback);
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   @override
@@ -228,6 +276,8 @@ class _AuthSessionGateState extends State<AuthSessionGate> {
           if (_preparedUid != user.uid || _prepareSignedInFuture == null) {
             _preparedUid = user.uid;
             _prepareSignedInFuture = _prepareSignedInUser(user.uid);
+            _landingDecisionUid = null;
+            _landingDecisionFuture = null;
           }
 
           return FutureBuilder<void>(
@@ -245,13 +295,33 @@ class _AuthSessionGateState extends State<AuthSessionGate> {
                   ),
                 );
               }
-              return widget.signedInHome;
+              if (_landingDecisionUid != user.uid ||
+                  _landingDecisionFuture == null) {
+                _landingDecisionUid = user.uid;
+                _landingDecisionFuture = _shouldResumeStrictTimerSession();
+              }
+              return FutureBuilder<bool>(
+                future: _landingDecisionFuture,
+                builder: (context, landingSnapshot) {
+                  if (landingSnapshot.connectionState != ConnectionState.done) {
+                    return const Scaffold(
+                      body: Center(child: CircularProgressIndicator()),
+                    );
+                  }
+                  if (landingSnapshot.data == true) {
+                    return const TimerScreen();
+                  }
+                  return widget.signedInHome;
+                },
+              );
             },
           );
         }
 
         _preparedUid = null;
         _prepareSignedInFuture = null;
+        _landingDecisionUid = null;
+        _landingDecisionFuture = null;
         if (!_clearedForSignedOut) {
           _clearedForSignedOut = true;
           WidgetsBinding.instance.addPostFrameCallback((_) {

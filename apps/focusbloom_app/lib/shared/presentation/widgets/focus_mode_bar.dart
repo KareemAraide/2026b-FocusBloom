@@ -4,6 +4,9 @@ class FocusModeBar extends StatelessWidget {
   const FocusModeBar({
     required this.enabled,
     required this.blockedCount,
+    this.strictMode = false,
+    this.useDoNotDisturb = false,
+    this.locked = false,
     required this.onToggle,
     required this.onSettings,
     super.key,
@@ -11,6 +14,9 @@ class FocusModeBar extends StatelessWidget {
 
   final bool enabled;
   final int blockedCount;
+  final bool strictMode;
+  final bool useDoNotDisturb;
+  final bool locked;
   final ValueChanged<bool> onToggle;
   final VoidCallback onSettings;
 
@@ -39,14 +45,19 @@ class FocusModeBar extends StatelessWidget {
                         : '$blockedCount apps selected',
                     style: theme.textTheme.bodySmall,
                   ),
+                  const SizedBox(height: 2),
+                  Text(
+                    'Strict: ${strictMode ? 'On' : 'Off'} • DND: ${useDoNotDisturb ? 'On' : 'Off'}',
+                    style: theme.textTheme.bodySmall,
+                  ),
                 ],
               ),
             ),
-            Switch(value: enabled, onChanged: onToggle),
+            Switch(value: enabled, onChanged: locked ? null : onToggle),
             IconButton(
-              onPressed: onSettings,
+              onPressed: locked ? null : onSettings,
               icon: const Icon(Icons.tune_rounded),
-              tooltip: 'Focus mode settings (mock)',
+              tooltip: 'Focus mode settings',
             ),
           ],
         ),

@@ -90,6 +90,11 @@ class AppSettings {
     required this.defaultHistoryFilterCategory,
     required this.defaultHistoryFilterFrom,
     required this.defaultHistoryFilterTo,
+    required this.defaultFocusModeEnabled,
+    required this.defaultFocusModeStrictMode,
+    required this.defaultFocusModeUseDoNotDisturb,
+    required this.defaultFocusModeTargetRingerMode,
+    required this.defaultFocusModeBlockedApps,
     required this.selectedAvatarId,
     required this.selectedIdleVariant,
     required this.selectedFocusedVariant,
@@ -110,6 +115,11 @@ class AppSettings {
     defaultHistoryFilterCategory: HistoryCategoryFilter.all,
     defaultHistoryFilterFrom: null,
     defaultHistoryFilterTo: null,
+    defaultFocusModeEnabled: false,
+    defaultFocusModeStrictMode: false,
+    defaultFocusModeUseDoNotDisturb: false,
+    defaultFocusModeTargetRingerMode: 'keep',
+    defaultFocusModeBlockedApps: <String>{},
     selectedAvatarId: AvatarAssetCatalog.defaultAvatarId,
     selectedIdleVariant: AvatarAssetCatalog.defaultVariant,
     selectedFocusedVariant: AvatarAssetCatalog.defaultVariant,
@@ -126,6 +136,11 @@ class AppSettings {
   final HistoryCategoryFilter defaultHistoryFilterCategory;
   final DateTime? defaultHistoryFilterFrom;
   final DateTime? defaultHistoryFilterTo;
+  final bool defaultFocusModeEnabled;
+  final bool defaultFocusModeStrictMode;
+  final bool defaultFocusModeUseDoNotDisturb;
+  final String defaultFocusModeTargetRingerMode;
+  final Set<String> defaultFocusModeBlockedApps;
   final String selectedAvatarId;
   final String selectedIdleVariant;
   final String selectedFocusedVariant;
@@ -143,6 +158,11 @@ class AppSettings {
     HistoryCategoryFilter? defaultHistoryFilterCategory,
     DateTime? defaultHistoryFilterFrom,
     DateTime? defaultHistoryFilterTo,
+    bool? defaultFocusModeEnabled,
+    bool? defaultFocusModeStrictMode,
+    bool? defaultFocusModeUseDoNotDisturb,
+    String? defaultFocusModeTargetRingerMode,
+    Set<String>? defaultFocusModeBlockedApps,
     String? selectedAvatarId,
     String? selectedIdleVariant,
     String? selectedFocusedVariant,
@@ -172,6 +192,18 @@ class AppSettings {
       defaultHistoryFilterTo: clearHistoryTo
           ? null
           : (defaultHistoryFilterTo ?? this.defaultHistoryFilterTo),
+      defaultFocusModeEnabled:
+          defaultFocusModeEnabled ?? this.defaultFocusModeEnabled,
+      defaultFocusModeStrictMode:
+          defaultFocusModeStrictMode ?? this.defaultFocusModeStrictMode,
+      defaultFocusModeUseDoNotDisturb:
+          defaultFocusModeUseDoNotDisturb ??
+          this.defaultFocusModeUseDoNotDisturb,
+      defaultFocusModeTargetRingerMode:
+          defaultFocusModeTargetRingerMode ??
+          this.defaultFocusModeTargetRingerMode,
+      defaultFocusModeBlockedApps:
+          defaultFocusModeBlockedApps ?? this.defaultFocusModeBlockedApps,
       selectedAvatarId: selectedAvatarId ?? this.selectedAvatarId,
       selectedIdleVariant: selectedIdleVariant ?? this.selectedIdleVariant,
       selectedFocusedVariant:
@@ -215,6 +247,13 @@ class AppSettings {
         'from': defaultHistoryFilterFrom?.toIso8601String(),
         'to': defaultHistoryFilterTo?.toIso8601String(),
       },
+      'defaultFocusMode': <String, dynamic>{
+        'enabled': defaultFocusModeEnabled,
+        'strictMode': defaultFocusModeStrictMode,
+        'useDoNotDisturb': defaultFocusModeUseDoNotDisturb,
+        'targetRingerMode': defaultFocusModeTargetRingerMode,
+        'blockedApps': defaultFocusModeBlockedApps.toList(growable: false),
+      },
       'avatarSelection': <String, dynamic>{
         'avatarId': selectedAvatarId,
         'idleVariant': selectedIdleVariant,
@@ -229,6 +268,7 @@ class AppSettings {
 
     final taskFilterMap = _asStringKeyedMap(map['defaultTaskFilter']);
     final historyFilterMap = _asStringKeyedMap(map['defaultHistoryFilter']);
+    final focusModeMap = _asStringKeyedMap(map['defaultFocusMode']);
     final avatarSelectionMap = _asStringKeyedMap(map['avatarSelection']);
 
     final standaloneSeconds = _clampStandaloneSeconds(
@@ -250,6 +290,15 @@ class AppSettings {
       for (final value in rawIds) {
         final text = value is String ? value.trim() : '';
         if (text.isNotEmpty) categoryIds.add(text);
+      }
+    }
+
+    final blockedApps = <String>{};
+    final rawBlockedApps = focusModeMap?['blockedApps'];
+    if (rawBlockedApps is List) {
+      for (final value in rawBlockedApps) {
+        final text = value is String ? value.trim() : '';
+        if (text.isNotEmpty) blockedApps.add(text);
       }
     }
 
@@ -299,6 +348,14 @@ class AppSettings {
       ),
       defaultHistoryFilterFrom: _readIsoDateTime(historyFilterMap?['from']),
       defaultHistoryFilterTo: _readIsoDateTime(historyFilterMap?['to']),
+      defaultFocusModeEnabled: focusModeMap?['enabled'] == true,
+      defaultFocusModeStrictMode: focusModeMap?['strictMode'] == true,
+      defaultFocusModeUseDoNotDisturb:
+          focusModeMap?['useDoNotDisturb'] == true,
+      defaultFocusModeTargetRingerMode: _readFocusRingerMode(
+        focusModeMap?['targetRingerMode'],
+      ),
+      defaultFocusModeBlockedApps: blockedApps,
       selectedAvatarId: selectedAvatarId,
       selectedIdleVariant: selectedIdleVariant,
       selectedFocusedVariant: selectedFocusedVariant,
@@ -321,6 +378,16 @@ class AppSettings {
     if (value is int) return value;
     if (value is num) return value.toInt();
     return fallback;
+  }
+
+  static String _readFocusRingerMode(dynamic value) {
+    final raw = value is String ? value.trim() : '';
+    return switch (raw) {
+      'normal' => 'normal',
+      'vibrate' => 'vibrate',
+      'silent' => 'silent',
+      _ => 'keep',
+    };
   }
 
   static int _clampStandaloneSeconds(int value) {
