@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 import 'category_service.dart';
 import 'history_service.dart';
+import 'task_notification_service.dart';
 import '../models/focus_task.dart';
 
 class TaskService {
@@ -31,6 +34,20 @@ class TaskService {
     return _tasksForUser(uid)
         .where('startAt', isGreaterThanOrEqualTo: Timestamp.fromDate(start))
         .where('startAt', isLessThan: Timestamp.fromDate(end))
+        .orderBy('startAt')
+        .snapshots()
+        .map(
+          (snapshot) =>
+              snapshot.docs.map(FocusTask.fromDoc).toList(growable: false),
+        );
+  }
+
+  Stream<List<FocusTask>> watchAllTasksOrdered() {
+    final uid = _uid;
+    if (uid == null || uid.isEmpty) {
+      return Stream<List<FocusTask>>.value(const <FocusTask>[]);
+    }
+    return _tasksForUser(uid)
         .orderBy('startAt')
         .snapshots()
         .map(
@@ -108,6 +125,7 @@ class TaskService {
       taskId: createdRef.id,
       draft: draft,
     );
+    unawaited(TaskNotificationService.instance.resyncForCurrentUser());
   }
 
   Future<void> updateTask({
@@ -141,6 +159,7 @@ class TaskService {
       taskTitle: draft.title.trim(),
       changedFields: changedFields,
     );
+    unawaited(TaskNotificationService.instance.resyncForCurrentUser());
   }
 
   Future<void> deleteTask(String taskId) async {
@@ -156,6 +175,7 @@ class TaskService {
           ? existingTask!.title.trim()
           : 'Untitled task',
     );
+    unawaited(TaskNotificationService.instance.resyncForCurrentUser());
   }
 
   Future<void> setCompleted({
@@ -187,6 +207,7 @@ class TaskService {
         completed: completed,
       );
     }
+    unawaited(TaskNotificationService.instance.resyncForCurrentUser());
   }
 
   List<String> _changedFields(

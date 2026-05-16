@@ -1,0 +1,277 @@
+import 'package:flutter/material.dart';
+
+import '../../../shared/data/category_service.dart';
+import '../../../shared/data/history_service.dart';
+import '../../../shared/data/task_service.dart';
+import '../../../shared/models/focus_task.dart';
+import '../../../shared/models/history_event.dart';
+import '../../../shared/models/task_category.dart';
+import '../../../shared/models/task_list_filter.dart';
+import '../../../shared/navigation/app_routes.dart';
+import '../../../shared/presentation/widgets/app_scaffold.dart';
+import '../../../shared/presentation/widgets/grouped_task_list_view.dart';
+import '../../calendar/presentation/day_task_list_screen.dart';
+import '../../calendar/presentation/task_editor_dialog.dart';
+import '../models/ai_plan_draft_item.dart';
+
+class AiPlanDraftScreen extends StatefulWidget {
+  const AiPlanDraftScreen({
+    required this.goal,
+    required this.initialDraft,
+    super.key,
+  });
+
+  final String goal;
+  final List<AiPlanDraftItem> initialDraft;
+
+  @override
+  State<AiPlanDraftScreen> createState() => _AiPlanDraftScreenState();
+}
+
+class _AiPlanDraftScreenState extends State<AiPlanDraftScreen> {
+  late List<AiPlanDraftItem> _items;
+  bool _isCommitting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _items = List<AiPlanDraftItem>.from(widget.initialDraft);
+  }
+
+  void _showMessage(String text, {bool isError = false}) {
+    final messenger = ScaffoldMessenger.of(context);
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(text),
+          backgroundColor: isError
+              ? Theme.of(context).colorScheme.errorContainer
+              : null,
+        ),
+      );
+  }
+
+  Future<void> _editItem(AiPlanDraftItem item) async {
+    final draft = await showTaskEditorDialog(
+      context: context,
+      initialStartAt: item.startAt,
+      initialDraft: item.toTaskDraft(),
+    );
+    if (draft == null || !mounted) return;
+
+    setState(() {
+      _items = _items
+          .map(
+            (entry) => entry.id == item.id
+                ? AiPlanDraftItem.fromTaskDraft(id: entry.id, draft: draft)
+                : entry,
+          )
+          .toList(growable: false);
+    });
+  }
+
+  Future<void> _addItem() async {
+    final now = DateTime.now();
+    final draft = await showTaskEditorDialog(
+      context: context,
+      initialStartAt: now,
+    );
+    if (draft == null || !mounted) return;
+
+    setState(() {
+      _items = <AiPlanDraftItem>[
+        ..._items,
+        AiPlanDraftItem.fromTaskDraft(
+          id: 'draft_${DateTime.now().microsecondsSinceEpoch}',
+          draft: draft,
+        ),
+      ];
+    });
+  }
+
+  void _deleteItem(AiPlanDraftItem item) {
+    setState(() {
+      _items = _items
+          .where((entry) => entry.id != item.id)
+          .toList(growable: false);
+    });
+  }
+
+  AiPlanDraftItem? _findDraftById(String id) {
+    for (final item in _items) {
+      if (item.id == id) return item;
+    }
+    return null;
+  }
+
+  FocusTask _toDraftTask(AiPlanDraftItem item) {
+    return FocusTask(
+      id: item.id,
+      title: item.title,
+      description: item.description,
+      startAt: item.startAt,
+      endAt: item.endAt,
+      workTimeSeconds: item.workTimeSeconds,
+      categoryId: item.categoryId,
+      deadlineAt: item.deadlineAt,
+      completed: false,
+    );
+  }
+
+  Future<void> _commitPlan() async {
+    if (_items.isEmpty) {
+      _showMessage('Add at least one task before commit.', isError: true);
+      return;
+    }
+
+    setState(() {
+      _isCommitting = true;
+    });
+
+    try {
+      final ordered = List<AiPlanDraftItem>.from(_items)
+        ..sort((a, b) => a.startAt.compareTo(b.startAt));
+
+      for (final entry in ordered) {
+        await TaskService.instance.createTask(entry.toTaskDraft());
+      }
+
+      await HistoryService.instance.logEvent(
+        category: HistoryEventCategory.tasks,
+        type: 'ai_plan_committed',
+        title: 'AI plan committed',
+        description:
+            'Goal: ${widget.goal.trim()} • Tasks added: ${ordered.length}',
+        data: <String, dynamic>{
+          'goal': widget.goal.trim(),
+          'taskCount': ordered.length,
+        },
+      );
+
+      if (!mounted) return;
+      _showMessage('Plan committed. Tasks added to your account.');
+
+      final firstDay = DateTime(
+        ordered.first.startAt.year,
+        ordered.first.startAt.month,
+        ordered.first.startAt.day,
+      );
+
+      await Navigator.of(context).pushReplacement(
+        MaterialPageRoute<void>(
+          builder: (_) => DayTaskListScreen(selectedDate: firstDay),
+        ),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      _showMessage('Could not commit AI plan.', isError: true);
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isCommitting = false;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return AppScaffold(
+      title: 'AI Draft Tasks',
+      currentRoute: '${AppRoutes.home}/ai-draft',
+      popToRootOnBack: false,
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                child: StreamBuilder<List<TaskCategory>>(
+                  stream: CategoryService.instance.watchCategories(),
+                  builder: (context, snapshot) {
+                    final categories = snapshot.data ?? const <TaskCategory>[];
+                    final categoriesById = {
+                      for (final category in categories) category.id: category,
+                    };
+
+                    if (_items.isEmpty) {
+                      return Center(
+                        child: Text(
+                          'Draft is empty. Add tasks to continue.',
+                          style: theme.textTheme.bodyMedium,
+                        ),
+                      );
+                    }
+
+                    final draftTasks = _items
+                        .map(_toDraftTask)
+                        .toList(growable: false);
+                    return GroupedTaskListView(
+                      tasks: draftTasks,
+                      categoriesById: categoriesById,
+                      filter: const TaskListFilter(
+                        completion: CompletionFilter.uncompleted,
+                      ),
+                      emptyMessage: 'Draft is empty. Add tasks to continue.',
+                      onTaskTap: (task) async {
+                        final item = _findDraftById(task.id);
+                        if (item == null) return;
+                        await _editItem(item);
+                      },
+                      onToggleComplete: (_, value) {
+                        _showMessage(
+                          'Draft tasks cannot be completed here. Edit or commit the plan.',
+                          isError: true,
+                        );
+                      },
+                      onEdit: (task) async {
+                        final item = _findDraftById(task.id);
+                        if (item == null) return;
+                        await _editItem(item);
+                      },
+                      onDelete: (task) {
+                        final item = _findDraftById(task.id);
+                        if (item == null) return;
+                        _deleteItem(item);
+                      },
+                    );
+                  },
+                ),
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: _isCommitting ? null : _addItem,
+                      icon: const Icon(Icons.add),
+                      label: const Text('Add Task'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: FilledButton.icon(
+                      onPressed: _isCommitting ? null : _commitPlan,
+                      icon: _isCommitting
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.check_circle_outline),
+                      label: const Text('Commit Plan'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
