@@ -108,6 +108,7 @@ class FocusTaskTile extends StatelessWidget {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final now = DateTime.now();
+    final isStartTimeMissed = !task.completed && task.startAt.isBefore(now);
     final isDeadlineOverdue =
         !task.completed &&
         task.deadlineAt != null &&
@@ -167,8 +168,12 @@ class FocusTaskTile extends StatelessWidget {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: theme.textTheme.bodySmall?.copyWith(
-                              fontWeight: FontWeight.w600,
-                              color: colorScheme.onSurfaceVariant,
+                              fontWeight: isStartTimeMissed
+                                  ? FontWeight.w700
+                                  : FontWeight.w600,
+                              color: isStartTimeMissed
+                                  ? colorScheme.error
+                                  : colorScheme.onSurfaceVariant,
                             ),
                           ),
                         ),

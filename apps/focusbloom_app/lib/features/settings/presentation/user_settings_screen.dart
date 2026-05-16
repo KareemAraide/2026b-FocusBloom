@@ -9,6 +9,7 @@ import '../../../shared/avatar/avatar_inventory_service.dart';
 import '../../../shared/avatar/avatar_shop_catalog.dart';
 import '../../../shared/data/user_gold_service.dart';
 import '../../../shared/data/history_service.dart';
+import '../../../shared/data/task_notification_service.dart';
 import '../../../shared/data/user_settings_service.dart';
 import '../../../shared/models/app_settings.dart';
 import '../../../shared/models/avatar_selection_draft.dart';
@@ -42,6 +43,9 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
   late bool _defaultFocusUseDoNotDisturb;
   late FocusRingerMode _defaultFocusRingerMode;
   late Set<String> _defaultFocusBlockedApps;
+  late bool _defaultHomeFeedShowAllTasks;
+  late int _defaultHomeFeedUpcomingDays;
+  late bool _defaultHomeFeedShowCompletedToday;
   late String _selectedAvatarId;
   late String _selectedIdleVariant;
   late String _selectedFocusedVariant;
@@ -53,6 +57,13 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
   late final TextEditingController _taskHoursController;
   late final TextEditingController _taskMinutesController;
   late final TextEditingController _taskSecondsController;
+  late final TextEditingController _aiHoursController;
+  late final TextEditingController _aiMinutesController;
+  late final TextEditingController _aiSecondsController;
+  late final TextEditingController _aiBreakHoursController;
+  late final TextEditingController _aiBreakMinutesController;
+  late final TextEditingController _aiBreakSecondsController;
+  late final TextEditingController _homeFeedUpcomingDaysController;
   late final TextEditingController _redController;
   late final TextEditingController _greenController;
   late final TextEditingController _blueController;
@@ -69,6 +80,13 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
     _taskHoursController = TextEditingController();
     _taskMinutesController = TextEditingController();
     _taskSecondsController = TextEditingController();
+    _aiHoursController = TextEditingController();
+    _aiMinutesController = TextEditingController();
+    _aiSecondsController = TextEditingController();
+    _aiBreakHoursController = TextEditingController();
+    _aiBreakMinutesController = TextEditingController();
+    _aiBreakSecondsController = TextEditingController();
+    _homeFeedUpcomingDaysController = TextEditingController();
     _redController = TextEditingController();
     _greenController = TextEditingController();
     _blueController = TextEditingController();
@@ -88,6 +106,13 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
     _taskHoursController.dispose();
     _taskMinutesController.dispose();
     _taskSecondsController.dispose();
+    _aiHoursController.dispose();
+    _aiMinutesController.dispose();
+    _aiSecondsController.dispose();
+    _aiBreakHoursController.dispose();
+    _aiBreakMinutesController.dispose();
+    _aiBreakSecondsController.dispose();
+    _homeFeedUpcomingDaysController.dispose();
     _redController.dispose();
     _greenController.dispose();
     _blueController.dispose();
@@ -109,6 +134,13 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
     _defaultFocusBlockedApps = Set<String>.from(
       settings.defaultFocusModeBlockedApps,
     );
+    _defaultHomeFeedShowAllTasks = settings.defaultHomeFeedShowAllTasks;
+    _defaultHomeFeedUpcomingDays = settings.defaultHomeFeedUpcomingDays;
+    _defaultHomeFeedShowCompletedToday =
+        settings.defaultHomeFeedShowCompletedToday;
+    _homeFeedUpcomingDaysController.text = _defaultHomeFeedShowAllTasks
+        ? ''
+        : _defaultHomeFeedUpcomingDays.toString();
     _selectedAvatarId = settings.selectedAvatarId;
     _selectedIdleVariant = settings.selectedIdleVariant;
     _selectedFocusedVariant = settings.selectedFocusedVariant;
@@ -124,6 +156,18 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
       hoursController: _taskHoursController,
       minutesController: _taskMinutesController,
       secondsController: _taskSecondsController,
+    );
+    _setDuration(
+      Duration(seconds: settings.defaultAiPlanSessionSeconds),
+      hoursController: _aiHoursController,
+      minutesController: _aiMinutesController,
+      secondsController: _aiSecondsController,
+    );
+    _setDuration(
+      Duration(seconds: settings.defaultAiPlanBreakSeconds),
+      hoursController: _aiBreakHoursController,
+      minutesController: _aiBreakMinutesController,
+      secondsController: _aiBreakSecondsController,
     );
     final color = settings.resolvedSeedColor;
     _setRgbFromColor(color);
@@ -210,6 +254,33 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
       allowZero: false,
     );
     if (taskWorkError != null) return taskWorkError;
+
+    final aiSessionError = validateDuration(
+      'Preferred AI work time',
+      h: _aiHoursController,
+      m: _aiMinutesController,
+      s: _aiSecondsController,
+      allowZero: false,
+    );
+    if (aiSessionError != null) return aiSessionError;
+
+    final aiBreakError = validateDuration(
+      'Preferred AI break time',
+      h: _aiBreakHoursController,
+      m: _aiBreakMinutesController,
+      s: _aiBreakSecondsController,
+      allowZero: true,
+    );
+    if (aiBreakError != null) return aiBreakError;
+
+    if (!_defaultHomeFeedShowAllTasks) {
+      final homeFeedDays = int.tryParse(
+        _homeFeedUpcomingDaysController.text.trim(),
+      );
+      if (homeFeedDays == null || homeFeedDays <= 0) {
+        return 'Home feed upcoming days must be an integer greater than 0.';
+      }
+    }
 
     if (_palette == AppPaletteSetting.custom) {
       final rText = _redController.text.trim();
@@ -386,6 +457,16 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
         minutesController: _taskMinutesController,
         secondsController: _taskSecondsController,
       );
+      final aiSessionSeconds = _readDurationSeconds(
+        hoursController: _aiHoursController,
+        minutesController: _aiMinutesController,
+        secondsController: _aiSecondsController,
+      );
+      final aiBreakSeconds = _readDurationSeconds(
+        hoursController: _aiBreakHoursController,
+        minutesController: _aiBreakMinutesController,
+        secondsController: _aiBreakSecondsController,
+      );
       final current = AppSettingsStore.instance.settings;
       final avatarChanged =
           current.selectedAvatarId != _selectedAvatarId ||
@@ -420,9 +501,15 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
         defaultFocusModeEnabled: _defaultFocusModeEnabled,
         defaultFocusModeStrictMode: _defaultFocusStrictMode,
         defaultFocusModeUseDoNotDisturb: _defaultFocusUseDoNotDisturb,
-        defaultFocusModeTargetRingerMode:
-            _defaultFocusRingerMode.platformValue,
+        defaultFocusModeTargetRingerMode: _defaultFocusRingerMode.platformValue,
         defaultFocusModeBlockedApps: _defaultFocusBlockedApps,
+        defaultAiPlanSessionSeconds: aiSessionSeconds,
+        defaultAiPlanBreakSeconds: aiBreakSeconds,
+        defaultHomeFeedShowAllTasks: _defaultHomeFeedShowAllTasks,
+        defaultHomeFeedUpcomingDays: _defaultHomeFeedShowAllTasks
+            ? current.defaultHomeFeedUpcomingDays
+            : int.parse(_homeFeedUpcomingDaysController.text.trim()),
+        defaultHomeFeedShowCompletedToday: _defaultHomeFeedShowCompletedToday,
         selectedAvatarId: _selectedAvatarId,
         selectedIdleVariant: _selectedIdleVariant,
         selectedFocusedVariant: _selectedFocusedVariant,
@@ -496,6 +583,7 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
       email: FirebaseAuth.instance.currentUser?.email,
     );
     await FirebaseAuth.instance.signOut();
+    await TaskNotificationService.instance.stop();
     UserGoldService.instance.stopGoldSync();
     UserSettingsService.instance.stopSync();
     AppGoldStore.instance.reset();
@@ -738,8 +826,7 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
                                   onChanged: (next) {
                                     setState(() {
                                       _defaultFocusModeEnabled = next.enabled;
-                                      _defaultFocusStrictMode =
-                                          next.strictMode;
+                                      _defaultFocusStrictMode = next.strictMode;
                                       _defaultFocusUseDoNotDisturb =
                                           next.useDoNotDisturb;
                                       _defaultFocusRingerMode =
@@ -969,6 +1056,113 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
                                     onChanged: (value) {
                                       setState(() {
                                         _historyCategoryFilter = value;
+                                      });
+                                    },
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            Container(
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                border: Border.all(
+                                  color: theme.colorScheme.outlineVariant,
+                                ),
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Text(
+                                    'AI Plan Defaults',
+                                    style: theme.textTheme.labelLarge,
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    'Preferred Work Time',
+                                    style: theme.textTheme.bodySmall,
+                                  ),
+                                  const SizedBox(height: 8),
+                                  _durationInputRow(
+                                    hoursController: _aiHoursController,
+                                    minutesController: _aiMinutesController,
+                                    secondsController: _aiSecondsController,
+                                  ),
+                                  const SizedBox(height: 12),
+                                  Text(
+                                    'Preferred Break Time',
+                                    style: theme.textTheme.bodySmall,
+                                  ),
+                                  const SizedBox(height: 8),
+                                  _durationInputRow(
+                                    hoursController: _aiBreakHoursController,
+                                    minutesController:
+                                        _aiBreakMinutesController,
+                                    secondsController:
+                                        _aiBreakSecondsController,
+                                  ),
+                                  const SizedBox(height: 12),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            Container(
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                border: Border.all(
+                                  color: theme.colorScheme.outlineVariant,
+                                ),
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Text(
+                                    'Home Feed Defaults',
+                                    style: theme.textTheme.labelLarge,
+                                  ),
+                                  const SizedBox(height: 8),
+                                  SwitchListTile(
+                                    contentPadding: EdgeInsets.zero,
+                                    title: const Text('Show All Tasks'),
+                                    value: _defaultHomeFeedShowAllTasks,
+                                    onChanged: (value) {
+                                      setState(() {
+                                        _defaultHomeFeedShowAllTasks = value;
+                                        if (value) {
+                                          _homeFeedUpcomingDaysController.text =
+                                              '';
+                                        }
+                                      });
+                                    },
+                                  ),
+                                  const SizedBox(height: 8),
+                                  TextField(
+                                    controller: _homeFeedUpcomingDaysController,
+                                    enabled: !_defaultHomeFeedShowAllTasks,
+                                    decoration: InputDecoration(
+                                      labelText: 'Upcoming Days',
+                                      hintText: _defaultHomeFeedShowAllTasks
+                                          ? 'All tasks'
+                                          : 'Example: 3',
+                                      border: OutlineInputBorder(),
+                                    ),
+                                    keyboardType: TextInputType.number,
+                                    inputFormatters: [
+                                      FilteringTextInputFormatter.digitsOnly,
+                                      LengthLimitingTextInputFormatter(3),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 12),
+                                  SwitchListTile(
+                                    contentPadding: EdgeInsets.zero,
+                                    title: const Text('Show Completed Today'),
+                                    value: _defaultHomeFeedShowCompletedToday,
+                                    onChanged: (value) {
+                                      setState(() {
+                                        _defaultHomeFeedShowCompletedToday =
+                                            value;
                                       });
                                     },
                                   ),

@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import '../features/auth/presentation/login_screen.dart';
+import '../features/ai_planner/presentation/ai_planner_chat_screen.dart';
 import '../features/calendar/presentation/calendar_screen.dart';
 import '../features/history/presentation/history_screen.dart';
 import '../features/home/presentation/home_screen.dart';
@@ -9,6 +12,7 @@ import '../features/settings/presentation/user_settings_screen.dart';
 import '../features/shop/presentation/shop_screen.dart';
 import '../features/timer/presentation/timer_screen.dart';
 import '../shared/data/focus_timer_session_store.dart';
+import '../shared/data/task_notification_service.dart';
 import '../shared/data/user_gold_service.dart';
 import '../shared/data/user_settings_service.dart';
 import '../shared/models/app_settings.dart';
@@ -34,6 +38,8 @@ class FocusBloomApp extends StatelessWidget {
     this.clearSettingsLocal,
     this.stopGoldSync,
     this.stopSettingsSync,
+    this.startTaskNotificationsForUser,
+    this.stopTaskNotifications,
   });
 
   final Stream<User?>? authStateChanges;
@@ -47,6 +53,8 @@ class FocusBloomApp extends StatelessWidget {
   final void Function()? clearSettingsLocal;
   final void Function()? stopGoldSync;
   final void Function()? stopSettingsSync;
+  final Future<void> Function(String? uid)? startTaskNotificationsForUser;
+  final Future<void> Function()? stopTaskNotifications;
 
   @override
   Widget build(BuildContext context) {
@@ -76,6 +84,7 @@ class FocusBloomApp extends StatelessWidget {
             AppRoutes.shop: (_) => const ShopScreen(),
             AppRoutes.history: (_) => const HistoryScreen(),
             AppRoutes.settings: (_) => const UserSettingsScreen(),
+            AppRoutes.aiPlanner: (_) => const AiPlannerChatScreen(),
           },
           onGenerateRoute: (settings) {
             if (settings.name == AppRoutes.timer) {
@@ -111,6 +120,11 @@ class FocusBloomApp extends StatelessWidget {
             stopGoldSync: stopGoldSync ?? UserGoldService.instance.stopGoldSync,
             stopSettingsSync:
                 stopSettingsSync ?? UserSettingsService.instance.stopSync,
+            startTaskNotificationsForUser:
+                startTaskNotificationsForUser ??
+                TaskNotificationService.instance.ensureAndStartForUser,
+            stopTaskNotifications:
+                stopTaskNotifications ?? TaskNotificationService.instance.stop,
           ),
         );
       },
@@ -132,6 +146,8 @@ class AuthSessionGate extends StatefulWidget {
     required this.clearSettingsLocal,
     required this.stopGoldSync,
     required this.stopSettingsSync,
+    required this.startTaskNotificationsForUser,
+    required this.stopTaskNotifications,
   });
 
   final Stream<User?> authStateChanges;
@@ -145,6 +161,8 @@ class AuthSessionGate extends StatefulWidget {
   final void Function() clearSettingsLocal;
   final void Function() stopGoldSync;
   final void Function() stopSettingsSync;
+  final Future<void> Function(String? uid) startTaskNotificationsForUser;
+  final Future<void> Function() stopTaskNotifications;
 
   @override
   State<AuthSessionGate> createState() => _AuthSessionGateState();
@@ -177,16 +195,19 @@ class _AuthSessionGateState extends State<AuthSessionGate> {
         await widget.signOutAction();
         widget.stopGoldSync();
         widget.stopSettingsSync();
+        await widget.stopTaskNotifications();
         widget.clearGoldLocal();
         widget.clearSettingsLocal();
       } else {
         await widget.loadGoldForUser(currentUser.uid);
         await widget.loadSettingsForUser(currentUser.uid);
         await FocusModeStore.instance.applyDefaultsFromUserSettings();
+        await widget.startTaskNotificationsForUser(currentUser.uid);
       }
     } else {
       widget.stopGoldSync();
       widget.stopSettingsSync();
+      await widget.stopTaskNotifications();
       widget.clearGoldLocal();
       widget.clearSettingsLocal();
     }
@@ -212,6 +233,7 @@ class _AuthSessionGateState extends State<AuthSessionGate> {
     await widget.loadGoldForUser(uid);
     await widget.loadSettingsForUser(uid);
     await FocusModeStore.instance.applyDefaultsFromUserSettings();
+    await widget.startTaskNotificationsForUser(uid);
   }
 
   Future<bool> _shouldResumeStrictTimerSession() async {
@@ -237,9 +259,8 @@ class _AuthSessionGateState extends State<AuthSessionGate> {
       if (endAt == null || endAt <= DateTime.now().millisecondsSinceEpoch) {
         return false;
       }
-      final totalSeconds = ((endAt - DateTime.now().millisecondsSinceEpoch) /
-              1000)
-          .ceil();
+      final totalSeconds =
+          ((endAt - DateTime.now().millisecondsSinceEpoch) / 1000).ceil();
       final fallback = FocusTimerSessionSnapshot(
         endAtEpochMs: endAt,
         totalSeconds: totalSeconds,
@@ -290,9 +311,7 @@ class _AuthSessionGateState extends State<AuthSessionGate> {
               }
               if (prepareSnapshot.hasError) {
                 return const Scaffold(
-                  body: Center(
-                    child: Text('Could not prepare user session.'),
-                  ),
+                  body: Center(child: Text('Could not prepare user session.')),
                 );
               }
               if (_landingDecisionUid != user.uid ||
@@ -327,6 +346,7 @@ class _AuthSessionGateState extends State<AuthSessionGate> {
           WidgetsBinding.instance.addPostFrameCallback((_) {
             widget.stopGoldSync();
             widget.stopSettingsSync();
+            unawaited(widget.stopTaskNotifications());
             widget.clearGoldLocal();
             widget.clearSettingsLocal();
           });

@@ -78,6 +78,33 @@ extension AppPaletteSettingX on AppPaletteSetting {
   }
 }
 
+enum HomeFeedScope { today, next3Days, next7Days, allUpcoming }
+
+extension HomeFeedScopeX on HomeFeedScope {
+  String get firestoreValue => switch (this) {
+    HomeFeedScope.today => 'today',
+    HomeFeedScope.next3Days => 'next_3_days',
+    HomeFeedScope.next7Days => 'next_7_days',
+    HomeFeedScope.allUpcoming => 'all_upcoming',
+  };
+
+  String get label => switch (this) {
+    HomeFeedScope.today => 'Today',
+    HomeFeedScope.next3Days => 'Next 3 days',
+    HomeFeedScope.next7Days => 'Next 7 days',
+    HomeFeedScope.allUpcoming => 'All upcoming',
+  };
+
+  static HomeFeedScope fromFirestore(String? value) {
+    return switch (value) {
+      'today' => HomeFeedScope.today,
+      'next_7_days' => HomeFeedScope.next7Days,
+      'all_upcoming' => HomeFeedScope.allUpcoming,
+      _ => HomeFeedScope.next3Days,
+    };
+  }
+}
+
 class AppSettings {
   const AppSettings({
     required this.theme,
@@ -95,6 +122,11 @@ class AppSettings {
     required this.defaultFocusModeUseDoNotDisturb,
     required this.defaultFocusModeTargetRingerMode,
     required this.defaultFocusModeBlockedApps,
+    required this.defaultAiPlanSessionSeconds,
+    required this.defaultAiPlanBreakSeconds,
+    required this.defaultHomeFeedShowAllTasks,
+    required this.defaultHomeFeedUpcomingDays,
+    required this.defaultHomeFeedShowCompletedToday,
     required this.selectedAvatarId,
     required this.selectedIdleVariant,
     required this.selectedFocusedVariant,
@@ -120,6 +152,11 @@ class AppSettings {
     defaultFocusModeUseDoNotDisturb: false,
     defaultFocusModeTargetRingerMode: 'keep',
     defaultFocusModeBlockedApps: <String>{},
+    defaultAiPlanSessionSeconds: kDefaultFocusSeconds,
+    defaultAiPlanBreakSeconds: 10 * 60,
+    defaultHomeFeedShowAllTasks: false,
+    defaultHomeFeedUpcomingDays: 3,
+    defaultHomeFeedShowCompletedToday: true,
     selectedAvatarId: AvatarAssetCatalog.defaultAvatarId,
     selectedIdleVariant: AvatarAssetCatalog.defaultVariant,
     selectedFocusedVariant: AvatarAssetCatalog.defaultVariant,
@@ -141,6 +178,11 @@ class AppSettings {
   final bool defaultFocusModeUseDoNotDisturb;
   final String defaultFocusModeTargetRingerMode;
   final Set<String> defaultFocusModeBlockedApps;
+  final int defaultAiPlanSessionSeconds;
+  final int defaultAiPlanBreakSeconds;
+  final bool defaultHomeFeedShowAllTasks;
+  final int defaultHomeFeedUpcomingDays;
+  final bool defaultHomeFeedShowCompletedToday;
   final String selectedAvatarId;
   final String selectedIdleVariant;
   final String selectedFocusedVariant;
@@ -163,6 +205,11 @@ class AppSettings {
     bool? defaultFocusModeUseDoNotDisturb,
     String? defaultFocusModeTargetRingerMode,
     Set<String>? defaultFocusModeBlockedApps,
+    int? defaultAiPlanSessionSeconds,
+    int? defaultAiPlanBreakSeconds,
+    bool? defaultHomeFeedShowAllTasks,
+    int? defaultHomeFeedUpcomingDays,
+    bool? defaultHomeFeedShowCompletedToday,
     String? selectedAvatarId,
     String? selectedIdleVariant,
     String? selectedFocusedVariant,
@@ -204,6 +251,17 @@ class AppSettings {
           this.defaultFocusModeTargetRingerMode,
       defaultFocusModeBlockedApps:
           defaultFocusModeBlockedApps ?? this.defaultFocusModeBlockedApps,
+      defaultAiPlanSessionSeconds:
+          defaultAiPlanSessionSeconds ?? this.defaultAiPlanSessionSeconds,
+      defaultAiPlanBreakSeconds:
+          defaultAiPlanBreakSeconds ?? this.defaultAiPlanBreakSeconds,
+      defaultHomeFeedShowAllTasks:
+          defaultHomeFeedShowAllTasks ?? this.defaultHomeFeedShowAllTasks,
+      defaultHomeFeedUpcomingDays:
+          defaultHomeFeedUpcomingDays ?? this.defaultHomeFeedUpcomingDays,
+      defaultHomeFeedShowCompletedToday:
+          defaultHomeFeedShowCompletedToday ??
+          this.defaultHomeFeedShowCompletedToday,
       selectedAvatarId: selectedAvatarId ?? this.selectedAvatarId,
       selectedIdleVariant: selectedIdleVariant ?? this.selectedIdleVariant,
       selectedFocusedVariant:
@@ -254,6 +312,15 @@ class AppSettings {
         'targetRingerMode': defaultFocusModeTargetRingerMode,
         'blockedApps': defaultFocusModeBlockedApps.toList(growable: false),
       },
+      'defaultAiPlan': <String, dynamic>{
+        'sessionSeconds': defaultAiPlanSessionSeconds,
+        'breakSeconds': defaultAiPlanBreakSeconds,
+      },
+      'defaultHomeFeed': <String, dynamic>{
+        'showAllTasks': defaultHomeFeedShowAllTasks,
+        'upcomingDays': defaultHomeFeedUpcomingDays,
+        'showCompletedToday': defaultHomeFeedShowCompletedToday,
+      },
       'avatarSelection': <String, dynamic>{
         'avatarId': selectedAvatarId,
         'idleVariant': selectedIdleVariant,
@@ -269,6 +336,8 @@ class AppSettings {
     final taskFilterMap = _asStringKeyedMap(map['defaultTaskFilter']);
     final historyFilterMap = _asStringKeyedMap(map['defaultHistoryFilter']);
     final focusModeMap = _asStringKeyedMap(map['defaultFocusMode']);
+    final aiPlanMap = _asStringKeyedMap(map['defaultAiPlan']);
+    final homeFeedMap = _asStringKeyedMap(map['defaultHomeFeed']);
     final avatarSelectionMap = _asStringKeyedMap(map['avatarSelection']);
 
     final standaloneSeconds = _clampStandaloneSeconds(
@@ -282,6 +351,15 @@ class AppSettings {
         map['defaultTaskWorkTimeSeconds'],
         defaults.defaultTaskWorkTimeSeconds,
       ),
+    );
+    final aiSessionSeconds = _clampAiSessionSeconds(
+      _readInt(
+        aiPlanMap?['sessionSeconds'],
+        defaults.defaultAiPlanSessionSeconds,
+      ),
+    );
+    final aiBreakSeconds = _clampAiBreakSeconds(
+      _readInt(aiPlanMap?['breakSeconds'], defaults.defaultAiPlanBreakSeconds),
     );
 
     final categoryIds = <String>{};
@@ -350,12 +428,20 @@ class AppSettings {
       defaultHistoryFilterTo: _readIsoDateTime(historyFilterMap?['to']),
       defaultFocusModeEnabled: focusModeMap?['enabled'] == true,
       defaultFocusModeStrictMode: focusModeMap?['strictMode'] == true,
-      defaultFocusModeUseDoNotDisturb:
-          focusModeMap?['useDoNotDisturb'] == true,
+      defaultFocusModeUseDoNotDisturb: focusModeMap?['useDoNotDisturb'] == true,
       defaultFocusModeTargetRingerMode: _readFocusRingerMode(
         focusModeMap?['targetRingerMode'],
       ),
       defaultFocusModeBlockedApps: blockedApps,
+      defaultAiPlanSessionSeconds: aiSessionSeconds,
+      defaultAiPlanBreakSeconds: aiBreakSeconds,
+      defaultHomeFeedShowAllTasks: homeFeedMap?['showAllTasks'] == true,
+      defaultHomeFeedUpcomingDays: _clampHomeFeedDays(
+        homeFeedMap?['upcomingDays'],
+        legacyScopeValue: homeFeedMap?['scope'],
+      ),
+      defaultHomeFeedShowCompletedToday:
+          homeFeedMap?['showCompletedToday'] != false,
       selectedAvatarId: selectedAvatarId,
       selectedIdleVariant: selectedIdleVariant,
       selectedFocusedVariant: selectedFocusedVariant,
@@ -399,6 +485,41 @@ class AppSettings {
     if (value <= 0) return kDefaultFocusSeconds;
     const maxSeconds = 99 * 3600 + 59 * 60 + 59;
     return value.clamp(1, maxSeconds);
+  }
+
+  static int _clampAiSessionSeconds(int value) {
+    if (value <= 0) return kDefaultFocusSeconds;
+    const maxSeconds = 99 * 3600 + 59 * 60 + 59;
+    return value.clamp(1, maxSeconds);
+  }
+
+  static int _clampAiBreakSeconds(int value) {
+    if (value < 0) return 0;
+    const maxSeconds = 99 * 3600 + 59 * 60 + 59;
+    return value.clamp(0, maxSeconds);
+  }
+
+  static int _clampHomeFeedDays(dynamic value, {dynamic legacyScopeValue}) {
+    int days;
+    if (value is int) {
+      days = value;
+    } else if (value is num) {
+      days = value.toInt();
+    } else {
+      days = _legacyScopeToDays(legacyScopeValue);
+    }
+    if (days <= 0) return 3;
+    return days.clamp(1, 365);
+  }
+
+  static int _legacyScopeToDays(dynamic value) {
+    final scope = HomeFeedScopeX.fromFirestore(value as String?);
+    return switch (scope) {
+      HomeFeedScope.today => 1,
+      HomeFeedScope.next3Days => 3,
+      HomeFeedScope.next7Days => 7,
+      HomeFeedScope.allUpcoming => 30,
+    };
   }
 
   static DateTime? _readIsoDateTime(dynamic value) {

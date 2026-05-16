@@ -160,8 +160,7 @@ class UserSettingsService {
       changes.add('default history filter');
     }
     if (before.defaultFocusModeEnabled != after.defaultFocusModeEnabled ||
-        before.defaultFocusModeStrictMode !=
-            after.defaultFocusModeStrictMode ||
+        before.defaultFocusModeStrictMode != after.defaultFocusModeStrictMode ||
         before.defaultFocusModeUseDoNotDisturb !=
             after.defaultFocusModeUseDoNotDisturb ||
         before.defaultFocusModeTargetRingerMode !=
@@ -171,6 +170,19 @@ class UserSettingsService {
           after.defaultFocusModeBlockedApps,
         )) {
       changes.add('focus mode defaults');
+    }
+    if (before.defaultAiPlanSessionSeconds !=
+            after.defaultAiPlanSessionSeconds ||
+        before.defaultAiPlanBreakSeconds != after.defaultAiPlanBreakSeconds) {
+      changes.add('AI plan defaults');
+    }
+    if (before.defaultHomeFeedShowAllTasks !=
+            after.defaultHomeFeedShowAllTasks ||
+        before.defaultHomeFeedUpcomingDays !=
+            after.defaultHomeFeedUpcomingDays ||
+        before.defaultHomeFeedShowCompletedToday !=
+            after.defaultHomeFeedShowCompletedToday) {
+      changes.add('home feed defaults');
     }
     return changes;
   }
