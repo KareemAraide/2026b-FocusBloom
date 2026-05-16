@@ -1,13 +1,14 @@
 # FocusBloom
 
-FocusBloom is an Android productivity app for students with attention variability.
-It combines task planning, focus tools, and reward feedback in one workflow.
-The goal is to make starting and finishing tasks easier with less overwhelm.
+FocusBloom is an Android productivity app built for students with attention variability.
+It combines AI-assisted planning, focus tools, and reward feedback in one flow.
+The goal is to make starting and finishing tasks feel clearer, calmer, and more achievable.
 
 ## Motivation
 
-Many students struggle with vague tasks, distraction, and inconsistent routines.
-Most apps solve only one piece (tasks, timer, or blocking). FocusBloom combines these pieces into one system tailored for structured daily progress.
+Many students struggle with vague tasks, distractions, and inconsistent routines.
+Most apps solve only one part (tasks, timer, or blocking). FocusBloom combines AI planning, execution, and motivation into one interactive workflow that supports daily progress.
+The roadmap also extends this experience with social sharing and recap features, while keeping the core focus loop lightweight.
 
 ## Core Features
 
@@ -28,7 +29,6 @@ Most apps solve only one piece (tasks, timer, or blocking). FocusBloom combines 
 - [ ] AI-generated task draft with suggested ordering before commit.
 - [ ] Full AI plan review/edit/reorder flow before applying to account tasks.
 - [ ] Adaptive AI suggestions based on long-term behavior.
-- [ ] Optional personalization questionnaire for recommendation tuning.
 - [ ] Social layer: add friends in-app.
 - [ ] Share completed tasks with friends.
 - [ ] Yearly productivity recap export.
