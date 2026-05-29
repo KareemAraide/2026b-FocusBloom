@@ -25,8 +25,18 @@ It is written in English and kept in the repo to stay versioned with the code.
   - `main` (stable/integration baseline)
   - `dev` (active development integration)
   - `sprint-1`, `sprint-2` (sprint branches)
-- Branch naming for issue work: `Issues/#<issue-number>-<short-slug>` (example: `Issues/#19-convention-doc`).
-- One issue per branch. No mixing unrelated changes.
+- GitFlow-style branch types:
+  - `feature/<title>` for new functionality
+  - `bugfix/<title>` for non-urgent fixes
+  - `hotfix/<title>` for urgent production/stable fixes
+  - `release/<title>` for release preparation/stabilization
+- Branch hierarchy for implementation work:
+  - Parent integration branch: `<type>/<title>` (created from `dev`)
+  - Issue branch: `<type>/<title>/<issue-number>-<short-slug>` (created from parent branch)
+- One implementation issue per issue branch. No mixing unrelated changes.
+- Merge path:
+  - `issue branch` -> `parent integration branch` -> `dev`
+- Use direct `issue branch` -> `dev` only for simple standalone work.
 - Commit messages must mention the issue number so it links in GitHub.
   Example: `Issue #19: add conventions document`.
 - Merge to `dev` only after the issue is **Done** and approved.
@@ -73,6 +83,9 @@ It is written in English and kept in the repo to stay versioned with the code.
 - Labels are required.
 - Must be in the **FocusBloom** project with a **Status** value.
 - Must have **exactly one** linked Development branch.
+- Linked Development branch must follow:
+  - Parent integration branch: `<type>/<title>`
+  - Issue branch: `<type>/<title>/<issue-number>-<short-slug>`
 - Time-tracked updates are required on every progress comment.
 
 ### Status Usage (Project)
