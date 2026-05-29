@@ -31,7 +31,7 @@ It is written in English and kept in the repo to stay versioned with the code.
   - `hotfix/<title>` for urgent production/stable fixes
   - `release/<title>` for release preparation/stabilization
 - Branch hierarchy for implementation work:
-  - Parent integration branch: `<type>/<title>` (created from `dev`)
+  - Parent integration branch: `<type>/<title>/main` (created from `dev`)
   - Issue branch: `<type>/<title>/<issue-number>-<short-slug>` (created from parent branch)
 - One implementation issue per issue branch. No mixing unrelated changes.
 - Merge path:
@@ -84,7 +84,7 @@ It is written in English and kept in the repo to stay versioned with the code.
 - Must be in the **FocusBloom** project with a **Status** value.
 - Must have **exactly one** linked Development branch.
 - Linked Development branch must follow:
-  - Parent integration branch: `<type>/<title>`
+  - Parent integration branch: `<type>/<title>/main`
   - Issue branch: `<type>/<title>/<issue-number>-<short-slug>`
 - Time-tracked updates are required on every progress comment.
 
