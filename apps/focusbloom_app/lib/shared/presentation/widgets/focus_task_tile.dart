@@ -9,6 +9,7 @@ class FocusTaskTile extends StatelessWidget {
     required this.onTap,
     required this.onToggleComplete,
     this.categoryName,
+    this.showStartDate = false,
     this.onEdit,
     this.onDelete,
     super.key,
@@ -18,6 +19,7 @@ class FocusTaskTile extends StatelessWidget {
   final VoidCallback onTap;
   final ValueChanged<bool> onToggleComplete;
   final String? categoryName;
+  final bool showStartDate;
   final VoidCallback? onEdit;
   final VoidCallback? onDelete;
 
@@ -43,6 +45,12 @@ class FocusTaskTile extends StatelessWidget {
     final hour = value.hour.toString().padLeft(2, '0');
     final minute = value.minute.toString().padLeft(2, '0');
     return '${value.year}-$month-$day $hour:$minute';
+  }
+
+  String _formatDate(DateTime value) {
+    final month = value.month.toString().padLeft(2, '0');
+    final day = value.day.toString().padLeft(2, '0');
+    return '${value.year}-$month-$day';
   }
 
   Widget _metaPill({
@@ -162,20 +170,56 @@ class FocusTaskTile extends StatelessWidget {
                         ),
                         const SizedBox(width: 6),
                         Expanded(
-                          child: Text(
-                            '${_formatTime24(task.startAt)} - ${_formatTime24(task.endAt)}'
-                            ' • ${_formatDuration(task.workTimeSeconds)}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              fontWeight: isStartTimeMissed
-                                  ? FontWeight.w700
-                                  : FontWeight.w600,
-                              color: isStartTimeMissed
-                                  ? colorScheme.error
-                                  : colorScheme.onSurfaceVariant,
-                            ),
-                          ),
+                          child: showStartDate
+                              ? Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      _formatDate(task.startAt),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: theme.textTheme.bodySmall
+                                          ?.copyWith(
+                                            fontWeight: isStartTimeMissed
+                                                ? FontWeight.w700
+                                                : FontWeight.w600,
+                                            color: isStartTimeMissed
+                                                ? colorScheme.error
+                                                : colorScheme.onSurfaceVariant,
+                                          ),
+                                    ),
+                                    Text(
+                                      '${_formatTime24(task.startAt)} - ${_formatTime24(task.endAt)}'
+                                      ' • ${_formatDuration(task.workTimeSeconds)}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: theme.textTheme.bodySmall
+                                          ?.copyWith(
+                                            fontWeight: isStartTimeMissed
+                                                ? FontWeight.w700
+                                                : FontWeight.w600,
+                                            color: isStartTimeMissed
+                                                ? colorScheme.error
+                                                : colorScheme.onSurfaceVariant,
+                                          ),
+                                    ),
+                                  ],
+                                )
+                              : Text(
+                                  '${_formatTime24(task.startAt)} - ${_formatTime24(task.endAt)}'
+                                  ' • ${_formatDuration(task.workTimeSeconds)}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    fontWeight: isStartTimeMissed
+                                        ? FontWeight.w700
+                                        : FontWeight.w600,
+                                    color: isStartTimeMissed
+                                        ? colorScheme.error
+                                        : colorScheme.onSurfaceVariant,
+                                  ),
+                                ),
                         ),
                       ],
                     ),
