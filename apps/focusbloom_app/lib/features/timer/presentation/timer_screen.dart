@@ -30,17 +30,24 @@ class TimerScreen extends StatefulWidget {
 
 class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
   static const double _numpadPanelHeight = 288;
+  static const int _maxHours = 99;
+  static const int _maxMinutes = 59;
+  static const int _maxSeconds = 59;
 
   Timer? _timer;
   bool _hasStarted = false;
   bool _isRunning = false;
-  String _inputDigits = '';
+  int _enteredHours = 0;
+  int _enteredMinutes = 0;
+  int _enteredSeconds = 0;
   Duration _initialDuration = Duration.zero;
   Duration _remainingDuration = Duration.zero;
   String? _linkedTaskId;
   String? _linkedTaskTitle;
-  bool _replaceOnNextInput = false;
   bool _handledDetached = false;
+  late final FixedExtentScrollController _hoursController;
+  late final FixedExtentScrollController _minutesController;
+  late final FixedExtentScrollController _secondsController;
 
   static const double _stopKeepOpenMultiplier = 0.6;
   static const double _stopCompleteMultiplier = 0.8;
@@ -52,16 +59,23 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _hoursController = FixedExtentScrollController(initialItem: _enteredHours);
+    _minutesController = FixedExtentScrollController(
+      initialItem: _enteredMinutes,
+    );
+    _secondsController = FixedExtentScrollController(
+      initialItem: _enteredSeconds,
+    );
     unawaited(FocusModeStore.instance.applyDefaultsFromUserSettings());
     _applyLaunchRequest(widget.launchRequest);
     if (widget.launchRequest == null) {
       final seconds =
           AppSettingsStore.instance.settings.defaultStandaloneTimerSeconds;
-      _inputDigits = seconds <= 0
-          ? ''
-          : _digitsFromDuration(Duration(seconds: seconds));
-      _replaceOnNextInput = _inputDigits.isNotEmpty;
+      _setEnteredFromDuration(
+        seconds <= 0 ? Duration.zero : Duration(seconds: seconds),
+      );
     }
+    _syncWheelControllersDeferred();
     _tryRestoreStrictSession();
   }
 
@@ -69,6 +83,9 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
+    _hoursController.dispose();
+    _minutesController.dispose();
+    _secondsController.dispose();
     super.dispose();
   }
 
@@ -129,10 +146,9 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
     });
     AvatarStateStore.instance.setFocused();
     _startTicker();
-    final endAtEpochMs =
-        DateTime.now()
-            .add(Duration(seconds: remainingSeconds))
-            .millisecondsSinceEpoch;
+    final endAtEpochMs = DateTime.now()
+        .add(Duration(seconds: remainingSeconds))
+        .millisecondsSinceEpoch;
     unawaited(_startFocusSideEffects(store, endAtEpochMs));
   }
 
@@ -189,8 +205,7 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
         : request.totalSeconds;
     _linkedTaskId = request.taskId;
     _linkedTaskTitle = request.taskTitle;
-    _inputDigits = _digitsFromDuration(Duration(seconds: normalizedSeconds));
-    _replaceOnNextInput = !request.startImmediately && _inputDigits.isNotEmpty;
+    _setEnteredFromDuration(Duration(seconds: normalizedSeconds));
     FocusModeStore.instance.setEnabled(request.focusModeEnabled);
 
     if (!request.startImmediately) return;
@@ -201,7 +216,11 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
     });
   }
 
-  Duration get _enteredDuration => _durationFromDigits(_inputDigits);
+  Duration get _enteredDuration => Duration(
+    hours: _enteredHours,
+    minutes: _enteredMinutes,
+    seconds: _enteredSeconds,
+  );
 
   double get _progress {
     if (_initialDuration.inMilliseconds <= 0) {
@@ -253,8 +272,9 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
       });
       _startTicker();
       AvatarStateStore.instance.setFocused();
-      final sessionEndEpochMs =
-          DateTime.now().add(entered).millisecondsSinceEpoch;
+      final sessionEndEpochMs = DateTime.now()
+          .add(entered)
+          .millisecondsSinceEpoch;
       unawaited(_persistStrictSessionSnapshotFromRemaining());
       unawaited(_logTimerStartedEventSafe(entered));
       unawaited(_startFocusSideEffects(focusStore, sessionEndEpochMs));
@@ -265,8 +285,9 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
       });
       _startTicker();
       AvatarStateStore.instance.setFocused();
-      final sessionEndEpochMs =
-          DateTime.now().add(_remainingDuration).millisecondsSinceEpoch;
+      final sessionEndEpochMs = DateTime.now()
+          .add(_remainingDuration)
+          .millisecondsSinceEpoch;
       unawaited(_persistStrictSessionSnapshotFromRemaining());
       unawaited(_startFocusSideEffects(focusStore, sessionEndEpochMs));
       return;
@@ -342,6 +363,7 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
       _initialDuration = Duration.zero;
       _remainingDuration = Duration.zero;
     });
+    _syncWheelControllersDeferred();
     if (!keepAvatarFocused) {
       AvatarStateStore.instance.setIdle();
     }
@@ -351,6 +373,9 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
     _timer?.cancel();
     final defaultSeconds =
         AppSettingsStore.instance.settings.defaultStandaloneTimerSeconds;
+    _setEnteredFromDuration(
+      defaultSeconds <= 0 ? Duration.zero : Duration(seconds: defaultSeconds),
+    );
     setState(() {
       _hasStarted = false;
       _isRunning = false;
@@ -358,10 +383,6 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
       _remainingDuration = Duration.zero;
       _linkedTaskId = null;
       _linkedTaskTitle = null;
-      _inputDigits = defaultSeconds <= 0
-          ? ''
-          : _digitsFromDuration(Duration(seconds: defaultSeconds));
-      _replaceOnNextInput = _inputDigits.isNotEmpty;
     });
     AvatarStateStore.instance.setIdle();
   }
@@ -592,51 +613,41 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
     );
   }
 
-  void _appendInput(String value) {
-    if (_hasStarted) return;
-    if ((value == '0' || value == '00') && _inputDigits.isEmpty) return;
-
-    setState(() {
-      if (_replaceOnNextInput) {
-        _replaceOnNextInput = false;
-      }
-
-      if (_inputDigits.length < 6) {
-        if (_inputDigits.length + value.length > 6) return;
-        _inputDigits = _inputDigits + value;
-        return;
-      }
-
-      // At 6 digits, allow shift-append only while left-most digit is 0.
-      if (!_inputDigits.startsWith('0')) return;
-      final combined = _inputDigits + value;
-      _inputDigits = combined.substring(combined.length - 6);
-    });
-  }
-
-  void _deleteInput() {
-    if (_hasStarted || _inputDigits.isEmpty) return;
-    _replaceOnNextInput = false;
-    setState(() {
-      _inputDigits = _inputDigits.substring(0, _inputDigits.length - 1);
-    });
-  }
-
-  Duration _durationFromDigits(String digits) {
-    if (digits.isEmpty) return Duration.zero;
-    final padded = digits.padLeft(6, '0');
-    final hours = int.parse(padded.substring(0, 2));
-    final minutes = int.parse(padded.substring(2, 4));
-    final seconds = int.parse(padded.substring(4, 6));
-    return Duration(hours: hours, minutes: minutes, seconds: seconds);
-  }
-
-  String _digitsFromDuration(Duration duration) {
+  void _setEnteredFromDuration(Duration duration) {
     final totalSeconds = duration.inSeconds < 0 ? 0 : duration.inSeconds;
-    final hours = (totalSeconds ~/ 3600).toString().padLeft(2, '0');
-    final minutes = ((totalSeconds % 3600) ~/ 60).toString().padLeft(2, '0');
-    final seconds = (totalSeconds % 60).toString().padLeft(2, '0');
-    return '$hours$minutes$seconds';
+    final hours = (totalSeconds ~/ 3600).clamp(0, _maxHours);
+    final minutes = ((totalSeconds % 3600) ~/ 60).clamp(0, _maxMinutes);
+    final seconds = (totalSeconds % 60).clamp(0, _maxSeconds);
+
+    _enteredHours = hours;
+    _enteredMinutes = minutes;
+    _enteredSeconds = seconds;
+    _syncWheelControllersDeferred();
+  }
+
+  void _syncWheelControllers() {
+    if (_hoursController.hasClients) {
+      _hoursController.jumpToItem(_enteredHours);
+    }
+    if (_minutesController.hasClients) {
+      _minutesController.jumpToItem(_enteredMinutes);
+    }
+    if (_secondsController.hasClients) {
+      _secondsController.jumpToItem(_enteredSeconds);
+    }
+  }
+
+  void _syncWheelControllersDeferred() {
+    if (_hoursController.hasClients &&
+        _minutesController.hasClients &&
+        _secondsController.hasClients) {
+      _syncWheelControllers();
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _syncWheelControllers();
+    });
   }
 
   String _formatWordDuration(Duration duration) {
@@ -661,12 +672,24 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
         '${seconds.toString().padLeft(2, '0')}';
   }
 
-  String _formatRawInputWordDuration(String digits) {
-    final padded = digits.padLeft(6, '0');
-    final hours = padded.substring(0, 2);
-    final minutes = padded.substring(2, 4);
-    final seconds = padded.substring(4, 6);
+  String _formatEnteredWordDuration() {
+    final hours = _enteredHours.toString().padLeft(2, '0');
+    final minutes = _enteredMinutes.toString().padLeft(2, '0');
+    final seconds = _enteredSeconds.toString().padLeft(2, '0');
     return '${hours}h ${minutes}m ${seconds}s';
+  }
+
+  String _formatEndsAtText(BuildContext context, Duration duration) {
+    if (duration <= Duration.zero) {
+      return 'Ends at --:--';
+    }
+    final endAt = DateTime.now().add(duration);
+    final localizations = MaterialLocalizations.of(context);
+    final timeText = localizations.formatTimeOfDay(
+      TimeOfDay.fromDateTime(endAt),
+      alwaysUse24HourFormat: true,
+    );
+    return 'Ends at $timeText';
   }
 
   void _showMessage(String text) {
@@ -714,7 +737,8 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
     final shownRemaining = _hasStarted ? _remainingDuration : totalDuration;
     final topDurationText = _hasStarted
         ? _formatWordDuration(totalDuration)
-        : _formatRawInputWordDuration(_inputDigits);
+        : _formatEnteredWordDuration();
+    final endsAtText = _formatEndsAtText(context, shownRemaining);
     final percent = (_progress * 100).round();
     final titleColor = theme.colorScheme.onSurface;
     final accent = theme.colorScheme.primary;
@@ -740,7 +764,7 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
             ),
           ),
           SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(16, 18, 16, 146),
+            padding: const EdgeInsets.fromLTRB(16, 18, 16, 24),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -792,14 +816,29 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
                             ),
                           ),
                           Expanded(
-                            child: Text(
-                              topDurationText,
-                              textAlign: TextAlign.center,
-                              style: theme.textTheme.headlineSmall?.copyWith(
-                                color: titleColor,
-                                fontWeight: FontWeight.w800,
-                                fontFamily: 'monospace',
-                              ),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  topDurationText,
+                                  textAlign: TextAlign.center,
+                                  style: theme.textTheme.headlineSmall
+                                      ?.copyWith(
+                                        color: titleColor,
+                                        fontWeight: FontWeight.w800,
+                                        fontFamily: 'monospace',
+                                      ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  endsAtText,
+                                  textAlign: TextAlign.center,
+                                  style: theme.textTheme.labelMedium?.copyWith(
+                                    color: theme.colorScheme.onSurfaceVariant,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                           SizedBox(
@@ -958,7 +997,7 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
                             ),
                           )
                         : Container(
-                            key: const ValueKey('numpad-area'),
+                            key: const ValueKey('wheel-input-area'),
                             padding: const EdgeInsets.all(12),
                             decoration: BoxDecoration(
                               color: theme.colorScheme.surfaceContainerLowest,
@@ -967,31 +1006,55 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
                                 color: theme.colorScheme.outlineVariant,
                               ),
                             ),
-                            child: _TimerNumpad(
-                              onTapDigit: _appendInput,
-                              onDelete: _deleteInput,
+                            child: _TimerWheelInput(
+                              hoursController: _hoursController,
+                              minutesController: _minutesController,
+                              secondsController: _secondsController,
+                              maxHours: _maxHours,
+                              maxMinutes: _maxMinutes,
+                              maxSeconds: _maxSeconds,
+                              onHoursChanged: (value) {
+                                setState(() {
+                                  _enteredHours = value;
+                                });
+                              },
+                              onMinutesChanged: (value) {
+                                setState(() {
+                                  _enteredMinutes = value;
+                                });
+                              },
+                              onSecondsChanged: (value) {
+                                setState(() {
+                                  _enteredSeconds = value;
+                                });
+                              },
                             ),
                           ),
                   ),
                 ),
+                const SizedBox(height: 14),
+                AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 180),
+                  child: _hasStarted
+                      ? const SizedBox.shrink(key: ValueKey('focus-hidden'))
+                      : AnimatedBuilder(
+                          key: const ValueKey('focus-visible'),
+                          animation: FocusModeStore.instance,
+                          builder: (context, child) {
+                            final store = FocusModeStore.instance;
+                            return FocusModeBar(
+                              enabled: store.enabled,
+                              blockedCount: store.blockedCount,
+                              strictMode: store.strictMode,
+                              useDoNotDisturb: store.useDoNotDisturb,
+                              locked: false,
+                              onToggle: store.setEnabled,
+                              onSettings: _openFocusModeSettings,
+                            );
+                          },
+                        ),
+                ),
               ],
-            ),
-          ),
-          FocusModeBarAnchor(
-            child: AnimatedBuilder(
-              animation: FocusModeStore.instance,
-              builder: (context, child) {
-                final store = FocusModeStore.instance;
-                return FocusModeBar(
-                  enabled: store.enabled,
-                  blockedCount: store.blockedCount,
-                  strictMode: store.strictMode,
-                  useDoNotDisturb: store.useDoNotDisturb,
-                  locked: _hasStarted,
-                  onToggle: store.setEnabled,
-                  onSettings: _openFocusModeSettings,
-                );
-              },
             ),
           ),
         ],
@@ -1013,41 +1076,96 @@ class _StopActionButtons extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final keepOpenTooltip = hasLinkedTask
+        ? 'Stop and keep task open'
+        : 'Stop and keep session open';
+    final completeTooltip = hasLinkedTask
+        ? 'Stop and complete task'
+        : 'Stop and complete session';
+
+    return Row(
       children: [
-        FilledButton.icon(
-          style: FilledButton.styleFrom(
-            backgroundColor: Colors.red.shade600,
-            foregroundColor: Colors.white,
-            padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 18),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
+        Expanded(
+          child: Tooltip(
+            message: keepOpenTooltip,
+            child: FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: colorScheme.errorContainer,
+                foregroundColor: colorScheme.onErrorContainer,
+                padding: const EdgeInsets.symmetric(
+                  vertical: 12,
+                  horizontal: 12,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                ),
+              ),
+              onPressed: onStopKeepOpen,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(6),
+                    decoration: BoxDecoration(
+                      color: colorScheme.onErrorContainer.withValues(alpha: 0.12),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(Icons.stop_rounded, size: 16),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    '60%',
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0.2,
+                    ),
+                  ),
+                ],
+              ),
             ),
-          ),
-          onPressed: onStopKeepOpen,
-          icon: const Icon(Icons.stop_circle_outlined),
-          label: Text(
-            hasLinkedTask
-                ? 'Stop (Keep Task Open) - 60% Reward'
-                : 'Stop (Keep Session Open) - 60% Reward',
           ),
         ),
-        const SizedBox(height: 10),
-        FilledButton.icon(
-          style: FilledButton.styleFrom(
-            padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 18),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Tooltip(
+            message: completeTooltip,
+            child: FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: colorScheme.primaryContainer,
+                foregroundColor: colorScheme.onPrimaryContainer,
+                padding: const EdgeInsets.symmetric(
+                  vertical: 12,
+                  horizontal: 12,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                ),
+              ),
+              onPressed: onStopComplete,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(6),
+                    decoration: BoxDecoration(
+                      color: colorScheme.onPrimaryContainer.withValues(alpha: 0.12),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(Icons.task_alt_rounded, size: 16),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    '80%',
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0.2,
+                    ),
+                  ),
+                ],
+              ),
             ),
-          ),
-          onPressed: onStopComplete,
-          icon: const Icon(Icons.check_circle_outline),
-          label: Text(
-            hasLinkedTask
-                ? 'Stop & Complete Task - 80% Reward'
-                : 'Stop & Complete Session - 80% Reward',
           ),
         ),
       ],
@@ -1055,87 +1173,236 @@ class _StopActionButtons extends StatelessWidget {
   }
 }
 
-class _TimerNumpad extends StatelessWidget {
-  const _TimerNumpad({required this.onTapDigit, required this.onDelete});
+class _TimerWheelInput extends StatelessWidget {
+  const _TimerWheelInput({
+    required this.hoursController,
+    required this.minutesController,
+    required this.secondsController,
+    required this.maxHours,
+    required this.maxMinutes,
+    required this.maxSeconds,
+    required this.onHoursChanged,
+    required this.onMinutesChanged,
+    required this.onSecondsChanged,
+  });
 
-  final ValueChanged<String> onTapDigit;
-  final VoidCallback onDelete;
+  final FixedExtentScrollController hoursController;
+  final FixedExtentScrollController minutesController;
+  final FixedExtentScrollController secondsController;
+  final int maxHours;
+  final int maxMinutes;
+  final int maxSeconds;
+  final ValueChanged<int> onHoursChanged;
+  final ValueChanged<int> onMinutesChanged;
+  final ValueChanged<int> onSecondsChanged;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-
-    Widget key(String text) {
-      return FilledButton.tonal(
-        style: FilledButton.styleFrom(
-          minimumSize: const Size.fromHeight(54),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
-          textStyle: theme.textTheme.titleMedium?.copyWith(
-            fontWeight: FontWeight.w700,
-            letterSpacing: 0.4,
-            fontFamily: 'monospace',
-          ),
-        ),
-        onPressed: () => onTapDigit(text),
-        child: Text(text),
-      );
-    }
-
-    return Column(
-      children: [
-        Row(
-          children: [
-            Expanded(child: key('1')),
-            const SizedBox(width: 8),
-            Expanded(child: key('2')),
-            const SizedBox(width: 8),
-            Expanded(child: key('3')),
+    final colorScheme = theme.colorScheme;
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(16),
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            colorScheme.surfaceContainerHighest.withValues(alpha: 0.55),
+            colorScheme.surfaceContainerLow.withValues(alpha: 0.55),
           ],
         ),
-        const SizedBox(height: 8),
-        Row(
+        border: Border.all(color: colorScheme.outlineVariant.withValues(alpha: 0.7)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(10, 10, 10, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Expanded(child: key('4')),
-            const SizedBox(width: 8),
-            Expanded(child: key('5')),
-            const SizedBox(width: 8),
-            Expanded(child: key('6')),
-          ],
-        ),
-        const SizedBox(height: 8),
-        Row(
-          children: [
-            Expanded(child: key('7')),
-            const SizedBox(width: 8),
-            Expanded(child: key('8')),
-            const SizedBox(width: 8),
-            Expanded(child: key('9')),
-          ],
-        ),
-        const SizedBox(height: 8),
-        Row(
-          children: [
-            Expanded(child: key('00')),
-            const SizedBox(width: 8),
-            Expanded(child: key('0')),
-            const SizedBox(width: 8),
+            Row(
+              children: [
+                _unitLabel(theme, 'HOURS'),
+                const SizedBox(width: 6),
+                _unitLabel(theme, 'MINUTES'),
+                const SizedBox(width: 6),
+                _unitLabel(theme, 'SECONDS'),
+              ],
+            ),
+            const SizedBox(height: 8),
             Expanded(
-              child: FilledButton.tonal(
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size.fromHeight(54),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: _TimerUnitWheel(
+                      controller: hoursController,
+                      maxValue: maxHours,
+                      onChanged: onHoursChanged,
+                    ),
                   ),
-                ),
-                onPressed: onDelete,
-                child: const Icon(Icons.backspace_outlined),
+                  _wheelSeparator(theme),
+                  Expanded(
+                    child: _TimerUnitWheel(
+                      controller: minutesController,
+                      maxValue: maxMinutes,
+                      onChanged: onMinutesChanged,
+                    ),
+                  ),
+                  _wheelSeparator(theme),
+                  Expanded(
+                    child: _TimerUnitWheel(
+                      controller: secondsController,
+                      maxValue: maxSeconds,
+                      onChanged: onSecondsChanged,
+                    ),
+                  ),
+                ],
               ),
             ),
           ],
         ),
-      ],
+      ),
+    );
+  }
+
+  Widget _unitLabel(ThemeData theme, String text) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 5),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(999),
+          color: theme.colorScheme.primary.withValues(alpha: 0.1),
+        ),
+        child: Text(
+          text,
+          textAlign: TextAlign.center,
+          style: theme.textTheme.labelSmall?.copyWith(
+            fontWeight: FontWeight.w800,
+            letterSpacing: 0.4,
+            color: theme.colorScheme.primary,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _wheelSeparator(ThemeData theme) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      child: Text(
+        ':',
+        style: theme.textTheme.headlineSmall?.copyWith(
+          fontWeight: FontWeight.w800,
+          color: theme.colorScheme.onSurfaceVariant,
+        ),
+      ),
+    );
+  }
+}
+
+class _TimerUnitWheel extends StatelessWidget {
+  const _TimerUnitWheel({
+    required this.controller,
+    required this.maxValue,
+    required this.onChanged,
+  });
+
+  final FixedExtentScrollController controller;
+  final int maxValue;
+  final ValueChanged<int> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final values = List<Widget>.generate(
+      maxValue + 1,
+      (index) => Center(
+        child: Text(
+          index.toString().padLeft(2, '0'),
+          style: theme.textTheme.titleLarge?.copyWith(
+            fontWeight: FontWeight.w800,
+            fontFamily: 'monospace',
+          ),
+        ),
+      ),
+    );
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(12),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(12),
+          color: colorScheme.surfaceContainerLow,
+        ),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            ListWheelScrollView.useDelegate(
+              controller: controller,
+              physics: const FixedExtentScrollPhysics(),
+              itemExtent: 42,
+              diameterRatio: 1.6,
+              perspective: 0.002,
+              useMagnifier: true,
+              magnification: 1.08,
+              onSelectedItemChanged: onChanged,
+              childDelegate: ListWheelChildLoopingListDelegate(children: values),
+            ),
+            IgnorePointer(
+              child: Center(
+                child: Container(
+                  height: 42,
+                  margin: const EdgeInsets.symmetric(horizontal: 8),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: colorScheme.primary.withValues(alpha: 0.28),
+                    ),
+                    gradient: LinearGradient(
+                      colors: [
+                        colorScheme.primary.withValues(alpha: 0.15),
+                        colorScheme.primary.withValues(alpha: 0.05),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            IgnorePointer(
+              child: Column(
+                children: [
+                  Container(
+                    height: 28,
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          colorScheme.surfaceContainerLow,
+                          colorScheme.surfaceContainerLow.withValues(alpha: 0.0),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const Spacer(),
+                  Container(
+                    height: 28,
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          colorScheme.surfaceContainerLow.withValues(alpha: 0.0),
+                          colorScheme.surfaceContainerLow,
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

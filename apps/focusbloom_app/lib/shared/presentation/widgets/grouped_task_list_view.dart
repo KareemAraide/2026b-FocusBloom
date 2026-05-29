@@ -22,6 +22,7 @@ class GroupedTaskListView extends StatelessWidget {
     this.physics,
     this.padding,
     this.onOpenFilters,
+    this.showTaskDate = false,
     super.key,
   });
 
@@ -38,6 +39,7 @@ class GroupedTaskListView extends StatelessWidget {
   final ScrollPhysics? physics;
   final EdgeInsetsGeometry? padding;
   final VoidCallback? onOpenFilters;
+  final bool showTaskDate;
 
   String _filterSummaryText() {
     final completionText = switch (filter.completion) {
@@ -195,6 +197,7 @@ class GroupedTaskListView extends StatelessWidget {
             key: ValueKey(task.id),
             task: task,
             categoryName: section.categoryName,
+            showStartDate: showTaskDate,
             onTap: () => onTaskTap(task),
             onToggleComplete: (value) => onToggleComplete(task, value),
             onEdit: onEdit == null ? null : () => onEdit!(task),
