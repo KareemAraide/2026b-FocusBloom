@@ -124,14 +124,14 @@ class _AiPlannerChatScreenState extends State<AiPlannerChatScreen> {
         _overridesAnswer = answer;
         _messages.add(
           const _ChatMessage.ai(
-            'Perfect. I have what I need. Press "Submit Plan" to generate your draft tasks.',
+            'Perfect. I have what I need. Press "Suggest Plan" to generate your draft tasks.',
           ),
         );
         _stage = 3;
       default:
         _messages.add(
           const _ChatMessage.ai(
-            'I am ready. Press "Submit Plan" when you want to continue.',
+            'I am ready. Press "Suggest Plan" when you want to continue.',
           ),
         );
     }
@@ -416,7 +416,7 @@ class _AiPlannerChatScreenState extends State<AiPlannerChatScreen> {
   }) {
     final shortContext = contextText.trim();
     if (shortContext.isEmpty) {
-      return 'AI draft task. You can edit title, time, category, and deadline before commit.';
+      return 'AI draft task. You can edit title, time, category, and deadline before apply.';
     }
     return 'AI draft task based on your context: $shortContext';
   }
@@ -502,7 +502,7 @@ class _AiPlannerChatScreenState extends State<AiPlannerChatScreen> {
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
                       : const Icon(Icons.auto_awesome),
-                  label: const Text('Submit Plan'),
+                  label: const Text('Suggest Plan'),
                 ),
               ),
             ),
