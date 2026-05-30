@@ -69,6 +69,7 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
   late final TextEditingController _greenController;
   late final TextEditingController _blueController;
   Color _selectedCustomColor = Colors.black;
+  String _appSearchQuery = '';
 
   bool _isSaving = false;
   OverlayEntry? _messageOverlayEntry;
@@ -802,6 +803,7 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
                           builder: (context, _) {
                             final store = FocusModeStore.instance;
                             final availableApps = store.availableApps;
+
                             final draft = FocusModeSettingsDraft(
                               enabled: _defaultFocusModeEnabled,
                               strictMode: _defaultFocusStrictMode,
@@ -809,6 +811,16 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
                               targetRingerMode: _defaultFocusRingerMode,
                               blockedApps: _defaultFocusBlockedApps,
                             );
+
+                            final filteredApps = _appSearchQuery.trim().isEmpty
+                                ? availableApps.where(
+                                    (app) => draft.blockedApps.contains(app.id),
+                                  ).toList()
+                                : availableApps.where(
+                                    (app) => app.label.toLowerCase().contains(
+                                      _appSearchQuery.toLowerCase(),
+                                    ),
+                                  ).toList();
                             return Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
@@ -816,10 +828,15 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
                                   'Focus Mode Defaults',
                                   style: theme.textTheme.titleMedium,
                                 ),
+                                
+                                const SizedBox(height: 10),
+                                const SizedBox(height: 10),
+                               
+
                                 const SizedBox(height: 10),
                                 FocusModeSettingsSection(
                                   draft: draft,
-                                  availableApps: availableApps,
+                                  availableApps: filteredApps,
                                   currentDeviceMode:
                                       store.currentDeviceRingerMode,
                                   hasDoNotDisturbPermission:
@@ -828,6 +845,11 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
                                       store.hasAppBlockingPermission,
                                   showEnabledToggle: true,
                                   enforcePermissionOnSelection: false,
+                                  onSearchChanged: (value) {
+                                    setState(() {
+                                      _appSearchQuery = value;
+                                    });
+                                  },
                                   onChanged: (next) {
                                     setState(() {
                                       _defaultFocusModeEnabled = next.enabled;
@@ -839,6 +861,7 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
                                       _defaultFocusBlockedApps =
                                           next.blockedApps;
                                     });
+                                    
                                   },
                                   onOpenDoNotDisturbSettings: () async {
                                     await store

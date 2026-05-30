@@ -66,8 +66,9 @@ class FocusModeSettingsSection extends StatelessWidget {
     this.showEnabledToggle = true,
     this.enforcePermissionOnSelection = true,
     this.onPermissionWarning,
+    this.onSearchChanged,
   });
-
+final ValueChanged<String>? onSearchChanged;
   final FocusModeSettingsDraft draft;
   final List<FocusModeAppInfo> availableApps;
   final FocusRingerMode currentDeviceMode;
@@ -206,6 +207,16 @@ class FocusModeSettingsSection extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 4),
+        TextField(
+  decoration: const InputDecoration(
+    hintText: 'Search apps...',
+    prefixIcon: Icon(Icons.search),
+    border: OutlineInputBorder(),
+  ),
+  onChanged: onSearchChanged,
+),
+
+const SizedBox(height: 8),
         Text(
           hasAppBlockingPermission
               ? 'Permission granted'
@@ -331,6 +342,7 @@ class _FocusModeSettingsDialogState extends State<_FocusModeSettingsDialog> {
   bool _refreshInFlight = false;
   bool _lastDndPermission = false;
   bool _lastAppBlockingPermission = false;
+  String _searchQuery = '';
 
   @override
   void initState() {
@@ -445,6 +457,12 @@ class _FocusModeSettingsDialogState extends State<_FocusModeSettingsDialog> {
             ? widget.availableApps
             : store.availableApps;
 
+        final filteredApps = availableApps.where((app) {
+          return app.label.toLowerCase().contains(
+            _searchQuery.toLowerCase(),
+          );
+        }).toList();
+
         return AlertDialog(
           title: const Text('Focus Mode Settings'),
           content: SizedBox(
@@ -464,9 +482,12 @@ class _FocusModeSettingsDialogState extends State<_FocusModeSettingsDialog> {
                         ),
                       ),
                     ),
+                   
+
+                    const SizedBox(height: 12),
                   FocusModeSettingsSection(
                     draft: _draft,
-                    availableApps: availableApps,
+                    availableApps: filteredApps,
                     currentDeviceMode: deviceMode,
                     hasDoNotDisturbPermission: dndPermission,
                     hasAppBlockingPermission: appBlockingPermission,
