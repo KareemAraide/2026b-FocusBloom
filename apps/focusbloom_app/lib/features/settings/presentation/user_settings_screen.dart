@@ -25,6 +25,7 @@ import '../../../shared/state/app_gold_store.dart';
 import '../../../shared/state/app_settings_store.dart';
 import '../../../shared/state/focus_mode_store.dart';
 import 'owned_avatars_screen.dart';
+import 'package:flutter_colorpicker/flutter_colorpicker.dart';
 
 class UserSettingsScreen extends StatefulWidget {
   const UserSettingsScreen({super.key});
@@ -67,6 +68,7 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
   late final TextEditingController _redController;
   late final TextEditingController _greenController;
   late final TextEditingController _blueController;
+  Color _selectedCustomColor = Colors.black;
 
   bool _isSaving = false;
   OverlayEntry? _messageOverlayEntry;
@@ -169,8 +171,11 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
       minutesController: _aiBreakMinutesController,
       secondsController: _aiBreakSecondsController,
     );
-    final color = settings.resolvedSeedColor;
-    _setRgbFromColor(color);
+      final color = settings.resolvedSeedColor;
+
+  _selectedCustomColor = color;
+
+  _setRgbFromColor(color);
   }
 
   void _setDuration(
@@ -913,38 +918,28 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
                                 setState(() {
                                   _palette = value;
                                   if (_palette != AppPaletteSetting.custom) {
-                                    _setRgbFromColor(_palette.seedColor);
-                                  }
+  _selectedCustomColor = _palette.seedColor;
+  _setRgbFromColor(_palette.seedColor);
+}
                                 });
                               },
                             ),
-                            const SizedBox(height: 10),
-                            Text(
-                              'Custom RGB',
-                              style: theme.textTheme.labelLarge,
-                            ),
-                            const SizedBox(height: 8),
-                            Row(
-                              children: [
-                                _rgbBox(
-                                  controller: _redController,
-                                  label: 'R',
-                                  enabled: _palette == AppPaletteSetting.custom,
-                                ),
-                                const SizedBox(width: 8),
-                                _rgbBox(
-                                  controller: _greenController,
-                                  label: 'G',
-                                  enabled: _palette == AppPaletteSetting.custom,
-                                ),
-                                const SizedBox(width: 8),
-                                _rgbBox(
-                                  controller: _blueController,
-                                  label: 'B',
-                                  enabled: _palette == AppPaletteSetting.custom,
+                            if (_palette == AppPaletteSetting.custom) ...[
+                                const SizedBox(height: 10),
+
+                                ColorPicker(
+                                  pickerColor: _selectedCustomColor,
+                                 onColorChanged: (Color color) {
+  setState(() {
+    _selectedCustomColor = color;
+    _setRgbFromColor(color);
+  });
+},
+                                  enableAlpha: false,
+                                  displayThumbColor: true,
+                                  pickerAreaHeightPercent: 0.8,
                                 ),
                               ],
-                            ),
                           ],
                         ),
                       ),
