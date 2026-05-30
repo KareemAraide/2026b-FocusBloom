@@ -23,7 +23,7 @@ extension AppThemeSettingX on AppThemeSetting {
   };
 
   String get label => switch (this) {
-    AppThemeSetting.system => 'System',
+    AppThemeSetting.system => 'Device Theme',
     AppThemeSetting.light => 'Light',
     AppThemeSetting.dark => 'Dark',
   };
