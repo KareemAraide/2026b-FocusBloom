@@ -67,6 +67,8 @@ class FocusModeSettingsSection extends StatelessWidget {
     this.enforcePermissionOnSelection = true,
     this.onPermissionWarning,
     this.onSearchChanged,
+    this.onSelectAll,
+this.onClearAll,
   });
 final ValueChanged<String>? onSearchChanged;
   final FocusModeSettingsDraft draft;
@@ -81,6 +83,8 @@ final ValueChanged<String>? onSearchChanged;
   final bool showEnabledToggle;
   final bool enforcePermissionOnSelection;
   final Future<void> Function(String message)? onPermissionWarning;
+  final VoidCallback? onSelectAll;
+final VoidCallback? onClearAll;
 
   @override
   Widget build(BuildContext context) {
@@ -215,6 +219,27 @@ final ValueChanged<String>? onSearchChanged;
   ),
   onChanged: onSearchChanged,
 ),
+const SizedBox(height: 8),
+
+Row(
+  children: [
+    Expanded(
+      child: OutlinedButton(
+        onPressed: onSelectAll,
+        child: const Text('Select All'),
+      ),
+    ),
+    const SizedBox(width: 8),
+    Expanded(
+      child: OutlinedButton(
+        onPressed: onClearAll,
+        child: const Text('Clear All'),
+      ),
+    ),
+  ],
+),
+
+const SizedBox(height: 8),
 
 const SizedBox(height: 8),
         Text(
