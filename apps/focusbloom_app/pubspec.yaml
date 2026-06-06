@@ -1,5 +1,5 @@
 name: focusbloom
-description: "A new Flutter project."
+description: "A productivity and focus companion app for planning tasks, running focus timers, and earning rewards."
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev

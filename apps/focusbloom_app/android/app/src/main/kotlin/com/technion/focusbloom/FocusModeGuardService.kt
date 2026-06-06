@@ -1,4 +1,4 @@
-package com.technion.android.focusbloom
+package com.technion.focusbloom
 
 import android.app.AppOpsManager
 import android.app.Service
