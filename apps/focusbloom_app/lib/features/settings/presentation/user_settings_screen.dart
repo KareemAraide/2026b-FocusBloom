@@ -324,18 +324,6 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
     return raw.clamp(0, 255);
   }
 
-  void _sanitizeRgbController(TextEditingController controller) {
-    final input = controller.text.trim();
-    if (input.isEmpty) return;
-    final parsed = int.tryParse(input);
-    final normalized = (parsed ?? 0).clamp(0, 255).toString();
-    if (controller.text == normalized) return;
-    controller.value = TextEditingValue(
-      text: normalized,
-      selection: TextSelection.collapsed(offset: normalized.length),
-    );
-  }
-
   int _readCustomColorValue() {
     final r = _clampRgb(_redController);
     final g = _clampRgb(_greenController);
@@ -639,31 +627,6 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
         ),
         _timeBox(controller: secondsController, label: 'SS'),
       ],
-    );
-  }
-
-  Widget _rgbBox({
-    required TextEditingController controller,
-    required String label,
-    required bool enabled,
-  }) {
-    return Expanded(
-      child: TextField(
-        controller: controller,
-        keyboardType: TextInputType.number,
-        textAlign: TextAlign.center,
-        enabled: enabled,
-        onChanged: enabled ? (_) => _sanitizeRgbController(controller) : null,
-        inputFormatters: [
-          FilteringTextInputFormatter.digitsOnly,
-          LengthLimitingTextInputFormatter(3),
-        ],
-        decoration: InputDecoration(
-          labelText: label,
-          border: const OutlineInputBorder(),
-          hintText: '0-255',
-        ),
-      ),
     );
   }
 
