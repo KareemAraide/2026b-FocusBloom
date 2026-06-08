@@ -391,6 +391,17 @@ class AvatarInventoryService {
       );
     }
 
+    final refreshed = await getCurrentInventory();
+    if (!refreshed.ownsAvatar(avatarItem.id)) {
+      if (paid && avatarItem.price > 0) {
+        await UserGoldService.instance.addGold(avatarItem.price);
+      }
+      return const ShopPurchaseResult(
+        ShopPurchaseStatus.error,
+        message: 'Purchase did not persist. Please try again.',
+      );
+    }
+
     if (avatarItem.price > 0) {
       final newBalance = AppGoldStore.instance.preciseGold;
       final previousBalance = (newBalance + avatarItem.price).toDouble();

@@ -367,7 +367,7 @@ class _FocusModeSettingsDialogState extends State<_FocusModeSettingsDialog> {
   bool _refreshInFlight = false;
   bool _lastDndPermission = false;
   bool _lastAppBlockingPermission = false;
-  String _searchQuery = '';
+  final String _searchQuery = '';
 
   @override
   void initState() {
