@@ -5,7 +5,11 @@ class AvatarAssetCatalog {
 
   static const String defaultAvatarId = 'luffy';
   static const String defaultVariant = 'default';
-  static const List<String> avatarIds = <String>['luffy', 'hello_kitty'];
+  static const List<String> avatarIds = <String>[
+    'luffy',
+    'hello_kitty',
+    'stitch',
+  ];
 
   static const Map<String, Map<AvatarVisualState, List<String>>>
   _variantsByAvatar = <String, Map<AvatarVisualState, List<String>>>{
@@ -15,6 +19,11 @@ class AvatarAssetCatalog {
       AvatarVisualState.celebrating: <String>['default', 'gear5_celebration'],
     },
     'hello_kitty': <AvatarVisualState, List<String>>{
+      AvatarVisualState.idle: <String>['default'],
+      AvatarVisualState.focused: <String>['default'],
+      AvatarVisualState.celebrating: <String>['default'],
+    },
+    'stitch': <AvatarVisualState, List<String>>{
       AvatarVisualState.idle: <String>['default'],
       AvatarVisualState.focused: <String>['default'],
       AvatarVisualState.celebrating: <String>['default'],

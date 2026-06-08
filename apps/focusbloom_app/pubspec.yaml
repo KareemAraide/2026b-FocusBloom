@@ -74,6 +74,9 @@ flutter:
     - assets/avatars/hello_kitty/idle/
     - assets/avatars/hello_kitty/focused/
     - assets/avatars/hello_kitty/celebrating/
+    - assets/avatars/stitch/idle/
+    - assets/avatars/stitch/focused/
+    - assets/avatars/stitch/celebrating/
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images
