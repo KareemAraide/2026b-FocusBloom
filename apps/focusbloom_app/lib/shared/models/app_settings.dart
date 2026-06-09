@@ -23,7 +23,7 @@ extension AppThemeSettingX on AppThemeSetting {
   };
 
   String get label => switch (this) {
-    AppThemeSetting.system => 'System',
+    AppThemeSetting.system => 'Device Theme',
     AppThemeSetting.light => 'Light',
     AppThemeSetting.dark => 'Dark',
   };
@@ -53,7 +53,7 @@ extension AppPaletteSettingX on AppPaletteSetting {
     AppPaletteSetting.purple => 'Purple',
     AppPaletteSetting.pink => 'Pink',
     AppPaletteSetting.orange => 'Orange',
-    AppPaletteSetting.custom => 'Custom (RGB)',
+    AppPaletteSetting.custom => 'Custom',
   };
 
   Color get seedColor => switch (this) {

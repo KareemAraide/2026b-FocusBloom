@@ -368,6 +368,7 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
                                             categoriesById[task.categoryId]
                                                 ?.name,
                                       ),
+                                      showTaskDate: true,
                                       onToggleComplete: _toggleComplete,
                                       onEdit: _openEditTask,
                                       onDelete: _deleteTask,
