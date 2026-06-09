@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
@@ -28,8 +29,10 @@ class _AiPlannerChatScreenState extends State<AiPlannerChatScreen> {
   String _tasksAnswer = '';
   String _deadlineAnswer = '';
   String _overridesAnswer = '';
+  String _additionalContextAnswer = '';
 
   bool _isGenerating = false;
+  bool _awaitingMoreInfoDecision = false;
 
   bool get _isReadyToSubmit => _stage >= 3 && _tasksAnswer.trim().isNotEmpty;
 
@@ -76,12 +79,23 @@ class _AiPlannerChatScreenState extends State<AiPlannerChatScreen> {
     final text = (quickValue ?? _composerController.text).trim();
     if (text.isEmpty) return;
 
+    var shouldShowReadyDialog = false;
     setState(() {
       _messages.add(_ChatMessage.user(text));
       _composerController.clear();
-      _consumeAnswer(text);
+      shouldShowReadyDialog = _consumeAnswer(text);
     });
 
+    _scrollChatToBottom();
+    if (shouldShowReadyDialog) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        unawaited(_showReadyToPlanDialog());
+      });
+    }
+  }
+
+  void _scrollChatToBottom() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!_scrollController.hasClients) return;
       _scrollController.animateTo(
@@ -92,7 +106,7 @@ class _AiPlannerChatScreenState extends State<AiPlannerChatScreen> {
     });
   }
 
-  void _consumeAnswer(String answer) {
+  bool _consumeAnswer(String answer) {
     switch (_stage) {
       case 0:
         _tasksAnswer = answer;
@@ -103,6 +117,7 @@ class _AiPlannerChatScreenState extends State<AiPlannerChatScreen> {
           ),
         );
         _stage = 1;
+        return false;
       case 1:
         _deadlineAnswer = answer;
         final defaults = AppSettingsStore.instance.settings;
@@ -120,20 +135,130 @@ class _AiPlannerChatScreenState extends State<AiPlannerChatScreen> {
           ),
         );
         _stage = 2;
+        return false;
       case 2:
         _overridesAnswer = answer;
-        _messages.add(
-          const _ChatMessage.ai(
-            'Perfect. I have what I need. Press "Suggest Plan" to generate your draft tasks.',
-          ),
-        );
+        _messages.add(_ChatMessage.ai(_readyQuestion()));
         _stage = 3;
+        _awaitingMoreInfoDecision = true;
+        return false;
       default:
-        _messages.add(
-          const _ChatMessage.ai(
-            'I am ready. Press "Suggest Plan" when you want to continue.',
-          ),
+        if (_awaitingMoreInfoDecision) {
+          if (_looksLikeNoMoreInfo(answer)) return true;
+          if (_looksLikeWantsToAddMore(answer)) {
+            _awaitingMoreInfoDecision = false;
+            _messages.add(
+              const _ChatMessage.ai(
+                'Sure. Add the extra details, and I will decide when to ask again.',
+              ),
+            );
+            return false;
+          }
+        }
+
+        _additionalContextAnswer = _appendContext(
+          _additionalContextAnswer,
+          answer,
         );
+        _messages.add(_ChatMessage.ai(_readyQuestion()));
+        _awaitingMoreInfoDecision = true;
+        return false;
+    }
+  }
+
+  String _readyQuestion() {
+    final preference = AppSettingsStore
+        .instance
+        .settings
+        .defaultAiPlanPersonalPreference
+        .trim();
+    final preferenceLine = preference.isEmpty
+        ? ''
+        : '\nI will also use your saved preference: $preference';
+    return 'I have enough information to make a draft plan.$preferenceLine\n'
+        'Do you want to add anything else first?';
+  }
+
+  String _appendContext(String current, String next) {
+    final cleanNext = next.trim();
+    if (cleanNext.isEmpty) return current.trim();
+    final cleanCurrent = current.trim();
+    if (cleanCurrent.isEmpty) return cleanNext;
+    return '$cleanCurrent • $cleanNext';
+  }
+
+  bool _looksLikeNoMoreInfo(String answer) {
+    final normalized = answer.trim().toLowerCase();
+    if (normalized.isEmpty) return false;
+    return normalized == 'no' ||
+        normalized == 'nope' ||
+        normalized == 'nah' ||
+        normalized == 'nothing' ||
+        normalized == 'nothing else' ||
+        normalized == 'no more' ||
+        normalized == 'that is all' ||
+        normalized == 'that\'s all' ||
+        normalized == 'done' ||
+        normalized == 'finished' ||
+        normalized == 'generate' ||
+        normalized == 'make it' ||
+        normalized == 'make plan';
+  }
+
+  bool _looksLikeWantsToAddMore(String answer) {
+    final normalized = answer.trim().toLowerCase();
+    return normalized == 'yes' ||
+        normalized == 'yeah' ||
+        normalized == 'yep' ||
+        normalized == 'sure' ||
+        normalized == 'i do' ||
+        normalized == 'add more' ||
+        normalized == 'more info';
+  }
+
+  Future<void> _showReadyToPlanDialog() async {
+    if (_isGenerating || !_isReadyToSubmit) return;
+    final action = await showDialog<_ReadyPlanAction>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: const Text('Ready to make the plan?'),
+          content: const Text(
+            'I can create the draft tasks now, or you can add more details first.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () =>
+                  Navigator.of(dialogContext).pop(_ReadyPlanAction.addMore),
+              child: const Text('Add more info'),
+            ),
+            FilledButton.icon(
+              onPressed: () =>
+                  Navigator.of(dialogContext).pop(_ReadyPlanAction.makePlan),
+              icon: const Icon(Icons.auto_awesome),
+              label: const Text('Make plan'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (!mounted) return;
+    switch (action) {
+      case _ReadyPlanAction.makePlan:
+        await _generatePlan();
+      case _ReadyPlanAction.addMore:
+        setState(() {
+          _awaitingMoreInfoDecision = false;
+          _messages.add(
+            const _ChatMessage.ai(
+              'Add anything else I should consider before making the plan.',
+            ),
+          );
+        });
+        _scrollChatToBottom();
+      case null:
+        break;
     }
   }
 
@@ -153,12 +278,7 @@ class _AiPlannerChatScreenState extends State<AiPlannerChatScreen> {
           .watchCategories()
           .first;
       final settings = AppSettingsStore.instance.settings;
-      final planContext = [
-        if (_deadlineAnswer.trim().isNotEmpty)
-          'Deadlines: ${_deadlineAnswer.trim()}',
-        if (_overridesAnswer.trim().isNotEmpty)
-          'Overrides: ${_overridesAnswer.trim()}',
-      ].join(' • ');
+      final planContext = _buildPlanningContext(settings);
 
       final plan = await _buildMockPlan(
         tasksInput: _tasksAnswer,
@@ -185,6 +305,19 @@ class _AiPlannerChatScreenState extends State<AiPlannerChatScreen> {
         });
       }
     }
+  }
+
+  String _buildPlanningContext(AppSettings settings) {
+    final preference = settings.defaultAiPlanPersonalPreference.trim();
+    return [
+      if (_deadlineAnswer.trim().isNotEmpty)
+        'Deadlines: ${_deadlineAnswer.trim()}',
+      if (_overridesAnswer.trim().isNotEmpty)
+        'Overrides: ${_overridesAnswer.trim()}',
+      if (_additionalContextAnswer.trim().isNotEmpty)
+        'Extra info: ${_additionalContextAnswer.trim()}',
+      if (preference.isNotEmpty) 'Personal preference: $preference',
+    ].join(' • ');
   }
 
   Future<List<AiPlanDraftItem>> _buildMockPlan({
@@ -487,25 +620,11 @@ class _AiPlannerChatScreenState extends State<AiPlannerChatScreen> {
                 ],
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-              child: SizedBox(
-                width: double.infinity,
-                child: FilledButton.icon(
-                  onPressed: (_isGenerating || !_isReadyToSubmit)
-                      ? null
-                      : _generatePlan,
-                  icon: _isGenerating
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.auto_awesome),
-                  label: const Text('Suggest Plan'),
-                ),
+            if (_isGenerating)
+              const Padding(
+                padding: EdgeInsets.fromLTRB(12, 0, 12, 12),
+                child: LinearProgressIndicator(),
               ),
-            ),
           ],
         ),
       ),
@@ -522,6 +641,8 @@ class _AiPlannerChatScreenState extends State<AiPlannerChatScreen> {
         '${s.toString().padLeft(2, '0')}s';
   }
 }
+
+enum _ReadyPlanAction { addMore, makePlan }
 
 class _ChatMessage {
   const _ChatMessage._({required this.isUser, required this.text});
