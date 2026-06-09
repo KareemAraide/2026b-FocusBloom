@@ -53,7 +53,7 @@ extension AppPaletteSettingX on AppPaletteSetting {
     AppPaletteSetting.purple => 'Purple',
     AppPaletteSetting.pink => 'Pink',
     AppPaletteSetting.orange => 'Orange',
-    AppPaletteSetting.custom => 'Custom (RGB)',
+    AppPaletteSetting.custom => 'Custom',
   };
 
   Color get seedColor => switch (this) {

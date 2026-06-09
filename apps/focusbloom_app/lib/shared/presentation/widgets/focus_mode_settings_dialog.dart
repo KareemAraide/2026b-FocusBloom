@@ -51,7 +51,7 @@ class FocusModeSettingsDraft {
   }
 }
 
-class FocusModeSettingsSection extends StatelessWidget {
+class FocusModeSettingsSection extends StatefulWidget {
   const FocusModeSettingsSection({
     super.key,
     required this.draft,
@@ -68,9 +68,9 @@ class FocusModeSettingsSection extends StatelessWidget {
     this.onPermissionWarning,
     this.onSearchChanged,
     this.onSelectAll,
-this.onClearAll,
+    this.onClearAll,
   });
-final ValueChanged<String>? onSearchChanged;
+
   final FocusModeSettingsDraft draft;
   final List<FocusModeAppInfo> availableApps;
   final FocusRingerMode currentDeviceMode;
@@ -83,26 +83,42 @@ final ValueChanged<String>? onSearchChanged;
   final bool showEnabledToggle;
   final bool enforcePermissionOnSelection;
   final Future<void> Function(String message)? onPermissionWarning;
+  final ValueChanged<String>? onSearchChanged;
   final VoidCallback? onSelectAll;
-final VoidCallback? onClearAll;
+  final VoidCallback? onClearAll;
+
+  @override
+  State<FocusModeSettingsSection> createState() =>
+      _FocusModeSettingsSectionState();
+}
+
+class _FocusModeSettingsSectionState extends State<FocusModeSettingsSection> {
+  String _searchQuery = '';
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final query = _searchQuery.trim().toLowerCase();
+    final filteredApps = query.isEmpty
+        ? widget.availableApps
+        : widget.availableApps
+              .where((app) => app.label.toLowerCase().contains(query))
+              .toList(growable: false);
+
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (showEnabledToggle) ...[
+        if (widget.showEnabledToggle) ...[
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('Enable Focus Mode'),
             subtitle: const Text('Use these defaults when opening task timer.'),
-            value: draft.enabled,
-            onChanged: readOnly
+            value: widget.draft.enabled,
+            onChanged: widget.readOnly
                 ? null
                 : (value) {
-                    onChanged(draft.copyWith(enabled: value));
+                    widget.onChanged(widget.draft.copyWith(enabled: value));
                   },
           ),
           const SizedBox(height: 8),
@@ -113,19 +129,19 @@ final VoidCallback? onClearAll;
           subtitle: const Text(
             'If app is closed from overview, keep timer running.',
           ),
-          value: draft.strictMode,
-          onChanged: readOnly
+          value: widget.draft.strictMode,
+          onChanged: widget.readOnly
               ? null
               : (value) async {
-                  if (enforcePermissionOnSelection &&
+                  if (widget.enforcePermissionOnSelection &&
                       value &&
-                      !hasAppBlockingPermission) {
-                    await onPermissionWarning?.call(
+                      !widget.hasAppBlockingPermission) {
+                    await widget.onPermissionWarning?.call(
                       'Grant app blocking permission first to enable Strict Focus.',
                     );
                     return;
                   }
-                  onChanged(draft.copyWith(strictMode: value));
+                  widget.onChanged(widget.draft.copyWith(strictMode: value));
                 },
         ),
         const SizedBox(height: 8),
@@ -133,29 +149,33 @@ final VoidCallback? onClearAll;
           contentPadding: EdgeInsets.zero,
           title: const Text('Enable Do Not Disturb'),
           subtitle: Text(
-            hasDoNotDisturbPermission
+            widget.hasDoNotDisturbPermission
                 ? 'Permission granted'
                 : 'Permission required',
           ),
-          value: draft.useDoNotDisturb,
-          onChanged: readOnly
+          value: widget.draft.useDoNotDisturb,
+          onChanged: widget.readOnly
               ? null
               : (value) async {
-                  if (enforcePermissionOnSelection &&
+                  if (widget.enforcePermissionOnSelection &&
                       value &&
-                      !hasDoNotDisturbPermission) {
-                    await onPermissionWarning?.call(
+                      !widget.hasDoNotDisturbPermission) {
+                    await widget.onPermissionWarning?.call(
                       'Grant DND permission first from settings.',
                     );
                     return;
                   }
-                  onChanged(draft.copyWith(useDoNotDisturb: value));
+                  widget.onChanged(
+                    widget.draft.copyWith(useDoNotDisturb: value),
+                  );
                 },
         ),
         Align(
           alignment: Alignment.centerLeft,
           child: TextButton.icon(
-            onPressed: readOnly ? null : onOpenDoNotDisturbSettings,
+            onPressed: widget.readOnly
+                ? null
+                : widget.onOpenDoNotDisturbSettings,
             icon: const Icon(Icons.open_in_new_rounded),
             label: const Text('Open DND settings'),
           ),
@@ -168,7 +188,7 @@ final VoidCallback? onClearAll;
           ),
           child: DropdownButtonHideUnderline(
             child: DropdownButton<FocusRingerMode>(
-              value: draft.targetRingerMode,
+              value: widget.draft.targetRingerMode,
               isExpanded: true,
               items: FocusRingerMode.values
                   .map(
@@ -178,11 +198,13 @@ final VoidCallback? onClearAll;
                     ),
                   )
                   .toList(growable: false),
-              onChanged: readOnly
+              onChanged: widget.readOnly
                   ? null
                   : (value) {
                       if (value == null) return;
-                      onChanged(draft.copyWith(targetRingerMode: value));
+                      widget.onChanged(
+                        widget.draft.copyWith(targetRingerMode: value),
+                      );
                     },
             ),
           ),
@@ -192,11 +214,11 @@ final VoidCallback? onClearAll;
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Current phone mode: ${currentDeviceMode.label}',
+              'Current phone mode: ${widget.currentDeviceMode.label}',
               style: theme.textTheme.bodySmall,
             ),
             Text(
-              'Selected focus mode: ${draft.targetRingerMode.label}',
+              'Selected focus mode: ${widget.draft.targetRingerMode.label}',
               style: theme.textTheme.bodySmall?.copyWith(
                 fontWeight: FontWeight.w600,
               ),
@@ -212,38 +234,39 @@ final VoidCallback? onClearAll;
         ),
         const SizedBox(height: 4),
         TextField(
-  decoration: const InputDecoration(
-    hintText: 'Search apps...',
-    prefixIcon: Icon(Icons.search),
-    border: OutlineInputBorder(),
-  ),
-  onChanged: onSearchChanged,
-),
-const SizedBox(height: 8),
-
-Row(
-  children: [
-    Expanded(
-      child: OutlinedButton(
-        onPressed: onSelectAll,
-        child: const Text('Select All'),
-      ),
-    ),
-    const SizedBox(width: 8),
-    Expanded(
-      child: OutlinedButton(
-        onPressed: onClearAll,
-        child: const Text('Clear All'),
-      ),
-    ),
-  ],
-),
-
-const SizedBox(height: 8),
-
-const SizedBox(height: 8),
+          decoration: const InputDecoration(
+            hintText: 'Search apps...',
+            prefixIcon: Icon(Icons.search),
+            border: OutlineInputBorder(),
+          ),
+          onChanged: (value) {
+            setState(() {
+              _searchQuery = value;
+            });
+            widget.onSearchChanged?.call(value);
+          },
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton(
+                onPressed: widget.onSelectAll,
+                child: const Text('Select All'),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: OutlinedButton(
+                onPressed: widget.onClearAll,
+                child: const Text('Clear All'),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
         Text(
-          hasAppBlockingPermission
+          widget.hasAppBlockingPermission
               ? 'Permission granted'
               : 'Permission required to enforce app blocking',
           style: theme.textTheme.bodySmall,
@@ -251,18 +274,25 @@ const SizedBox(height: 8),
         Align(
           alignment: Alignment.centerLeft,
           child: TextButton.icon(
-            onPressed: readOnly ? null : onOpenAppBlockingSettings,
+            onPressed: widget.readOnly
+                ? null
+                : widget.onOpenAppBlockingSettings,
             icon: const Icon(Icons.open_in_new_rounded),
             label: const Text('Open app blocking settings'),
           ),
         ),
         const SizedBox(height: 8),
-        if (availableApps.isEmpty)
+        if (widget.availableApps.isEmpty)
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 8),
             child: Text('No launchable apps found on device.'),
+          )
+        else if (filteredApps.isEmpty)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 8),
+            child: Text('No apps match this search.'),
           ),
-        ...availableApps.map((app) {
+        ...filteredApps.map((app) {
           return CheckboxListTile(
             contentPadding: EdgeInsets.zero,
             title: Text(app.label),
@@ -278,19 +308,22 @@ const SizedBox(height: 8),
                       filterQuality: FilterQuality.medium,
                     ),
                   ),
-            value: draft.blockedApps.contains(app.id),
-            onChanged: (readOnly ||
-                    (enforcePermissionOnSelection &&
-                        !hasAppBlockingPermission))
+            value: widget.draft.blockedApps.contains(app.id),
+            onChanged:
+                (widget.readOnly ||
+                    (widget.enforcePermissionOnSelection &&
+                        !widget.hasAppBlockingPermission))
                 ? null
                 : (selected) {
-                    final nextBlocked = <String>{...draft.blockedApps};
+                    final nextBlocked = <String>{...widget.draft.blockedApps};
                     if (selected == true) {
                       nextBlocked.add(app.id);
                     } else {
                       nextBlocked.remove(app.id);
                     }
-                    onChanged(draft.copyWith(blockedApps: nextBlocked));
+                    widget.onChanged(
+                      widget.draft.copyWith(blockedApps: nextBlocked),
+                    );
                   },
           );
         }),
@@ -367,7 +400,6 @@ class _FocusModeSettingsDialogState extends State<_FocusModeSettingsDialog> {
   bool _refreshInFlight = false;
   bool _lastDndPermission = false;
   bool _lastAppBlockingPermission = false;
-  final String _searchQuery = '';
 
   @override
   void initState() {
@@ -482,12 +514,6 @@ class _FocusModeSettingsDialogState extends State<_FocusModeSettingsDialog> {
             ? widget.availableApps
             : store.availableApps;
 
-        final filteredApps = availableApps.where((app) {
-          return app.label.toLowerCase().contains(
-            _searchQuery.toLowerCase(),
-          );
-        }).toList();
-
         return AlertDialog(
           title: const Text('Focus Mode Settings'),
           content: SizedBox(
@@ -507,12 +533,11 @@ class _FocusModeSettingsDialogState extends State<_FocusModeSettingsDialog> {
                         ),
                       ),
                     ),
-                   
 
-                    const SizedBox(height: 12),
+                  const SizedBox(height: 12),
                   FocusModeSettingsSection(
                     draft: _draft,
-                    availableApps: filteredApps,
+                    availableApps: availableApps,
                     currentDeviceMode: deviceMode,
                     hasDoNotDisturbPermission: dndPermission,
                     hasAppBlockingPermission: appBlockingPermission,
