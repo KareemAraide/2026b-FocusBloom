@@ -414,27 +414,29 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
 
   Future<void> _stopAndKeepOpen(double elapsedSeconds) async {
     final hasLinkedTask = _hasLinkedTask;
-    try {
-      if (hasLinkedTask) {
-        await _applyLinkedTaskProgress(
+    if (hasLinkedTask) {
+      unawaited(
+        _applyLinkedTaskProgress(
           markCompleted: false,
           elapsedSeconds: elapsedSeconds,
-        );
-      }
-    } catch (_) {
-      if (mounted) {
-        _showMessage('Could not save linked task focus progress.');
-      }
+        ).catchError((_) {
+          if (mounted) {
+            _showMessage('Could not save linked task focus progress.');
+          }
+        }),
+      );
     }
 
     final earnedGold = await UserGoldService.instance.awardGoldForFocusSeconds(
       elapsedSeconds,
       multiplier: _stopKeepOpenMultiplier,
     );
-    await _logTimerRewardAndGold(
-      elapsedSeconds: elapsedSeconds,
-      earnedGold: earnedGold,
-      stopMode: 'stopped_open',
+    unawaited(
+      _logTimerRewardAndGold(
+        elapsedSeconds: elapsedSeconds,
+        earnedGold: earnedGold,
+        stopMode: 'stopped_open',
+      ),
     );
 
     if (!mounted) return;
@@ -453,27 +455,29 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
 
   Future<void> _stopAndCompleteTask(double elapsedSeconds) async {
     final hasLinkedTask = _hasLinkedTask;
-    try {
-      if (hasLinkedTask) {
-        await _applyLinkedTaskProgress(
+    if (hasLinkedTask) {
+      unawaited(
+        _applyLinkedTaskProgress(
           markCompleted: true,
           elapsedSeconds: elapsedSeconds,
-        );
-      }
-    } catch (_) {
-      if (mounted) {
-        _showMessage('Could not complete linked task.');
-      }
+        ).catchError((_) {
+          if (mounted) {
+            _showMessage('Could not complete linked task.');
+          }
+        }),
+      );
     }
 
     final earnedGold = await UserGoldService.instance.awardGoldForFocusSeconds(
       elapsedSeconds,
       multiplier: _stopCompleteMultiplier,
     );
-    await _logTimerRewardAndGold(
-      elapsedSeconds: elapsedSeconds,
-      earnedGold: earnedGold,
-      stopMode: 'stopped_complete',
+    unawaited(
+      _logTimerRewardAndGold(
+        elapsedSeconds: elapsedSeconds,
+        earnedGold: earnedGold,
+        stopMode: 'stopped_complete',
+      ),
     );
 
     if (!mounted) return;
@@ -520,24 +524,26 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
       elapsedSeconds,
       multiplier: _fullCompleteMultiplier,
     );
-    await _logTimerRewardAndGold(
-      elapsedSeconds: elapsedSeconds,
-      earnedGold: earnedGold,
-      stopMode: 'completed',
+    unawaited(
+      _logTimerRewardAndGold(
+        elapsedSeconds: elapsedSeconds,
+        earnedGold: earnedGold,
+        stopMode: 'completed',
+      ),
     );
 
     final linkedTaskId = _linkedTaskId;
     if (linkedTaskId != null && linkedTaskId.isNotEmpty) {
-      try {
-        await _applyLinkedTaskProgress(
+      unawaited(
+        _applyLinkedTaskProgress(
           markCompleted: true,
           elapsedSeconds: elapsedSeconds,
-        );
-      } catch (_) {
-        if (mounted) {
-          _showMessage('Task was not marked as complete.');
-        }
-      }
+        ).catchError((_) {
+          if (mounted) {
+            _showMessage('Task was not marked as complete.');
+          }
+        }),
+      );
     }
 
     if (!mounted) return;
@@ -1109,7 +1115,9 @@ class _StopActionButtons extends StatelessWidget {
                   Container(
                     padding: const EdgeInsets.all(6),
                     decoration: BoxDecoration(
-                      color: colorScheme.onErrorContainer.withValues(alpha: 0.12),
+                      color: colorScheme.onErrorContainer.withValues(
+                        alpha: 0.12,
+                      ),
                       shape: BoxShape.circle,
                     ),
                     child: const Icon(Icons.stop_rounded, size: 16),
@@ -1150,7 +1158,9 @@ class _StopActionButtons extends StatelessWidget {
                   Container(
                     padding: const EdgeInsets.all(6),
                     decoration: BoxDecoration(
-                      color: colorScheme.onPrimaryContainer.withValues(alpha: 0.12),
+                      color: colorScheme.onPrimaryContainer.withValues(
+                        alpha: 0.12,
+                      ),
                       shape: BoxShape.circle,
                     ),
                     child: const Icon(Icons.task_alt_rounded, size: 16),
@@ -1211,7 +1221,9 @@ class _TimerWheelInput extends StatelessWidget {
             colorScheme.surfaceContainerLow.withValues(alpha: 0.55),
           ],
         ),
-        border: Border.all(color: colorScheme.outlineVariant.withValues(alpha: 0.7)),
+        border: Border.all(
+          color: colorScheme.outlineVariant.withValues(alpha: 0.7),
+        ),
       ),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(10, 10, 10, 8),
@@ -1345,7 +1357,9 @@ class _TimerUnitWheel extends StatelessWidget {
               useMagnifier: true,
               magnification: 1.08,
               onSelectedItemChanged: onChanged,
-              childDelegate: ListWheelChildLoopingListDelegate(children: values),
+              childDelegate: ListWheelChildLoopingListDelegate(
+                children: values,
+              ),
             ),
             IgnorePointer(
               child: Center(
@@ -1378,7 +1392,9 @@ class _TimerUnitWheel extends StatelessWidget {
                         end: Alignment.bottomCenter,
                         colors: [
                           colorScheme.surfaceContainerLow,
-                          colorScheme.surfaceContainerLow.withValues(alpha: 0.0),
+                          colorScheme.surfaceContainerLow.withValues(
+                            alpha: 0.0,
+                          ),
                         ],
                       ),
                     ),
@@ -1391,7 +1407,9 @@ class _TimerUnitWheel extends StatelessWidget {
                         begin: Alignment.topCenter,
                         end: Alignment.bottomCenter,
                         colors: [
-                          colorScheme.surfaceContainerLow.withValues(alpha: 0.0),
+                          colorScheme.surfaceContainerLow.withValues(
+                            alpha: 0.0,
+                          ),
                           colorScheme.surfaceContainerLow,
                         ],
                       ),

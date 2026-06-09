@@ -6,6 +6,8 @@ import '../../../shared/avatar/avatar_shop_catalog.dart';
 import '../../../shared/navigation/app_routes.dart';
 import '../../../shared/presentation/widgets/app_scaffold.dart';
 import '../../../shared/presentation/widgets/avatar_square_tile.dart';
+import '../../../shared/presentation/widgets/offline_notice.dart';
+import '../../../shared/state/app_connectivity_store.dart';
 import '../../../shared/state/app_gold_store.dart';
 
 class ShopScreen extends StatefulWidget {
@@ -42,6 +44,7 @@ class _ShopScreenState extends State<ShopScreen> {
       case ShopPurchaseStatus.success:
         _showMessage(result.message ?? 'Purchase completed.');
         return;
+      case ShopPurchaseStatus.offline:
       case ShopPurchaseStatus.alreadyOwned:
       case ShopPurchaseStatus.insufficientGold:
       case ShopPurchaseStatus.requiresBaseAvatar:
@@ -148,10 +151,11 @@ class _ShopScreenState extends State<ShopScreen> {
     required AvatarShopAvatarItem item,
     required AvatarInventory inventory,
     required double currentGold,
+    required bool isOffline,
   }) async {
     final owned = inventory.ownsAvatar(item.id);
     final canAfford = currentGold + 1e-9 >= item.price;
-    final canBuy = !owned && canAfford && !_isBusy(item.id);
+    final canBuy = !isOffline && !owned && canAfford && !_isBusy(item.id);
 
     await showDialog<void>(
       context: context,
@@ -182,6 +186,13 @@ class _ShopScreenState extends State<ShopScreen> {
                   state: AvatarVisualState.celebrating,
                   variant: AvatarAssetCatalog.defaultVariant,
                 ),
+                if (isOffline) ...[
+                  const SizedBox(height: 10),
+                  const OfflineNotice(
+                    title: 'Purchase unavailable',
+                    message: 'Avatar purchases require an internet connection.',
+                  ),
+                ],
               ],
             ),
           ),
@@ -224,12 +235,17 @@ class _ShopScreenState extends State<ShopScreen> {
     required AvatarShopStatePackItem item,
     required AvatarInventory inventory,
     required double currentGold,
+    required bool isOffline,
   }) async {
     final ownsPack = inventory.ownsPack(item.id);
     final ownsBaseAvatar = inventory.ownsAvatar(item.avatarId);
     final canAfford = currentGold + 1e-9 >= item.price;
     final canBuy =
-        !ownsPack && ownsBaseAvatar && canAfford && !_isBusy(item.id);
+        !isOffline &&
+        !ownsPack &&
+        ownsBaseAvatar &&
+        canAfford &&
+        !_isBusy(item.id);
 
     await showDialog<void>(
       context: context,
@@ -246,6 +262,14 @@ class _ShopScreenState extends State<ShopScreen> {
                   state: item.state,
                   variant: item.variant,
                 ),
+                if (isOffline) ...[
+                  const SizedBox(height: 10),
+                  const OfflineNotice(
+                    title: 'Purchase unavailable',
+                    message:
+                        'Avatar state pack purchases require an internet connection.',
+                  ),
+                ],
               ],
             ),
           ),
@@ -264,9 +288,7 @@ class _ShopScreenState extends State<ShopScreen> {
               child: ownsPack
                   ? const Text('Owned')
                   : !ownsBaseAvatar
-                  ? Text(
-                      'Need ${AvatarShopCatalog.avatarName(item.avatarId)}',
-                    )
+                  ? Text('Need ${AvatarShopCatalog.avatarName(item.avatarId)}')
                   : Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
@@ -317,6 +339,7 @@ class _ShopScreenState extends State<ShopScreen> {
   Widget _buildAvatarGrid({
     required AvatarInventory inventory,
     required double currentGold,
+    required bool isOffline,
   }) {
     return GridView.builder(
       itemCount: AvatarShopCatalog.avatars.length,
@@ -331,17 +354,23 @@ class _ShopScreenState extends State<ShopScreen> {
       itemBuilder: (context, index) {
         final item = AvatarShopCatalog.avatars[index];
         final owned = inventory.ownsAvatar(item.id);
+        final footer = owned
+            ? 'Owned'
+            : isOffline
+            ? 'Online only'
+            : '${formatGoldShort(item.price)} gold';
         return AvatarSquareTile(
           title: item.name,
           avatarId: item.id,
           state: AvatarVisualState.idle,
           variant: AvatarAssetCatalog.defaultVariant,
           selected: owned,
-          footerText: owned ? 'Owned' : '${formatGoldShort(item.price)} gold',
+          footerText: footer,
           onTap: () => _openAvatarDialog(
             item: item,
             inventory: inventory,
             currentGold: currentGold,
+            isOffline: isOffline,
           ),
           enabled: !_isBusy(item.id),
         );
@@ -353,6 +382,7 @@ class _ShopScreenState extends State<ShopScreen> {
     required List<AvatarShopStatePackItem> items,
     required AvatarInventory inventory,
     required double currentGold,
+    required bool isOffline,
   }) {
     return GridView.builder(
       itemCount: items.length,
@@ -370,6 +400,8 @@ class _ShopScreenState extends State<ShopScreen> {
         final hasBase = inventory.ownsAvatar(item.avatarId);
         final footer = owned
             ? 'Owned'
+            : isOffline
+            ? 'Online only'
             : !hasBase
             ? 'Need ${AvatarShopCatalog.avatarName(item.avatarId)}'
             : '${formatGoldShort(item.price)} gold';
@@ -385,6 +417,7 @@ class _ShopScreenState extends State<ShopScreen> {
             item: item,
             inventory: inventory,
             currentGold: currentGold,
+            isOffline: isOffline,
           ),
           enabled: !_isBusy(item.id),
         );
@@ -405,10 +438,14 @@ class _ShopScreenState extends State<ShopScreen> {
           builder: (context, inventorySnapshot) {
             final inventory =
                 inventorySnapshot.data ?? AvatarInventory.defaults;
-            return AnimatedBuilder(
-              animation: AppGoldStore.instance,
+            return ListenableBuilder(
+              listenable: Listenable.merge([
+                AppGoldStore.instance,
+                AppConnectivityStore.instance,
+              ]),
               builder: (context, _) {
                 final currentGold = AppGoldStore.instance.preciseGold;
+                final isOffline = AppConnectivityStore.instance.isOffline;
                 final idlePacks = AvatarShopCatalog.statePacks
                     .where((item) => item.state == AvatarVisualState.idle)
                     .toList(growable: false);
@@ -430,67 +467,79 @@ class _ShopScreenState extends State<ShopScreen> {
                     physics: const ClampingScrollPhysics(),
                     padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
                     children: [
-                    _buildSectionHeader(
-                      context,
-                      'Avatars',
-                      'Base avatar collections',
-                    ),
-                    const SizedBox(height: 8),
-                    _buildAvatarGrid(
-                      inventory: inventory,
-                      currentGold: currentGold,
-                    ),
-                    const SizedBox(height: 14),
-                    _buildSectionHeader(
-                      context,
-                      'Avatar State Packs',
-                      'Extra states for owned avatars',
-                    ),
-                    const SizedBox(height: 10),
-                    if (idlePacks.isNotEmpty) ...[
-                      Text(
-                        'Idle Packs',
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w800,
+                      if (isOffline) ...[
+                        const OfflineNotice(
+                          title: 'Shop is read-only',
+                          message:
+                              'Cached avatars and gold are visible, but purchases need an internet connection.',
                         ),
+                        const SizedBox(height: 12),
+                      ],
+                      _buildSectionHeader(
+                        context,
+                        'Avatars',
+                        'Base avatar collections',
                       ),
                       const SizedBox(height: 8),
-                      _buildPackGrid(
-                        items: idlePacks,
+                      _buildAvatarGrid(
                         inventory: inventory,
                         currentGold: currentGold,
+                        isOffline: isOffline,
                       ),
-                      const SizedBox(height: 12),
-                    ],
-                    if (focusedPacks.isNotEmpty) ...[
-                      Text(
-                        'Focused Packs',
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w800,
+                      const SizedBox(height: 14),
+                      _buildSectionHeader(
+                        context,
+                        'Avatar State Packs',
+                        'Extra states for owned avatars',
+                      ),
+                      const SizedBox(height: 10),
+                      if (idlePacks.isNotEmpty) ...[
+                        Text(
+                          'Idle Packs',
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w800,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 8),
-                      _buildPackGrid(
-                        items: focusedPacks,
-                        inventory: inventory,
-                        currentGold: currentGold,
-                      ),
-                      const SizedBox(height: 12),
-                    ],
-                    if (celebratingPacks.isNotEmpty) ...[
-                      Text(
-                        'Celebrating Packs',
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w800,
+                        const SizedBox(height: 8),
+                        _buildPackGrid(
+                          items: idlePacks,
+                          inventory: inventory,
+                          currentGold: currentGold,
+                          isOffline: isOffline,
                         ),
-                      ),
-                      const SizedBox(height: 8),
-                      _buildPackGrid(
-                        items: celebratingPacks,
-                        inventory: inventory,
-                        currentGold: currentGold,
-                      ),
-                    ],
+                        const SizedBox(height: 12),
+                      ],
+                      if (focusedPacks.isNotEmpty) ...[
+                        Text(
+                          'Focused Packs',
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        _buildPackGrid(
+                          items: focusedPacks,
+                          inventory: inventory,
+                          currentGold: currentGold,
+                          isOffline: isOffline,
+                        ),
+                        const SizedBox(height: 12),
+                      ],
+                      if (celebratingPacks.isNotEmpty) ...[
+                        Text(
+                          'Celebrating Packs',
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        _buildPackGrid(
+                          items: celebratingPacks,
+                          inventory: inventory,
+                          currentGold: currentGold,
+                          isOffline: isOffline,
+                        ),
+                      ],
                     ],
                   ),
                 );
