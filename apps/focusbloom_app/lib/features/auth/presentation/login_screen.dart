@@ -2,11 +2,16 @@ import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 import '../../../shared/auth/password_validation.dart';
+import '../../../shared/data/auth_password_service.dart';
 import '../../../shared/data/history_service.dart';
 import '../../../shared/data/user_gold_service.dart';
 import '../../../shared/data/user_settings_service.dart';
+import '../../../shared/presentation/widgets/auth_email_field.dart';
+import '../../../shared/presentation/widgets/auth_message_text.dart';
 import '../../../shared/presentation/widgets/auth_password_field.dart';
 import '../../../shared/presentation/widgets/auth_screen_shell.dart';
+import '../../../shared/presentation/widgets/auth_submit_button.dart';
+import '../../../shared/presentation/widgets/forgot_password_dialog.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -29,19 +34,6 @@ class _LoginScreenState extends State<LoginScreen> {
     _emailController.dispose();
     _passwordController.dispose();
     super.dispose();
-  }
-
-  String? _validateEmail(String? value) {
-    final email = value?.trim() ?? '';
-    if (email.isEmpty) {
-      return 'Email is required';
-    }
-
-    final emailRegex = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
-    if (!emailRegex.hasMatch(email)) {
-      return 'Please enter a valid email address';
-    }
-    return null;
   }
 
   Future<void> _onLoginPressed() async {
@@ -76,6 +68,7 @@ class _LoginScreenState extends State<LoginScreen> {
         await UserSettingsService.instance.ensureAndLoadForUser(
           credential.user?.uid,
         );
+        await AuthPasswordService.instance.sendVerificationEmail();
       } else {
         final credential = await FirebaseAuth.instance
             .signInWithEmailAndPassword(email: email, password: password);
@@ -116,10 +109,16 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
+  Future<void> _openForgotPassword() async {
+    await showDialog<void>(
+      context: context,
+      builder: (_) =>
+          ForgotPasswordDialog(initialEmail: _emailController.text.trim()),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
     return AuthScreenShell(
       child: Form(
         key: _formKey,
@@ -127,19 +126,10 @@ class _LoginScreenState extends State<LoginScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            TextFormField(
-              key: const Key('login_email_field'),
+            AuthEmailField(
+              fieldKey: const Key('login_email_field'),
               controller: _emailController,
-              keyboardType: TextInputType.emailAddress,
               textInputAction: TextInputAction.next,
-              autofillHints: const [AutofillHints.email],
-              decoration: const InputDecoration(
-                labelText: 'Email',
-                hintText: 'name@example.com',
-                prefixIcon: Icon(Icons.mail_outline),
-                border: OutlineInputBorder(),
-              ),
-              validator: _validateEmail,
             ),
             const SizedBox(height: 16),
             AuthPasswordField(
@@ -150,43 +140,37 @@ class _LoginScreenState extends State<LoginScreen> {
               onFieldSubmitted: (_) => _onLoginPressed(),
               validator: validatePassword,
             ),
-            const SizedBox(height: 22),
-            FilledButton(
-              key: const Key('login_button'),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                key: const Key('forgot_password_button'),
+                onPressed: _isSubmitting ? null : _openForgotPassword,
+                child: const Text('Forgot password?'),
+              ),
+            ),
+            const SizedBox(height: 12),
+            AuthSubmitButton(
+              buttonKey: const Key('login_button'),
               onPressed: _isSubmitting ? null : _onLoginPressed,
-              child: _isSubmitting && _activeAction == _AuthAction.login
-                  ? const SizedBox(
-                      height: 20,
-                      width: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2.2),
-                    )
-                  : const Text('Login'),
+              isLoading: _isSubmitting && _activeAction == _AuthAction.login,
+              label: 'Login',
             ),
             const SizedBox(height: 10),
-            OutlinedButton(
-              key: const Key('sign_up_button'),
+            AuthSubmitButton(
+              buttonKey: const Key('sign_up_button'),
               onPressed: _isSubmitting ? null : _onSignUpPressed,
-              child: _isSubmitting && _activeAction == _AuthAction.signUp
-                  ? const SizedBox(
-                      height: 20,
-                      width: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2.2),
-                    )
-                  : const Text('Sign Up'),
+              isLoading: _isSubmitting && _activeAction == _AuthAction.signUp,
+              outlined: true,
+              label: 'Sign Up',
             ),
             if (_authMessage != null) ...[
               const SizedBox(height: 12),
-              Text(
-                _authMessage!,
+              AuthMessageText(
                 key: const Key('auth_message'),
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color:
-                      _authMessage == 'Login successful.' ||
-                          _authMessage == 'Sign up successful.'
-                      ? theme.colorScheme.primary
-                      : theme.colorScheme.error,
-                ),
-                textAlign: TextAlign.center,
+                message: _authMessage!,
+                isSuccess:
+                    _authMessage == 'Login successful.' ||
+                    _authMessage == 'Sign up successful.',
               ),
             ],
           ],
