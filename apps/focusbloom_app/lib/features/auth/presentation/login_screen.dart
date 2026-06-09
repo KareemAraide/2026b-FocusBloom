@@ -12,6 +12,8 @@ import '../../../shared/presentation/widgets/auth_password_field.dart';
 import '../../../shared/presentation/widgets/auth_screen_shell.dart';
 import '../../../shared/presentation/widgets/auth_submit_button.dart';
 import '../../../shared/presentation/widgets/forgot_password_dialog.dart';
+import '../../../shared/presentation/widgets/offline_notice.dart';
+import '../../../shared/state/app_connectivity_store.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -49,6 +51,17 @@ class _LoginScreenState extends State<LoginScreen> {
     if (!isValid) return;
 
     FocusScope.of(context).unfocus();
+    final isOnline = await AppConnectivityStore.instance.refreshNow();
+    if (!isOnline) {
+      if (!mounted) return;
+      setState(() {
+        _authMessage = isSignUp
+            ? 'Sign up requires an internet connection.'
+            : 'Login requires an internet connection.';
+      });
+      return;
+    }
+
     setState(() {
       _isSubmitting = true;
       _activeAction = isSignUp ? _AuthAction.signUp : _AuthAction.login;
@@ -110,6 +123,15 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _openForgotPassword() async {
+    final isOnline = await AppConnectivityStore.instance.refreshNow();
+    if (!isOnline) {
+      if (!mounted) return;
+      setState(() {
+        _authMessage = 'Password reset requires an internet connection.';
+      });
+      return;
+    }
+    if (!mounted) return;
     await showDialog<void>(
       context: context,
       builder: (_) =>
@@ -119,63 +141,84 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return AuthScreenShell(
-      child: Form(
-        key: _formKey,
-        autovalidateMode: AutovalidateMode.onUserInteraction,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            AuthEmailField(
-              fieldKey: const Key('login_email_field'),
-              controller: _emailController,
-              textInputAction: TextInputAction.next,
+    return AnimatedBuilder(
+      animation: AppConnectivityStore.instance,
+      builder: (context, _) {
+        final isOffline = AppConnectivityStore.instance.isOffline;
+        return AuthScreenShell(
+          child: Form(
+            key: _formKey,
+            autovalidateMode: AutovalidateMode.onUserInteraction,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (isOffline) ...[
+                  const OfflineNotice(
+                    message:
+                        'Login and sign up need an internet connection. Already signed-in users can keep using offline-capable features.',
+                  ),
+                  const SizedBox(height: 16),
+                ],
+                AuthEmailField(
+                  fieldKey: const Key('login_email_field'),
+                  controller: _emailController,
+                  textInputAction: TextInputAction.next,
+                ),
+                const SizedBox(height: 16),
+                AuthPasswordField(
+                  fieldKey: const Key('login_password_field'),
+                  controller: _passwordController,
+                  labelText: 'Password',
+                  textInputAction: TextInputAction.done,
+                  onFieldSubmitted: (_) => _onLoginPressed(),
+                  validator: validatePassword,
+                ),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    key: const Key('forgot_password_button'),
+                    onPressed: _isSubmitting || isOffline
+                        ? null
+                        : _openForgotPassword,
+                    child: const Text('Forgot password?'),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                AuthSubmitButton(
+                  buttonKey: const Key('login_button'),
+                  onPressed: _isSubmitting || isOffline
+                      ? null
+                      : _onLoginPressed,
+                  isLoading:
+                      _isSubmitting && _activeAction == _AuthAction.login,
+                  label: 'Login',
+                ),
+                const SizedBox(height: 10),
+                AuthSubmitButton(
+                  buttonKey: const Key('sign_up_button'),
+                  onPressed: _isSubmitting || isOffline
+                      ? null
+                      : _onSignUpPressed,
+                  isLoading:
+                      _isSubmitting && _activeAction == _AuthAction.signUp,
+                  outlined: true,
+                  label: 'Sign Up',
+                ),
+                if (_authMessage != null) ...[
+                  const SizedBox(height: 12),
+                  AuthMessageText(
+                    key: const Key('auth_message'),
+                    message: _authMessage!,
+                    isSuccess:
+                        _authMessage == 'Login successful.' ||
+                        _authMessage == 'Sign up successful.',
+                  ),
+                ],
+              ],
             ),
-            const SizedBox(height: 16),
-            AuthPasswordField(
-              fieldKey: const Key('login_password_field'),
-              controller: _passwordController,
-              labelText: 'Password',
-              textInputAction: TextInputAction.done,
-              onFieldSubmitted: (_) => _onLoginPressed(),
-              validator: validatePassword,
-            ),
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton(
-                key: const Key('forgot_password_button'),
-                onPressed: _isSubmitting ? null : _openForgotPassword,
-                child: const Text('Forgot password?'),
-              ),
-            ),
-            const SizedBox(height: 12),
-            AuthSubmitButton(
-              buttonKey: const Key('login_button'),
-              onPressed: _isSubmitting ? null : _onLoginPressed,
-              isLoading: _isSubmitting && _activeAction == _AuthAction.login,
-              label: 'Login',
-            ),
-            const SizedBox(height: 10),
-            AuthSubmitButton(
-              buttonKey: const Key('sign_up_button'),
-              onPressed: _isSubmitting ? null : _onSignUpPressed,
-              isLoading: _isSubmitting && _activeAction == _AuthAction.signUp,
-              outlined: true,
-              label: 'Sign Up',
-            ),
-            if (_authMessage != null) ...[
-              const SizedBox(height: 12),
-              AuthMessageText(
-                key: const Key('auth_message'),
-                message: _authMessage!,
-                isSuccess:
-                    _authMessage == 'Login successful.' ||
-                    _authMessage == 'Sign up successful.',
-              ),
-            ],
-          ],
-        ),
-      ),
+          ),
+        );
+      },
     );
   }
 }

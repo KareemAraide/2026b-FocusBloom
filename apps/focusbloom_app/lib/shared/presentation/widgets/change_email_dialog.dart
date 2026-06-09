@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../../auth/password_validation.dart';
 import '../../data/auth_password_service.dart';
+import '../../state/app_connectivity_store.dart';
 import 'auth_dialog_shell.dart';
 import 'auth_email_field.dart';
 import 'auth_message_text.dart';
@@ -36,6 +37,15 @@ class _ChangeEmailDialogState extends State<ChangeEmailDialog> {
     if (!isValid) return;
 
     FocusScope.of(context).unfocus();
+    final isOnline = await AppConnectivityStore.instance.refreshNow();
+    if (!isOnline) {
+      setState(() {
+        _message = 'Changing email requires an internet connection.';
+        _isSuccess = false;
+      });
+      return;
+    }
+
     setState(() {
       _isSubmitting = true;
       _message = null;

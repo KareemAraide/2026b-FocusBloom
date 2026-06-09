@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../../auth/password_validation.dart';
 import '../../data/auth_password_service.dart';
+import '../../state/app_connectivity_store.dart';
 import 'auth_dialog_shell.dart';
 import 'auth_message_text.dart';
 import 'auth_password_field.dart';
@@ -34,6 +35,14 @@ class _ChangePasswordDialogState extends State<ChangePasswordDialog> {
     if (!isValid) return;
 
     FocusScope.of(context).unfocus();
+    final isOnline = await AppConnectivityStore.instance.refreshNow();
+    if (!isOnline) {
+      setState(() {
+        _errorMessage = 'Changing password requires an internet connection.';
+      });
+      return;
+    }
+
     setState(() {
       _isSubmitting = true;
       _errorMessage = null;

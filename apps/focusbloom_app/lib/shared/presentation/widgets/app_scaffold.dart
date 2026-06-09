@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../navigation/app_routes.dart';
+import '../../state/app_connectivity_store.dart';
 import '../../state/app_gold_store.dart';
 import 'app_drawer.dart';
 
@@ -55,6 +56,22 @@ class AppScaffold extends StatelessWidget {
       );
     }
 
+    Widget offlineChip() {
+      return Padding(
+        padding: const EdgeInsets.only(right: 8),
+        child: Tooltip(
+          message: 'Offline. Online-only features are unavailable.',
+          child: Chip(
+            avatar: const Icon(Icons.cloud_off_outlined, size: 18),
+            label: const Text('Offline'),
+            backgroundColor: theme.colorScheme.errorContainer,
+            labelStyle: TextStyle(color: theme.colorScheme.onErrorContainer),
+            side: BorderSide(color: theme.colorScheme.error),
+          ),
+        ),
+      );
+    }
+
     return PopScope(
       canPop: isHome || !lockNavigation,
       onPopInvokedWithResult: (didPop, result) {
@@ -81,6 +98,15 @@ class AppScaffold extends StatelessWidget {
           centerTitle: true,
           title: Text(title),
           actions: [
+            AnimatedBuilder(
+              animation: AppConnectivityStore.instance,
+              builder: (context, child) {
+                if (AppConnectivityStore.instance.isOnline) {
+                  return const SizedBox.shrink();
+                }
+                return offlineChip();
+              },
+            ),
             if (goldAmount != null)
               goldChip(goldAmount!)
             else
