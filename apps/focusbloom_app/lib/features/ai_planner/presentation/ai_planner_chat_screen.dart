@@ -4,11 +4,15 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 
 import '../../../shared/data/category_service.dart';
+import '../../../shared/data/task_service.dart';
 import '../../../shared/models/app_settings.dart';
 import '../../../shared/models/task_category.dart';
 import '../../../shared/navigation/app_routes.dart';
 import '../../../shared/presentation/widgets/app_scaffold.dart';
+import '../../../shared/presentation/widgets/offline_notice.dart';
 import '../../../shared/state/app_settings_store.dart';
+import '../../../shared/state/app_connectivity_store.dart';
+import '../../calendar/presentation/task_editor_dialog.dart';
 import '../models/ai_plan_draft_item.dart';
 import 'ai_plan_draft_screen.dart';
 
@@ -263,6 +267,13 @@ class _AiPlannerChatScreenState extends State<AiPlannerChatScreen> {
   }
 
   Future<void> _generatePlan() async {
+    if (AppConnectivityStore.instance.isOffline) {
+      _showMessage(
+        'Plan with AI requires an internet connection.',
+        isError: true,
+      );
+      return;
+    }
     if (!_isReadyToSubmit) {
       _showMessage('Finish the chat prompts first.', isError: true);
       return;
@@ -304,6 +315,22 @@ class _AiPlannerChatScreenState extends State<AiPlannerChatScreen> {
           _isGenerating = false;
         });
       }
+    }
+  }
+
+  Future<void> _openManualTask() async {
+    final draft = await showTaskEditorDialog(
+      context: context,
+      initialStartAt: DateTime.now(),
+    );
+    if (draft == null) return;
+    try {
+      await TaskService.instance.createTask(draft);
+      if (!mounted) return;
+      _showMessage('Task created.');
+    } catch (_) {
+      if (!mounted) return;
+      _showMessage('Could not create task.', isError: true);
     }
   }
 
@@ -563,69 +590,94 @@ class _AiPlannerChatScreenState extends State<AiPlannerChatScreen> {
       currentRoute: AppRoutes.aiPlanner,
       popToRootOnBack: false,
       body: SafeArea(
-        child: Column(
-          children: [
-            Expanded(
-              child: ListView.builder(
-                controller: _scrollController,
-                padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-                itemCount: _messages.length,
-                itemBuilder: (context, index) {
-                  final msg = _messages[index];
-                  return Align(
-                    alignment: msg.isUser
-                        ? Alignment.centerRight
-                        : Alignment.centerLeft,
-                    child: Container(
-                      margin: const EdgeInsets.symmetric(vertical: 5),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 10,
-                      ),
-                      constraints: const BoxConstraints(maxWidth: 320),
-                      decoration: BoxDecoration(
-                        color: msg.isUser
-                            ? theme.colorScheme.primaryContainer
-                            : theme.colorScheme.surfaceContainerHigh,
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      child: Text(msg.text),
-                    ),
-                  );
-                },
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-              child: Row(
+        child: AnimatedBuilder(
+          animation: AppConnectivityStore.instance,
+          builder: (context, _) {
+            if (AppConnectivityStore.instance.isOffline) {
+              return ListView(
+                padding: const EdgeInsets.all(16),
                 children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _composerController,
-                      minLines: 1,
-                      maxLines: 3,
-                      textInputAction: TextInputAction.send,
-                      onSubmitted: (_) => _sendMessage(),
-                      decoration: const InputDecoration(
-                        hintText: 'Type your message...',
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
+                  const OfflineNotice(
+                    title: 'Plan with AI unavailable',
+                    message:
+                        'AI planning needs an internet connection. You can still create tasks manually while offline.',
+                    icon: Icons.auto_awesome_outlined,
                   ),
-                  const SizedBox(width: 8),
-                  IconButton.filled(
-                    onPressed: () => _sendMessage(),
-                    icon: const Icon(Icons.send_rounded),
+                  const SizedBox(height: 12),
+                  FilledButton.icon(
+                    onPressed: _openManualTask,
+                    icon: const Icon(Icons.add_task_outlined),
+                    label: const Text('Create Task Manually'),
                   ),
                 ],
-              ),
-            ),
-            if (_isGenerating)
-              const Padding(
-                padding: EdgeInsets.fromLTRB(12, 0, 12, 12),
-                child: LinearProgressIndicator(),
-              ),
-          ],
+              );
+            }
+
+            return Column(
+              children: [
+                Expanded(
+                  child: ListView.builder(
+                    controller: _scrollController,
+                    padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                    itemCount: _messages.length,
+                    itemBuilder: (context, index) {
+                      final msg = _messages[index];
+                      return Align(
+                        alignment: msg.isUser
+                            ? Alignment.centerRight
+                            : Alignment.centerLeft,
+                        child: Container(
+                          margin: const EdgeInsets.symmetric(vertical: 5),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 10,
+                          ),
+                          constraints: const BoxConstraints(maxWidth: 320),
+                          decoration: BoxDecoration(
+                            color: msg.isUser
+                                ? theme.colorScheme.primaryContainer
+                                : theme.colorScheme.surfaceContainerHigh,
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: Text(msg.text),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _composerController,
+                          minLines: 1,
+                          maxLines: 3,
+                          textInputAction: TextInputAction.send,
+                          onSubmitted: (_) => _sendMessage(),
+                          decoration: const InputDecoration(
+                            hintText: 'Type your message...',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      IconButton.filled(
+                        onPressed: () => _sendMessage(),
+                        icon: const Icon(Icons.send_rounded),
+                      ),
+                    ],
+                  ),
+                ),
+                if (_isGenerating)
+                  const Padding(
+                    padding: EdgeInsets.fromLTRB(12, 0, 12, 12),
+                    child: LinearProgressIndicator(),
+                  ),
+              ],
+            );
+          },
         ),
       ),
     );

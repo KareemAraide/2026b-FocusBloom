@@ -21,6 +21,7 @@ import '../shared/models/timer_launch_request.dart';
 import '../shared/navigation/app_route_observer.dart';
 import '../shared/navigation/app_routes.dart';
 import '../shared/platform/focus_mode_platform_service.dart';
+import '../shared/state/app_connectivity_store.dart';
 import '../shared/state/app_gold_store.dart';
 import '../shared/state/app_settings_store.dart';
 import '../shared/state/focus_mode_store.dart';
@@ -189,14 +190,32 @@ class _AuthSessionGateState extends State<AuthSessionGate> {
   Future<bool>? _landingDecisionFuture;
   bool _clearedForSignedOut = false;
   int _verificationRefreshKey = 0;
+  bool _wasOnline = AppConnectivityStore.instance.isOnline;
 
   @override
   void initState() {
     super.initState();
+    AppConnectivityStore.instance.addListener(_onConnectivityChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _runStartupSessionCheck();
     });
+  }
+
+  @override
+  void dispose() {
+    AppConnectivityStore.instance.removeListener(_onConnectivityChanged);
+    super.dispose();
+  }
+
+  void _onConnectivityChanged() {
+    final isOnline = AppConnectivityStore.instance.isOnline;
+    final reconnected = !_wasOnline && isOnline;
+    _wasOnline = isOnline;
+    if (!reconnected) return;
+    final user = widget.currentUserGetter();
+    if (user == null || !user.emailVerified) return;
+    unawaited(_prepareSignedInUser(user.uid));
   }
 
   Future<void> _runStartupSessionCheck() async {
@@ -230,6 +249,10 @@ class _AuthSessionGateState extends State<AuthSessionGate> {
   }
 
   Future<bool> _validateCurrentSession(User user) async {
+    final online = await AppConnectivityStore.instance.refreshNow();
+    if (!online) {
+      return true;
+    }
     try {
       await user.reload();
       return widget.currentUserGetter() != null;
