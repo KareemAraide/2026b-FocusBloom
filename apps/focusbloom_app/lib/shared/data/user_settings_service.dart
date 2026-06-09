@@ -173,7 +173,9 @@ class UserSettingsService {
     }
     if (before.defaultAiPlanSessionSeconds !=
             after.defaultAiPlanSessionSeconds ||
-        before.defaultAiPlanBreakSeconds != after.defaultAiPlanBreakSeconds) {
+        before.defaultAiPlanBreakSeconds != after.defaultAiPlanBreakSeconds ||
+        before.defaultAiPlanPersonalPreference !=
+            after.defaultAiPlanPersonalPreference) {
       changes.add('AI plan defaults');
     }
     if (before.defaultHomeFeedShowAllTasks !=

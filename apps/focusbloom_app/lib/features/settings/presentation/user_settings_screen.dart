@@ -67,7 +67,7 @@ extension _SettingsSectionX on _SettingsSection {
     _SettingsSection.timerDefaults => 'Standalone timer default duration.',
     _SettingsSection.taskDefaults => 'Task timer and task list defaults.',
     _SettingsSection.historyDefaults => 'Default history view filter.',
-    _SettingsSection.aiDefaults => 'Preferred AI work and break durations.',
+    _SettingsSection.aiDefaults => 'Preferred AI planning context.',
     _SettingsSection.homeFeedDefaults => 'Home task feed display rules.',
     _SettingsSection.avatar => 'Equipped avatar and state variants.',
   };
@@ -116,6 +116,7 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
   late final TextEditingController _aiBreakHoursController;
   late final TextEditingController _aiBreakMinutesController;
   late final TextEditingController _aiBreakSecondsController;
+  late final TextEditingController _aiPreferenceController;
   late final TextEditingController _homeFeedUpcomingDaysController;
   late final TextEditingController _redController;
   late final TextEditingController _greenController;
@@ -142,6 +143,7 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
     _aiBreakHoursController = TextEditingController();
     _aiBreakMinutesController = TextEditingController();
     _aiBreakSecondsController = TextEditingController();
+    _aiPreferenceController = TextEditingController();
     _homeFeedUpcomingDaysController = TextEditingController();
     _redController = TextEditingController();
     _greenController = TextEditingController();
@@ -169,6 +171,7 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
     _aiBreakHoursController.dispose();
     _aiBreakMinutesController.dispose();
     _aiBreakSecondsController.dispose();
+    _aiPreferenceController.dispose();
     _homeFeedUpcomingDaysController.dispose();
     _redController.dispose();
     _greenController.dispose();
@@ -226,6 +229,7 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
       minutesController: _aiBreakMinutesController,
       secondsController: _aiBreakSecondsController,
     );
+    _aiPreferenceController.text = settings.defaultAiPlanPersonalPreference;
     final color = settings.resolvedSeedColor;
 
     _selectedCustomColor = color;
@@ -581,6 +585,7 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
       defaultFocusModeBlockedApps: _defaultFocusBlockedApps,
       defaultAiPlanSessionSeconds: aiSessionSeconds,
       defaultAiPlanBreakSeconds: aiBreakSeconds,
+      defaultAiPlanPersonalPreference: _aiPreferenceController.text.trim(),
       defaultHomeFeedShowAllTasks: _defaultHomeFeedShowAllTasks,
       defaultHomeFeedUpcomingDays: _defaultHomeFeedShowAllTasks
           ? current.defaultHomeFeedUpcomingDays
@@ -1269,6 +1274,22 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
                               hoursController: _aiBreakHoursController,
                               minutesController: _aiBreakMinutesController,
                               secondsController: _aiBreakSecondsController,
+                            ),
+                          if (activeSection == _SettingsSection.aiDefaults)
+                            const SizedBox(height: 16),
+                          if (activeSection == _SettingsSection.aiDefaults)
+                            TextField(
+                              controller: _aiPreferenceController,
+                              minLines: 2,
+                              maxLines: 4,
+                              textInputAction: TextInputAction.newline,
+                              decoration: const InputDecoration(
+                                labelText: 'Personal Preference',
+                                hintText:
+                                    'Example: Keep tasks short and add review time.',
+                                border: OutlineInputBorder(),
+                              ),
+                              onChanged: (_) => _scheduleAutoSave(),
                             ),
                           if (activeSection ==
                               _SettingsSection.homeFeedDefaults)
