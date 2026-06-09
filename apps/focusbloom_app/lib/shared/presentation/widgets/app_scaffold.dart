@@ -13,7 +13,10 @@ class AppScaffold extends StatelessWidget {
     this.goldAmount,
     this.popToRootOnBack = true,
     this.lockNavigation = false,
-    this.lockNavigationMessage = 'Stop the active timer before leaving this page.',
+    this.lockNavigationMessage =
+        'Stop the active timer before leaving this page.',
+    this.onBlockedBack,
+    this.onSelectedDrawerRouteTap,
   });
 
   final String title;
@@ -23,6 +26,8 @@ class AppScaffold extends StatelessWidget {
   final bool popToRootOnBack;
   final bool lockNavigation;
   final String lockNavigationMessage;
+  final VoidCallback? onBlockedBack;
+  final ValueChanged<String>? onSelectedDrawerRouteTap;
 
   String _formatGold(int amount) {
     final isNegative = amount < 0;
@@ -54,10 +59,15 @@ class AppScaffold extends StatelessWidget {
       canPop: isHome || !lockNavigation,
       onPopInvokedWithResult: (didPop, result) {
         if (didPop || isHome) return;
+        final blockedBackHandler = onBlockedBack;
+        if (blockedBackHandler != null) {
+          blockedBackHandler();
+          return;
+        }
         if (lockNavigation) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(lockNavigationMessage)),
-          );
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(SnackBar(content: Text(lockNavigationMessage)));
           return;
         }
         if (popToRootOnBack) {
@@ -82,7 +92,12 @@ class AppScaffold extends StatelessWidget {
               ),
           ],
         ),
-        drawer: lockNavigation ? null : AppDrawer(currentRoute: currentRoute),
+        drawer: lockNavigation
+            ? null
+            : AppDrawer(
+                currentRoute: currentRoute,
+                onSelectedRouteTap: onSelectedDrawerRouteTap,
+              ),
         body: body,
       ),
     );
