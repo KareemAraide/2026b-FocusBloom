@@ -18,6 +18,7 @@ import '../../../shared/models/task_list_filter.dart';
 import '../../../shared/navigation/app_routes.dart';
 import '../../../shared/presentation/widgets/app_scaffold.dart';
 import '../../../shared/presentation/widgets/avatar_square_tile.dart';
+import '../../../shared/presentation/widgets/change_email_dialog.dart';
 import '../../../shared/presentation/widgets/change_password_dialog.dart';
 import '../../../shared/presentation/widgets/filter_dropdowns.dart';
 import '../../../shared/presentation/widgets/focus_mode_settings_dialog.dart';
@@ -172,11 +173,11 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
       minutesController: _aiBreakMinutesController,
       secondsController: _aiBreakSecondsController,
     );
-      final color = settings.resolvedSeedColor;
+    final color = settings.resolvedSeedColor;
 
-  _selectedCustomColor = color;
+    _selectedCustomColor = color;
 
-  _setRgbFromColor(color);
+    _setRgbFromColor(color);
   }
 
   void _setDuration(
@@ -571,6 +572,13 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
     _showMessage('Password changed successfully.');
   }
 
+  Future<void> _changeEmail() async {
+    await showDialog<void>(
+      context: context,
+      builder: (_) => const ChangeEmailDialog(),
+    );
+  }
+
   Future<void> _logout() async {
     await HistoryService.instance.logSessionEvent(
       action: 'logout',
@@ -747,6 +755,12 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
                               label: const Text('Change Password'),
                             ),
                             const SizedBox(height: 8),
+                            OutlinedButton.icon(
+                              onPressed: _changeEmail,
+                              icon: const Icon(Icons.alternate_email_outlined),
+                              label: const Text('Change Email'),
+                            ),
+                            const SizedBox(height: 8),
                             FilledButton.icon(
                               key: const Key('logout_button'),
                               onPressed: _logout,
@@ -776,14 +790,20 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
                             );
 
                             final filteredApps = _appSearchQuery.trim().isEmpty
-                                ? availableApps.where(
-                                    (app) => draft.blockedApps.contains(app.id),
-                                  ).toList()
-                                : availableApps.where(
-                                    (app) => app.label.toLowerCase().contains(
-                                      _appSearchQuery.toLowerCase(),
-                                    ),
-                                  ).toList();
+                                ? availableApps
+                                      .where(
+                                        (app) =>
+                                            draft.blockedApps.contains(app.id),
+                                      )
+                                      .toList()
+                                : availableApps
+                                      .where(
+                                        (app) =>
+                                            app.label.toLowerCase().contains(
+                                              _appSearchQuery.toLowerCase(),
+                                            ),
+                                      )
+                                      .toList();
                             return Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
@@ -791,10 +811,9 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
                                   'Focus Mode Defaults',
                                   style: theme.textTheme.titleMedium,
                                 ),
-                                
+
                                 const SizedBox(height: 10),
                                 const SizedBox(height: 10),
-                               
 
                                 const SizedBox(height: 10),
                                 FocusModeSettingsSection(
@@ -824,7 +843,6 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
                                       _defaultFocusBlockedApps =
                                           next.blockedApps;
                                     });
-                                    
                                   },
                                   onOpenDoNotDisturbSettings: () async {
                                     await store
@@ -844,17 +862,18 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
                                   },
                                   onPermissionWarning: _showCenteredWarning,
                                   onSelectAll: () {
-  setState(() {
-    _defaultFocusBlockedApps =
-        availableApps.map((app) => app.id).toSet();
-  });
-},
+                                    setState(() {
+                                      _defaultFocusBlockedApps = availableApps
+                                          .map((app) => app.id)
+                                          .toSet();
+                                    });
+                                  },
 
-onClearAll: () {
-  setState(() {
-    _defaultFocusBlockedApps.clear();
-  });
-},
+                                  onClearAll: () {
+                                    setState(() {
+                                      _defaultFocusBlockedApps.clear();
+                                    });
+                                  },
                                 ),
                               ],
                             );
@@ -916,28 +935,28 @@ onClearAll: () {
                                 setState(() {
                                   _palette = value;
                                   if (_palette != AppPaletteSetting.custom) {
-  _selectedCustomColor = _palette.seedColor;
-  _setRgbFromColor(_palette.seedColor);
-}
+                                    _selectedCustomColor = _palette.seedColor;
+                                    _setRgbFromColor(_palette.seedColor);
+                                  }
                                 });
                               },
                             ),
                             if (_palette == AppPaletteSetting.custom) ...[
-                                const SizedBox(height: 10),
+                              const SizedBox(height: 10),
 
-                                ColorPicker(
-                                  pickerColor: _selectedCustomColor,
-                                 onColorChanged: (Color color) {
-  setState(() {
-    _selectedCustomColor = color;
-    _setRgbFromColor(color);
-  });
-},
-                                  enableAlpha: false,
-                                  displayThumbColor: true,
-                                  pickerAreaHeightPercent: 0.8,
-                                ),
-                              ],
+                              ColorPicker(
+                                pickerColor: _selectedCustomColor,
+                                onColorChanged: (Color color) {
+                                  setState(() {
+                                    _selectedCustomColor = color;
+                                    _setRgbFromColor(color);
+                                  });
+                                },
+                                enableAlpha: false,
+                                displayThumbColor: true,
+                                pickerAreaHeightPercent: 0.8,
+                              ),
+                            ],
                           ],
                         ),
                       ),
