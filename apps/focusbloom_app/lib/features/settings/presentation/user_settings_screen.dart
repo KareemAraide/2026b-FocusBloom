@@ -881,17 +881,17 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
                                   },
                                   onPermissionWarning: _showCenteredWarning,
                                   onSelectAll: () {
-  setState(() {
-    _defaultFocusBlockedApps =
-        availableApps.map((app) => app.id).toSet();
-  });
-},
+                                  setState(() {
+                                    _defaultFocusBlockedApps =
+                                        availableApps.map((app) => app.id).toSet();
+                                  });
+                                },
 
-onClearAll: () {
-  setState(() {
-    _defaultFocusBlockedApps.clear();
-  });
-},
+                                onClearAll: () {
+                                  setState(() {
+                                    _defaultFocusBlockedApps.clear();
+                                  });
+                                },
                                 ),
                               ],
                             );
