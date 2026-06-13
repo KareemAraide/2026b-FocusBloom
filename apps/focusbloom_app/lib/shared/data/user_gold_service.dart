@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'dart:async';
 
+import '../state/app_connectivity_store.dart';
 import '../state/app_gold_store.dart';
 
 class UserGoldService {
@@ -62,7 +63,9 @@ class UserGoldService {
       }
       startGoldSync(uid);
     } catch (_) {
-      AppGoldStore.instance.setGold(0);
+      if (AppConnectivityStore.instance.isOnline) {
+        AppGoldStore.instance.setGold(0);
+      }
     }
   }
 
@@ -102,16 +105,41 @@ class UserGoldService {
   Future<double> addGold(double amount) async {
     if (amount <= 0) return 0;
     AppGoldStore.instance.addGold(amount);
-    await persistCurrentUserGold();
+    unawaited(incrementCurrentUserGold(amount));
     return amount;
   }
 
   Future<bool> spendGold(double amount) async {
     if (amount <= 0) return true;
-    final success = AppGoldStore.instance.spendGold(amount);
-    if (!success) return false;
-    await persistCurrentUserGold();
-    return true;
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null || uid.isEmpty) return false;
+    final online = await AppConnectivityStore.instance.refreshNow();
+    if (!online) return false;
+    final currentEmail = FirebaseAuth.instance.currentUser?.email;
+
+    try {
+      final newBalance = await FirebaseFirestore.instance
+          .runTransaction<double>((transaction) async {
+            final userRef = _users.doc(uid);
+            final snapshot = await transaction.get(userRef);
+            final rawGold = snapshot.data()?['gold'];
+            final currentGold = rawGold is num ? rawGold.toDouble() : 0.0;
+            if (currentGold + 1e-9 < amount) return -1;
+            final nextGold = currentGold - amount;
+            transaction.set(userRef, {
+              'uid': uid,
+              'email': currentEmail,
+              'gold': nextGold,
+              'updatedAt': FieldValue.serverTimestamp(),
+            }, SetOptions(merge: true));
+            return nextGold;
+          });
+      if (newBalance < 0) return false;
+      AppGoldStore.instance.setGold(newBalance);
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<void> persistCurrentUserGold() async {
@@ -128,6 +156,37 @@ class UserGoldService {
       }, SetOptions(merge: true));
     } catch (_) {
       // Keep local gold even when persistence fails temporarily.
+    }
+  }
+
+  Future<void> incrementCurrentUserGold(double amount) async {
+    if (amount <= 0) return;
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null || uid.isEmpty) return;
+    final currentEmail = FirebaseAuth.instance.currentUser?.email;
+
+    try {
+      await _users.doc(uid).set({
+        'uid': uid,
+        'email': currentEmail,
+        'gold': FieldValue.increment(amount),
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+    } catch (_) {
+      // Keep local gold even when persistence fails temporarily.
+    }
+  }
+
+  Future<void> refreshCurrentUserGold() async {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null || uid.isEmpty) return;
+    try {
+      final snapshot = await _users.doc(uid).get();
+      final rawGold = snapshot.data()?['gold'];
+      final gold = rawGold is num ? rawGold.toDouble() : 0.0;
+      AppGoldStore.instance.setGold(gold);
+    } catch (_) {
+      // Keep the current local value when refresh is unavailable.
     }
   }
 }

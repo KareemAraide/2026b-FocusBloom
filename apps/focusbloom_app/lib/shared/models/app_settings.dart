@@ -53,7 +53,7 @@ extension AppPaletteSettingX on AppPaletteSetting {
     AppPaletteSetting.purple => 'Purple',
     AppPaletteSetting.pink => 'Pink',
     AppPaletteSetting.orange => 'Orange',
-    AppPaletteSetting.custom => 'Custom (RGB)',
+    AppPaletteSetting.custom => 'Custom',
   };
 
   Color get seedColor => switch (this) {
@@ -124,6 +124,7 @@ class AppSettings {
     required this.defaultFocusModeBlockedApps,
     required this.defaultAiPlanSessionSeconds,
     required this.defaultAiPlanBreakSeconds,
+    required this.defaultAiPlanPersonalPreference,
     required this.defaultHomeFeedShowAllTasks,
     required this.defaultHomeFeedUpcomingDays,
     required this.defaultHomeFeedShowCompletedToday,
@@ -154,6 +155,7 @@ class AppSettings {
     defaultFocusModeBlockedApps: <String>{},
     defaultAiPlanSessionSeconds: kDefaultFocusSeconds,
     defaultAiPlanBreakSeconds: 10 * 60,
+    defaultAiPlanPersonalPreference: '',
     defaultHomeFeedShowAllTasks: false,
     defaultHomeFeedUpcomingDays: 3,
     defaultHomeFeedShowCompletedToday: true,
@@ -180,6 +182,7 @@ class AppSettings {
   final Set<String> defaultFocusModeBlockedApps;
   final int defaultAiPlanSessionSeconds;
   final int defaultAiPlanBreakSeconds;
+  final String defaultAiPlanPersonalPreference;
   final bool defaultHomeFeedShowAllTasks;
   final int defaultHomeFeedUpcomingDays;
   final bool defaultHomeFeedShowCompletedToday;
@@ -207,6 +210,7 @@ class AppSettings {
     Set<String>? defaultFocusModeBlockedApps,
     int? defaultAiPlanSessionSeconds,
     int? defaultAiPlanBreakSeconds,
+    String? defaultAiPlanPersonalPreference,
     bool? defaultHomeFeedShowAllTasks,
     int? defaultHomeFeedUpcomingDays,
     bool? defaultHomeFeedShowCompletedToday,
@@ -255,6 +259,9 @@ class AppSettings {
           defaultAiPlanSessionSeconds ?? this.defaultAiPlanSessionSeconds,
       defaultAiPlanBreakSeconds:
           defaultAiPlanBreakSeconds ?? this.defaultAiPlanBreakSeconds,
+      defaultAiPlanPersonalPreference:
+          defaultAiPlanPersonalPreference ??
+          this.defaultAiPlanPersonalPreference,
       defaultHomeFeedShowAllTasks:
           defaultHomeFeedShowAllTasks ?? this.defaultHomeFeedShowAllTasks,
       defaultHomeFeedUpcomingDays:
@@ -315,6 +322,7 @@ class AppSettings {
       'defaultAiPlan': <String, dynamic>{
         'sessionSeconds': defaultAiPlanSessionSeconds,
         'breakSeconds': defaultAiPlanBreakSeconds,
+        'personalPreference': defaultAiPlanPersonalPreference,
       },
       'defaultHomeFeed': <String, dynamic>{
         'showAllTasks': defaultHomeFeedShowAllTasks,
@@ -435,6 +443,9 @@ class AppSettings {
       defaultFocusModeBlockedApps: blockedApps,
       defaultAiPlanSessionSeconds: aiSessionSeconds,
       defaultAiPlanBreakSeconds: aiBreakSeconds,
+      defaultAiPlanPersonalPreference: _readText(
+        aiPlanMap?['personalPreference'],
+      ),
       defaultHomeFeedShowAllTasks: homeFeedMap?['showAllTasks'] == true,
       defaultHomeFeedUpcomingDays: _clampHomeFeedDays(
         homeFeedMap?['upcomingDays'],
@@ -539,6 +550,11 @@ class AppSettings {
       if (trimmed.isNotEmpty) return trimmed;
     }
     return fallback;
+  }
+
+  static String _readText(dynamic value) {
+    if (value is String) return value.trim();
+    return '';
   }
 
   static String _completionToFirestore(CompletionFilter completion) {

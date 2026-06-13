@@ -52,6 +52,12 @@ class AvatarShopCatalog {
       description: 'Cute and calm avatar set for your focus sessions.',
       price: 500,
     ),
+    AvatarShopAvatarItem(
+      id: 'stitch',
+      name: 'Stitch',
+      description: 'Playful blue avatar set for focus sessions.',
+      price: 500,
+    ),
   ];
 
   static const List<AvatarShopStatePackItem>

@@ -124,6 +124,32 @@ class _HomeAvatarState extends State<HomeAvatar>
           state: visualState,
           variant: selectedVariant,
         );
+        final imagePadding = widget.showFrame ? 8.0 : 14.0;
+
+        final avatarImage = Padding(
+          padding: EdgeInsets.all(imagePadding),
+          child: widget.animateStateSwap
+              ? AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 180),
+                  switchInCurve: Curves.easeOut,
+                  switchOutCurve: Curves.easeIn,
+                  transitionBuilder: (child, animation) {
+                    return FadeTransition(opacity: animation, child: child);
+                  },
+                  child: Image.asset(
+                    assetPath,
+                    key: ValueKey<String>(assetPath),
+                    fit: BoxFit.contain,
+                    gaplessPlayback: true,
+                  ),
+                )
+              : Image.asset(
+                  assetPath,
+                  key: ValueKey<String>(assetPath),
+                  fit: BoxFit.contain,
+                  gaplessPlayback: true,
+                ),
+        );
 
         return Transform.translate(
           offset: Offset(0, yOffset),
@@ -150,39 +176,9 @@ class _HomeAvatarState extends State<HomeAvatar>
                         ),
                       )
                     : const BoxDecoration(shape: BoxShape.circle),
-                child: ClipOval(
-                  child: Padding(
-                    padding: EdgeInsets.all(widget.showFrame ? 8 : 0),
-                    child: widget.animateStateSwap
-                        ? AnimatedSwitcher(
-                            duration: const Duration(milliseconds: 180),
-                            switchInCurve: Curves.easeOut,
-                            switchOutCurve: Curves.easeIn,
-                            transitionBuilder: (child, animation) {
-                              return FadeTransition(
-                                opacity: animation,
-                                child: child,
-                              );
-                            },
-                            child: Image.asset(
-                              assetPath,
-                              key: ValueKey<String>(assetPath),
-                              width: widget.size,
-                              height: widget.size,
-                              fit: BoxFit.contain,
-                              gaplessPlayback: true,
-                            ),
-                          )
-                        : Image.asset(
-                            assetPath,
-                            key: ValueKey<String>(assetPath),
-                            width: widget.size,
-                            height: widget.size,
-                            fit: BoxFit.contain,
-                            gaplessPlayback: true,
-                          ),
-                  ),
-                ),
+                child: widget.showFrame
+                    ? ClipOval(child: avatarImage)
+                    : avatarImage,
               ),
             ),
           ),

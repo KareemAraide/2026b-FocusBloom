@@ -3,9 +3,14 @@ import 'package:flutter/material.dart';
 import '../../navigation/app_routes.dart';
 
 class AppDrawer extends StatelessWidget {
-  const AppDrawer({super.key, required this.currentRoute});
+  const AppDrawer({
+    super.key,
+    required this.currentRoute,
+    this.onSelectedRouteTap,
+  });
 
   final String currentRoute;
+  final ValueChanged<String>? onSelectedRouteTap;
 
   @override
   Widget build(BuildContext context) {
@@ -61,11 +66,13 @@ class AppDrawer extends StatelessWidget {
                 selected: isSelected,
                 onTap: () {
                   Navigator.of(context).pop();
-                  if (!isSelected) {
-                    Navigator.of(context).popUntil((route) => route.isFirst);
-                    if (item.route != AppRoutes.home) {
-                      Navigator.of(context).pushNamed(item.route);
-                    }
+                  if (isSelected) {
+                    onSelectedRouteTap?.call(item.route);
+                    return;
+                  }
+                  Navigator.of(context).popUntil((route) => route.isFirst);
+                  if (item.route != AppRoutes.home) {
+                    Navigator.of(context).pushNamed(item.route);
                   }
                 },
               );
