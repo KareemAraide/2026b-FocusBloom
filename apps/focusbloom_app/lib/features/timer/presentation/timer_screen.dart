@@ -678,13 +678,6 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
         '${seconds.toString().padLeft(2, '0')}';
   }
 
-  String _formatEnteredWordDuration() {
-    final hours = _enteredHours.toString().padLeft(2, '0');
-    final minutes = _enteredMinutes.toString().padLeft(2, '0');
-    final seconds = _enteredSeconds.toString().padLeft(2, '0');
-    return '${hours}h ${minutes}m ${seconds}s';
-  }
-
   String _formatEndsAtText(BuildContext context, Duration duration) {
     if (duration <= Duration.zero) {
       return 'Ends at --:--';
@@ -741,12 +734,7 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
     final theme = Theme.of(context);
     final totalDuration = _hasStarted ? _initialDuration : _enteredDuration;
     final shownRemaining = _hasStarted ? _remainingDuration : totalDuration;
-    final topDurationText = _hasStarted
-        ? _formatWordDuration(totalDuration)
-        : _formatEnteredWordDuration();
     final endsAtText = _formatEndsAtText(context, shownRemaining);
-    final percent = (_progress * 100).round();
-    final titleColor = theme.colorScheme.onSurface;
     final accent = theme.colorScheme.primary;
 
     return AppScaffold(
@@ -775,17 +763,7 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 const SizedBox(height: 18),
-                if (!_hasStarted) ...[
-                  const SizedBox(height: 6),
-                  Text(
-                    'Choose how long you want to focus',
-                    textAlign: TextAlign.center,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-                ],
+                if (!_hasStarted) const SizedBox(height: 10),
 
                 if (_hasStarted &&
                     _linkedTaskTitle != null &&
@@ -910,7 +888,7 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
                   ),
                 ],
                 const SizedBox(height: 12),
-                const SizedBox(height: 50),
+                SizedBox(height: _hasStarted ? 50 : 14),
                 SizedBox(
                   height: _numpadPanelHeight,
                   child: AnimatedSwitcher(
