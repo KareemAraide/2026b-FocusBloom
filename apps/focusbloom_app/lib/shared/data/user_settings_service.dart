@@ -181,12 +181,9 @@ class UserSettingsService {
             after.defaultAiPlanPersonalPreference) {
       changes.add('AI plan defaults');
     }
-    if (before.defaultHomeFeedShowAllTasks !=
-            after.defaultHomeFeedShowAllTasks ||
-        before.defaultHomeFeedUpcomingDays !=
-            after.defaultHomeFeedUpcomingDays ||
-        before.defaultHomeFeedShowCompletedToday !=
-            after.defaultHomeFeedShowCompletedToday) {
+    if (before.defaultHomeFeedFilter != after.defaultHomeFeedFilter ||
+        before.defaultHomeFeedCustomUpcomingDays !=
+            after.defaultHomeFeedCustomUpcomingDays) {
       changes.add('home feed defaults');
     }
     return changes;
