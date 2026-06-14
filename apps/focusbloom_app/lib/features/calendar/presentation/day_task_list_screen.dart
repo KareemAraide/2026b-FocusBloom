@@ -343,14 +343,12 @@ class _DayTaskListScreenState extends State<DayTaskListScreen> with RouteAware {
                                   _filter = next;
                                 });
                               },
-                              onTaskTap: (task) => _openTaskActions(
+                              onTaskTap: (rowContext, task) => _openTaskActions(
                                 task,
                                 categoryName:
                                     categoriesById[task.categoryId]?.name,
                               ),
                               onToggleComplete: _toggleComplete,
-                              onEdit: _openEdit,
-                              onDelete: _delete,
                             ),
                           ),
                         ],
