@@ -4,11 +4,13 @@ import '../../../shared/data/category_service.dart';
 import '../../../shared/data/task_service.dart';
 import '../../../shared/models/focus_task.dart';
 import '../../../shared/models/task_category.dart';
+import '../../../shared/models/task_list_filter.dart';
 import '../../../shared/models/timer_launch_request.dart';
 import '../../../shared/navigation/app_route_observer.dart';
 import '../../../shared/navigation/app_routes.dart';
 import '../../../shared/presentation/widgets/app_scaffold.dart';
 import '../../../shared/presentation/widgets/focus_mode_settings_dialog.dart';
+import '../../../shared/presentation/widgets/grouped_task_list_view.dart';
 import '../../../shared/presentation/widgets/home_avatar.dart';
 import '../../../shared/presentation/widgets/task_timer_action_sheet.dart';
 import '../../../shared/state/app_settings_store.dart';
@@ -131,6 +133,23 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
     ScaffoldMessenger.of(
       context,
     ).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _openCreateTodayTask() async {
+    final now = DateTime.now();
+    final draft = await showTaskEditorDialog(
+      context: context,
+      initialStartAt: now,
+    );
+    if (draft == null) return;
+    try {
+      await TaskService.instance.createTask(draft);
+      if (!mounted) return;
+      _showMessage('Task created.');
+    } catch (_) {
+      if (!mounted) return;
+      _showMessage('Could not create task.');
+    }
   }
 
   Future<FocusTask?> _openEditTask(FocusTask task) async {
@@ -341,7 +360,13 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
                   final tasks = snapshot.data ?? const <FocusTask>[];
                   return StreamBuilder<List<TaskCategory>>(
                     stream: CategoryService.instance.watchCategories(),
-                    builder: (context, _) {
+                    builder: (context, categorySnapshot) {
+                      final categories =
+                          categorySnapshot.data ?? const <TaskCategory>[];
+                      final categoriesById = {
+                        for (final category in categories)
+                          category.id: category,
+                      };
                       final feedTasks = _buildFilteredTasks(tasks);
                       final previewTasks = _showAllTasks
                           ? feedTasks
@@ -402,7 +427,7 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
                                     },
                                     controller: _todayTasksScrollController,
 
-                                    separatorBuilder: (_, _) =>
+                                    separatorBuilder: (_, __) =>
                                         const SizedBox(height: 8),
                                   ),
                           ),
@@ -421,6 +446,7 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
                               ),
                             ),
 
+                          
                         ],
                       );
                     },
@@ -481,6 +507,33 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
     );
   }
 
+  List<FocusTask> _buildUncompletedFeedTasks({required List<FocusTask> tasks}) {
+    final filtered = tasks
+        .where((task) => !task.completed && _passesScope(task))
+        .toList(growable: false);
+
+    final now = DateTime.now();
+    filtered.sort((a, b) {
+      final aPriority = _statusFor(a, now).priority;
+      final bPriority = _statusFor(b, now).priority;
+      if (aPriority != bPriority) return aPriority.compareTo(bPriority);
+      return a.startAt.compareTo(b.startAt);
+    });
+
+    return filtered;
+  }
+
+  bool _passesScope(FocusTask task) {
+    if (_homeFeedShowAllTasks) return true;
+    final now = DateTime.now();
+    if (!task.startAt.isAfter(now)) return true;
+    final startOfToday = DateTime(now.year, now.month, now.day);
+    final endExclusive = startOfToday.add(
+      Duration(days: _homeFeedUpcomingDays),
+    );
+    return task.startAt.isBefore(endExclusive);
+  }
+
   List<FocusTask> _buildFilteredTasks(List<FocusTask> tasks) {
     final now = DateTime.now();
 
@@ -502,6 +555,7 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
               task.startAt.month == tomorrow.month &&
               task.startAt.day == tomorrow.day;
         }).toList();
+
       case 'Week':
         final weekEnd = now.add(const Duration(days: 7));
 
@@ -515,4 +569,42 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
     }
   }
 
+  List<FocusTask> _buildCompletedToday({required List<FocusTask> tasks}) {
+    final today = DateTime.now();
+    final list = tasks
+        .where((task) => task.completed && _sameDay(task.startAt, today))
+        .toList(growable: false);
+    list.sort((a, b) => b.startAt.compareTo(a.startAt));
+    return list;
+  }
+
+  bool _sameDay(DateTime a, DateTime b) {
+    return a.year == b.year && a.month == b.month && a.day == b.day;
+  }
+
+  _FeedTaskStatus _statusFor(FocusTask task, DateTime now) {
+    if (task.completed) return _FeedTaskStatus.completed;
+    if (task.startAt.isBefore(now)) {
+      final hasEnded = task.endAt.isBefore(now);
+      return hasEnded ? _FeedTaskStatus.missed : _FeedTaskStatus.startingNow;
+    }
+    return _FeedTaskStatus.upcoming;
+  }
+
+  String _scopeSummary(int count) {
+    if (_homeFeedShowAllTasks) {
+      return '$count unfinished tasks • All tasks';
+    }
+    return '$count unfinished tasks • Next $_homeFeedUpcomingDays day(s)';
+  }
+}
+
+enum _FeedTaskStatus {
+  missed(0),
+  startingNow(1),
+  upcoming(2),
+  completed(3);
+
+  const _FeedTaskStatus(this.priority);
+  final int priority;
 }
