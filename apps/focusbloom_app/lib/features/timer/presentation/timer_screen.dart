@@ -774,108 +774,41 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 12,
-                  ),
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(18),
-                    gradient: LinearGradient(
-                      colors: [
-                        accent.withValues(alpha: 0.14),
-                        theme.colorScheme.tertiary.withValues(alpha: 0.12),
-                      ],
-                    ),
-                    border: Border.all(
-                      color: accent.withValues(alpha: 0.25),
-                      width: 1.1,
-                    ),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (_linkedTaskTitle != null &&
-                          _linkedTaskTitle!.isNotEmpty)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 8),
-                          child: Text(
-                            'Task: $_linkedTaskTitle',
-                            style: theme.textTheme.labelLarge?.copyWith(
-                              color: theme.colorScheme.onSurfaceVariant,
-                              fontWeight: FontWeight.w700,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      Row(
-                        children: [
-                          SizedBox(
-                            width: 74,
-                            child: Align(
-                              alignment: Alignment.centerLeft,
-                              child: Icon(
-                                Icons.access_time_rounded,
-                                color: accent,
-                              ),
-                            ),
-                          ),
-                          Expanded(
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  topDurationText,
-                                  textAlign: TextAlign.center,
-                                  style: theme.textTheme.headlineSmall
-                                      ?.copyWith(
-                                        color: titleColor,
-                                        fontWeight: FontWeight.w800,
-                                        fontFamily: 'monospace',
-                                      ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  endsAtText,
-                                  textAlign: TextAlign.center,
-                                  style: theme.textTheme.labelMedium?.copyWith(
-                                    color: theme.colorScheme.onSurfaceVariant,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          SizedBox(
-                            width: 74,
-                            child: Align(
-                              alignment: Alignment.centerRight,
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 6,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: accent.withValues(alpha: 0.14),
-                                  borderRadius: BorderRadius.circular(999),
-                                ),
-                                child: Text(
-                                  '$percent%',
-                                  style: theme.textTheme.titleSmall?.copyWith(
-                                    color: accent,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
                 const SizedBox(height: 18),
+                if (!_hasStarted) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    'Choose how long you want to focus',
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                ],
+
+                if (_hasStarted &&
+                    _linkedTaskTitle != null &&
+                    _linkedTaskTitle!.isNotEmpty) ...[
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 16),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(999),
+                      color: theme.colorScheme.primaryContainer,
+                    ),
+                    child: Text(
+                      _linkedTaskTitle!,
+                      textAlign: TextAlign.center,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+
                 Center(
                   child: AnimatedContainer(
                     duration: const Duration(milliseconds: 220),
@@ -933,51 +866,20 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
                             child: Stack(
                               alignment: Alignment.center,
                               children: [
-                                if (!_hasStarted)
-                                  Container(
-                                    width: 86,
-                                    height: 86,
-                                    decoration: BoxDecoration(
-                                      color: accent.withValues(alpha: 0.14),
-                                      shape: BoxShape.circle,
-                                    ),
+                                IgnorePointer(
+                                  child: Opacity(
+                                    opacity: 0.24,
                                     child: Icon(
-                                      Icons.play_arrow_rounded,
-                                      size: 56,
+                                      !_hasStarted
+                                          ? Icons.play_arrow_rounded
+                                          : (_isRunning
+                                                ? Icons.pause_rounded
+                                                : Icons.play_arrow_rounded),
+                                      size: 110,
                                       color: accent,
                                     ),
-                                  )
-                                else
-                                  Text(
-                                    _formatClock(shownRemaining),
-                                    style: theme.textTheme.headlineMedium
-                                        ?.copyWith(
-                                          fontWeight: FontWeight.w800,
-                                          letterSpacing: 1.0,
-                                          color: titleColor,
-                                          fontFamily: 'monospace',
-                                          shadows: [
-                                            Shadow(
-                                              color: theme.colorScheme.surface
-                                                  .withValues(alpha: 0.6),
-                                              blurRadius: 8,
-                                            ),
-                                          ],
-                                        ),
                                   ),
-                                if (_hasStarted)
-                                  IgnorePointer(
-                                    child: Opacity(
-                                      opacity: 0.24,
-                                      child: Icon(
-                                        _isRunning
-                                            ? Icons.pause_rounded
-                                            : Icons.play_arrow_rounded,
-                                        size: 110,
-                                        color: accent,
-                                      ),
-                                    ),
-                                  ),
+                                ),
                               ],
                             ),
                           ),
@@ -986,8 +888,29 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
                     ),
                   ),
                 ),
+                const SizedBox(height: 20),
+                if (_hasStarted) ...[
+                  const SizedBox(height: 56),
+
+                  Text(
+                    _formatClock(shownRemaining),
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.displaySmall?.copyWith(
+                      fontWeight: FontWeight.w800,
+                      fontFamily: 'monospace',
+                    ),
+                  ),
+
+                  const SizedBox(height: 8),
+
+                  Text(
+                    endsAtText,
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.titleMedium,
+                  ),
+                ],
                 const SizedBox(height: 12),
-                const SizedBox(height: 22),
+                const SizedBox(height: 50),
                 SizedBox(
                   height: _numpadPanelHeight,
                   child: AnimatedSwitcher(
@@ -1002,42 +925,32 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
                               onStopComplete: _onStopCompletePressed,
                             ),
                           )
-                        : Container(
-                            key: const ValueKey('wheel-input-area'),
-                            padding: const EdgeInsets.all(12),
-                            decoration: BoxDecoration(
-                              color: theme.colorScheme.surfaceContainerLowest,
-                              borderRadius: BorderRadius.circular(16),
-                              border: Border.all(
-                                color: theme.colorScheme.outlineVariant,
-                              ),
-                            ),
-                            child: _TimerWheelInput(
-                              hoursController: _hoursController,
-                              minutesController: _minutesController,
-                              secondsController: _secondsController,
-                              maxHours: _maxHours,
-                              maxMinutes: _maxMinutes,
-                              maxSeconds: _maxSeconds,
-                              onHoursChanged: (value) {
-                                setState(() {
-                                  _enteredHours = value;
-                                });
-                              },
-                              onMinutesChanged: (value) {
-                                setState(() {
-                                  _enteredMinutes = value;
-                                });
-                              },
-                              onSecondsChanged: (value) {
-                                setState(() {
-                                  _enteredSeconds = value;
-                                });
-                              },
-                            ),
+                        : _TimerWheelInput(
+                            hoursController: _hoursController,
+                            minutesController: _minutesController,
+                            secondsController: _secondsController,
+                            maxHours: _maxHours,
+                            maxMinutes: _maxMinutes,
+                            maxSeconds: _maxSeconds,
+                            onHoursChanged: (value) {
+                              setState(() {
+                                _enteredHours = value;
+                              });
+                            },
+                            onMinutesChanged: (value) {
+                              setState(() {
+                                _enteredMinutes = value;
+                              });
+                            },
+                            onSecondsChanged: (value) {
+                              setState(() {
+                                _enteredSeconds = value;
+                              });
+                            },
                           ),
                   ),
                 ),
+
                 const SizedBox(height: 14),
                 AnimatedSwitcher(
                   duration: const Duration(milliseconds: 180),
@@ -1114,12 +1027,7 @@ class _StopActionButtons extends StatelessWidget {
                 children: [
                   Container(
                     padding: const EdgeInsets.all(6),
-                    decoration: BoxDecoration(
-                      color: colorScheme.onErrorContainer.withValues(
-                        alpha: 0.12,
-                      ),
-                      shape: BoxShape.circle,
-                    ),
+
                     child: const Icon(Icons.stop_rounded, size: 16),
                   ),
                   const SizedBox(width: 8),
@@ -1232,11 +1140,11 @@ class _TimerWheelInput extends StatelessWidget {
           children: [
             Row(
               children: [
-                _unitLabel(theme, 'HOURS'),
+                _unitLabel(theme, 'hours'),
                 const SizedBox(width: 6),
-                _unitLabel(theme, 'MINUTES'),
+                _unitLabel(theme, 'min'),
                 const SizedBox(width: 6),
-                _unitLabel(theme, 'SECONDS'),
+                _unitLabel(theme, 'sec'),
               ],
             ),
             const SizedBox(height: 8),
@@ -1281,13 +1189,13 @@ class _TimerWheelInput extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: 5),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(999),
-          color: theme.colorScheme.primary.withValues(alpha: 0.1),
+          color: Colors.transparent,
         ),
         child: Text(
           text,
           textAlign: TextAlign.center,
           style: theme.textTheme.labelSmall?.copyWith(
-            fontWeight: FontWeight.w800,
+            fontWeight: FontWeight.w600,
             letterSpacing: 0.4,
             color: theme.colorScheme.primary,
           ),
@@ -1343,7 +1251,7 @@ class _TimerUnitWheel extends StatelessWidget {
       child: DecoratedBox(
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(12),
-          color: colorScheme.surfaceContainerLow,
+          color: Colors.transparent,
         ),
         child: Stack(
           fit: StackFit.expand,
