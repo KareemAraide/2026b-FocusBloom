@@ -18,13 +18,18 @@ import '../../../shared/models/task_list_filter.dart';
 import '../../../shared/navigation/app_routes.dart';
 import '../../../shared/presentation/widgets/app_scaffold.dart';
 import '../../../shared/presentation/widgets/avatar_square_tile.dart';
+import '../../../shared/presentation/widgets/change_email_dialog.dart';
 import '../../../shared/presentation/widgets/change_password_dialog.dart';
 import '../../../shared/presentation/widgets/filter_dropdowns.dart';
 import '../../../shared/presentation/widgets/focus_mode_settings_dialog.dart';
+import '../../../shared/presentation/widgets/offline_logout_confirmation_dialog.dart';
+import '../../../shared/presentation/widgets/offline_notice.dart';
+import '../../../shared/state/app_connectivity_store.dart';
 import '../../../shared/state/app_gold_store.dart';
 import '../../../shared/state/app_settings_store.dart';
 import '../../../shared/state/focus_mode_store.dart';
 import 'owned_avatars_screen.dart';
+import 'package:flutter_colorpicker/flutter_colorpicker.dart';
 
 class UserSettingsScreen extends StatefulWidget {
   const UserSettingsScreen({super.key});
@@ -33,7 +38,58 @@ class UserSettingsScreen extends StatefulWidget {
   State<UserSettingsScreen> createState() => _UserSettingsScreenState();
 }
 
+enum _SettingsSection {
+  account,
+  focusMode,
+  appearance,
+  timerDefaults,
+  taskDefaults,
+  historyDefaults,
+  aiDefaults,
+  homeFeedDefaults,
+  avatar,
+}
+
+extension _SettingsSectionX on _SettingsSection {
+  String get title => switch (this) {
+    _SettingsSection.account => 'Account',
+    _SettingsSection.focusMode => 'Focus Mode',
+    _SettingsSection.appearance => 'Appearance',
+    _SettingsSection.timerDefaults => 'Timer Defaults',
+    _SettingsSection.taskDefaults => 'Task Defaults',
+    _SettingsSection.historyDefaults => 'History Defaults',
+    _SettingsSection.aiDefaults => 'AI Defaults',
+    _SettingsSection.homeFeedDefaults => 'Home Feed Defaults',
+    _SettingsSection.avatar => 'Avatar',
+  };
+
+  String get subtitle => switch (this) {
+    _SettingsSection.account => 'Password, email, logout, and reset.',
+    _SettingsSection.focusMode => 'Default focus mode rules and blocked apps.',
+    _SettingsSection.appearance => 'Theme mode and color palette.',
+    _SettingsSection.timerDefaults => 'Standalone timer default duration.',
+    _SettingsSection.taskDefaults => 'Task timer and task list defaults.',
+    _SettingsSection.historyDefaults => 'Default history view filter.',
+    _SettingsSection.aiDefaults => 'Preferred AI planning context.',
+    _SettingsSection.homeFeedDefaults => 'Home task feed display rules.',
+    _SettingsSection.avatar => 'Equipped avatar and state variants.',
+  };
+
+  IconData get icon => switch (this) {
+    _SettingsSection.account => Icons.person_outline,
+    _SettingsSection.focusMode => Icons.center_focus_strong_outlined,
+    _SettingsSection.appearance => Icons.palette_outlined,
+    _SettingsSection.timerDefaults => Icons.timer_outlined,
+    _SettingsSection.taskDefaults => Icons.checklist_outlined,
+    _SettingsSection.historyDefaults => Icons.history_outlined,
+    _SettingsSection.aiDefaults => Icons.auto_awesome_outlined,
+    _SettingsSection.homeFeedDefaults => Icons.home_outlined,
+    _SettingsSection.avatar => Icons.account_circle_outlined,
+  };
+}
+
 class _UserSettingsScreenState extends State<UserSettingsScreen> {
+  _SettingsSection? _activeSection;
   late AppThemeSetting _theme;
   late AppPaletteSetting _palette;
   late CompletionFilter _taskCompletionFilter;
@@ -63,12 +119,16 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
   late final TextEditingController _aiBreakHoursController;
   late final TextEditingController _aiBreakMinutesController;
   late final TextEditingController _aiBreakSecondsController;
+  late final TextEditingController _aiPreferenceController;
   late final TextEditingController _homeFeedUpcomingDaysController;
   late final TextEditingController _redController;
   late final TextEditingController _greenController;
   late final TextEditingController _blueController;
+  Color _selectedCustomColor = Colors.black;
 
   bool _isSaving = false;
+  int _saveRequestId = 0;
+  Timer? _autoSaveTimer;
   OverlayEntry? _messageOverlayEntry;
 
   @override
@@ -86,6 +146,7 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
     _aiBreakHoursController = TextEditingController();
     _aiBreakMinutesController = TextEditingController();
     _aiBreakSecondsController = TextEditingController();
+    _aiPreferenceController = TextEditingController();
     _homeFeedUpcomingDaysController = TextEditingController();
     _redController = TextEditingController();
     _greenController = TextEditingController();
@@ -99,6 +160,7 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
 
   @override
   void dispose() {
+    _autoSaveTimer?.cancel();
     _removeMessageOverlay();
     _standaloneHoursController.dispose();
     _standaloneMinutesController.dispose();
@@ -112,6 +174,7 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
     _aiBreakHoursController.dispose();
     _aiBreakMinutesController.dispose();
     _aiBreakSecondsController.dispose();
+    _aiPreferenceController.dispose();
     _homeFeedUpcomingDaysController.dispose();
     _redController.dispose();
     _greenController.dispose();
@@ -169,7 +232,11 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
       minutesController: _aiBreakMinutesController,
       secondsController: _aiBreakSecondsController,
     );
+    _aiPreferenceController.text = settings.defaultAiPlanPersonalPreference;
     final color = settings.resolvedSeedColor;
+
+    _selectedCustomColor = color;
+
     _setRgbFromColor(color);
   }
 
@@ -313,21 +380,38 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
     _blueController.text = b.toString();
   }
 
+  void _setCustomColor(Color color, {bool debounce = true}) {
+    _saveAfterChange(() {
+      _selectedCustomColor = color;
+      _setRgbFromColor(color);
+    }, debounce: debounce);
+  }
+
+  void _setCustomColorFromRgbInputs() {
+    final r = int.tryParse(_redController.text.trim());
+    final g = int.tryParse(_greenController.text.trim());
+    final b = int.tryParse(_blueController.text.trim());
+    if (r == null ||
+        g == null ||
+        b == null ||
+        r < 0 ||
+        r > 255 ||
+        g < 0 ||
+        g > 255 ||
+        b < 0 ||
+        b > 255) {
+      setState(() {});
+      return;
+    }
+    final color = Color.fromARGB(255, r, g, b);
+    _saveAfterChange(() {
+      _selectedCustomColor = color;
+    }, debounce: true);
+  }
+
   int _clampRgb(TextEditingController controller) {
     final raw = int.tryParse(controller.text.trim()) ?? 0;
     return raw.clamp(0, 255);
-  }
-
-  void _sanitizeRgbController(TextEditingController controller) {
-    final input = controller.text.trim();
-    if (input.isEmpty) return;
-    final parsed = int.tryParse(input);
-    final normalized = (parsed ?? 0).clamp(0, 255).toString();
-    if (controller.text == normalized) return;
-    controller.value = TextEditingValue(
-      text: normalized,
-      selection: TextSelection.collapsed(offset: normalized.length),
-    );
   }
 
   int _readCustomColorValue() {
@@ -436,85 +520,116 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
     );
   }
 
-  Future<void> _saveSettings() async {
-    final validationError = _validateSettingsInput();
-    if (validationError != null) {
-      _showMessage(validationError, isError: true);
+  void _saveAfterChange(VoidCallback update, {bool debounce = false}) {
+    setState(update);
+    if (debounce) {
+      _scheduleAutoSave();
       return;
     }
+    unawaited(_saveCurrentSettings());
+  }
+
+  void _scheduleAutoSave() {
+    _autoSaveTimer?.cancel();
+    _autoSaveTimer = Timer(const Duration(milliseconds: 500), () {
+      if (!mounted) return;
+      unawaited(_saveCurrentSettings());
+    });
+  }
+
+  AppSettings? _draftSettings({bool showValidationError = true}) {
+    final validationError = _validateSettingsInput();
+    if (validationError != null) {
+      if (showValidationError) {
+        _showMessage(validationError, isError: true);
+      }
+      return null;
+    }
+
+    final current = AppSettingsStore.instance.settings;
+    final standaloneSeconds = _readDurationSeconds(
+      hoursController: _standaloneHoursController,
+      minutesController: _standaloneMinutesController,
+      secondsController: _standaloneSecondsController,
+    );
+    final taskWorkSeconds = _readDurationSeconds(
+      hoursController: _taskHoursController,
+      minutesController: _taskMinutesController,
+      secondsController: _taskSecondsController,
+    );
+    final aiSessionSeconds = _readDurationSeconds(
+      hoursController: _aiHoursController,
+      minutesController: _aiMinutesController,
+      secondsController: _aiSecondsController,
+    );
+    final aiBreakSeconds = _readDurationSeconds(
+      hoursController: _aiBreakHoursController,
+      minutesController: _aiBreakMinutesController,
+      secondsController: _aiBreakSecondsController,
+    );
+    final customColorValue = _palette == AppPaletteSetting.custom
+        ? _readCustomColorValue()
+        : null;
+
+    return current.copyWith(
+      theme: _theme,
+      palette: _palette,
+      customSeedColorValue: customColorValue,
+      clearCustomSeedColor: _palette != AppPaletteSetting.custom,
+      defaultStandaloneTimerSeconds: standaloneSeconds,
+      defaultTaskWorkTimeSeconds: taskWorkSeconds,
+      defaultTaskFilterCompletion: _taskCompletionFilter,
+      defaultTaskFilterCategoryIds: const <String>{},
+      defaultHistoryFilterCategory: _historyCategoryFilter,
+      defaultFocusModeEnabled: _defaultFocusModeEnabled,
+      defaultFocusModeStrictMode: _defaultFocusStrictMode,
+      defaultFocusModeUseDoNotDisturb: _defaultFocusUseDoNotDisturb,
+      defaultFocusModeTargetRingerMode: _defaultFocusRingerMode.platformValue,
+      defaultFocusModeBlockedApps: _defaultFocusBlockedApps,
+      defaultAiPlanSessionSeconds: aiSessionSeconds,
+      defaultAiPlanBreakSeconds: aiBreakSeconds,
+      defaultAiPlanPersonalPreference: _aiPreferenceController.text.trim(),
+      defaultHomeFeedShowAllTasks: _defaultHomeFeedShowAllTasks,
+      defaultHomeFeedUpcomingDays: _defaultHomeFeedShowAllTasks
+          ? current.defaultHomeFeedUpcomingDays
+          : int.parse(_homeFeedUpcomingDaysController.text.trim()),
+      defaultHomeFeedShowCompletedToday: _defaultHomeFeedShowCompletedToday,
+      selectedAvatarId: _selectedAvatarId,
+      selectedIdleVariant: _selectedIdleVariant,
+      selectedFocusedVariant: _selectedFocusedVariant,
+      selectedCelebratingVariant: _selectedCelebratingVariant,
+    );
+  }
+
+  Future<void> _saveCurrentSettings({bool showSuccess = false}) async {
+    _autoSaveTimer?.cancel();
+    final next = _draftSettings();
+    if (next == null) return;
+
+    final requestId = ++_saveRequestId;
+    final current = AppSettingsStore.instance.settings;
+    final avatarChanged =
+        current.selectedAvatarId != next.selectedAvatarId ||
+        current.selectedIdleVariant != next.selectedIdleVariant ||
+        current.selectedFocusedVariant != next.selectedFocusedVariant ||
+        current.selectedCelebratingVariant != next.selectedCelebratingVariant;
+    final previousAvatarSummary = _avatarSelectionSummary(
+      avatarId: current.selectedAvatarId,
+      idleVariant: current.selectedIdleVariant,
+      focusedVariant: current.selectedFocusedVariant,
+      celebratingVariant: current.selectedCelebratingVariant,
+    );
+    final nextAvatarSummary = _avatarSelectionSummary(
+      avatarId: next.selectedAvatarId,
+      idleVariant: next.selectedIdleVariant,
+      focusedVariant: next.selectedFocusedVariant,
+      celebratingVariant: next.selectedCelebratingVariant,
+    );
 
     setState(() {
       _isSaving = true;
     });
     try {
-      final standaloneSeconds = _readDurationSeconds(
-        hoursController: _standaloneHoursController,
-        minutesController: _standaloneMinutesController,
-        secondsController: _standaloneSecondsController,
-      );
-      final taskWorkSeconds = _readDurationSeconds(
-        hoursController: _taskHoursController,
-        minutesController: _taskMinutesController,
-        secondsController: _taskSecondsController,
-      );
-      final aiSessionSeconds = _readDurationSeconds(
-        hoursController: _aiHoursController,
-        minutesController: _aiMinutesController,
-        secondsController: _aiSecondsController,
-      );
-      final aiBreakSeconds = _readDurationSeconds(
-        hoursController: _aiBreakHoursController,
-        minutesController: _aiBreakMinutesController,
-        secondsController: _aiBreakSecondsController,
-      );
-      final current = AppSettingsStore.instance.settings;
-      final avatarChanged =
-          current.selectedAvatarId != _selectedAvatarId ||
-          current.selectedIdleVariant != _selectedIdleVariant ||
-          current.selectedFocusedVariant != _selectedFocusedVariant ||
-          current.selectedCelebratingVariant != _selectedCelebratingVariant;
-      final previousAvatarSummary = _avatarSelectionSummary(
-        avatarId: current.selectedAvatarId,
-        idleVariant: current.selectedIdleVariant,
-        focusedVariant: current.selectedFocusedVariant,
-        celebratingVariant: current.selectedCelebratingVariant,
-      );
-      final nextAvatarSummary = _avatarSelectionSummary(
-        avatarId: _selectedAvatarId,
-        idleVariant: _selectedIdleVariant,
-        focusedVariant: _selectedFocusedVariant,
-        celebratingVariant: _selectedCelebratingVariant,
-      );
-      final customColorValue = _palette == AppPaletteSetting.custom
-          ? _readCustomColorValue()
-          : null;
-      final next = current.copyWith(
-        theme: _theme,
-        palette: _palette,
-        customSeedColorValue: customColorValue,
-        clearCustomSeedColor: _palette != AppPaletteSetting.custom,
-        defaultStandaloneTimerSeconds: standaloneSeconds,
-        defaultTaskWorkTimeSeconds: taskWorkSeconds,
-        defaultTaskFilterCompletion: _taskCompletionFilter,
-        defaultTaskFilterCategoryIds: const <String>{},
-        defaultHistoryFilterCategory: _historyCategoryFilter,
-        defaultFocusModeEnabled: _defaultFocusModeEnabled,
-        defaultFocusModeStrictMode: _defaultFocusStrictMode,
-        defaultFocusModeUseDoNotDisturb: _defaultFocusUseDoNotDisturb,
-        defaultFocusModeTargetRingerMode: _defaultFocusRingerMode.platformValue,
-        defaultFocusModeBlockedApps: _defaultFocusBlockedApps,
-        defaultAiPlanSessionSeconds: aiSessionSeconds,
-        defaultAiPlanBreakSeconds: aiBreakSeconds,
-        defaultHomeFeedShowAllTasks: _defaultHomeFeedShowAllTasks,
-        defaultHomeFeedUpcomingDays: _defaultHomeFeedShowAllTasks
-            ? current.defaultHomeFeedUpcomingDays
-            : int.parse(_homeFeedUpcomingDaysController.text.trim()),
-        defaultHomeFeedShowCompletedToday: _defaultHomeFeedShowCompletedToday,
-        selectedAvatarId: _selectedAvatarId,
-        selectedIdleVariant: _selectedIdleVariant,
-        selectedFocusedVariant: _selectedFocusedVariant,
-        selectedCelebratingVariant: _selectedCelebratingVariant,
-      );
       await UserSettingsService.instance.updateSettings(next);
       await FocusModeStore.instance.applyDefaultsFromUserSettings();
       if (avatarChanged) {
@@ -524,20 +639,22 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
           previousValue: previousAvatarSummary,
           newValue: nextAvatarSummary,
           extra: <String, dynamic>{
-            'avatarId': _selectedAvatarId,
-            'idleVariant': _selectedIdleVariant,
-            'focusedVariant': _selectedFocusedVariant,
-            'celebratingVariant': _selectedCelebratingVariant,
+            'avatarId': next.selectedAvatarId,
+            'idleVariant': next.selectedIdleVariant,
+            'focusedVariant': next.selectedFocusedVariant,
+            'celebratingVariant': next.selectedCelebratingVariant,
           },
         );
       }
       if (!mounted) return;
-      _showMessage('Settings saved.');
+      if (showSuccess) {
+        _showMessage('Settings saved.');
+      }
     } catch (_) {
       if (!mounted) return;
       _showMessage('Could not save settings.', isError: true);
     } finally {
-      if (mounted) {
+      if (mounted && requestId == _saveRequestId) {
         setState(() {
           _isSaving = false;
         });
@@ -546,6 +663,7 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
   }
 
   Future<void> _resetSettings() async {
+    _autoSaveTimer?.cancel();
     setState(() {
       _isSaving = true;
     });
@@ -577,11 +695,28 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
     _showMessage('Password changed successfully.');
   }
 
+  Future<void> _changeEmail() async {
+    await showDialog<void>(
+      context: context,
+      builder: (_) => const ChangeEmailDialog(),
+    );
+  }
+
   Future<void> _logout() async {
-    await HistoryService.instance.logSessionEvent(
+    final isOffline = AppConnectivityStore.instance.isOffline;
+    if (isOffline) {
+      final confirmed = await showOfflineLogoutConfirmationDialog(context);
+      if (!confirmed) return;
+    }
+    final logoutHistory = HistoryService.instance.logSessionEvent(
       action: 'logout',
       email: FirebaseAuth.instance.currentUser?.email,
     );
+    if (isOffline) {
+      unawaited(logoutHistory.catchError((_) {}));
+    } else {
+      await logoutHistory;
+    }
     await FirebaseAuth.instance.signOut();
     await TaskNotificationService.instance.stop();
     UserGoldService.instance.stopGoldSync();
@@ -590,6 +725,53 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
     AppSettingsStore.instance.reset();
     if (!mounted) return;
     Navigator.of(context).popUntil((route) => route.isFirst);
+  }
+
+  Widget _settingsListCard({
+    Key? key,
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required VoidCallback? onTap,
+    Color? color,
+  }) {
+    final theme = Theme.of(context);
+    final effectiveColor = color ?? theme.colorScheme.onSurface;
+    return Card(
+      key: key,
+      child: ListTile(
+        leading: Icon(icon, color: effectiveColor),
+        title: Text(
+          title,
+          style: theme.textTheme.titleMedium?.copyWith(color: effectiveColor),
+        ),
+        subtitle: Text(subtitle),
+        enabled: onTap != null,
+        onTap: onTap,
+      ),
+    );
+  }
+
+  Widget _rgbInput({
+    required TextEditingController controller,
+    required String label,
+  }) {
+    return Expanded(
+      child: TextField(
+        controller: controller,
+        keyboardType: TextInputType.number,
+        textAlign: TextAlign.center,
+        inputFormatters: [
+          FilteringTextInputFormatter.digitsOnly,
+          LengthLimitingTextInputFormatter(3),
+        ],
+        onChanged: (_) => _setCustomColorFromRgbInputs(),
+        decoration: InputDecoration(
+          labelText: label,
+          border: const OutlineInputBorder(),
+        ),
+      ),
+    );
   }
 
   Widget _timeBox({
@@ -605,6 +787,7 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
           FilteringTextInputFormatter.digitsOnly,
           LengthLimitingTextInputFormatter(2),
         ],
+        onChanged: (_) => _scheduleAutoSave(),
         decoration: InputDecoration(
           labelText: label,
           border: const OutlineInputBorder(),
@@ -633,31 +816,6 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
         ),
         _timeBox(controller: secondsController, label: 'SS'),
       ],
-    );
-  }
-
-  Widget _rgbBox({
-    required TextEditingController controller,
-    required String label,
-    required bool enabled,
-  }) {
-    return Expanded(
-      child: TextField(
-        controller: controller,
-        keyboardType: TextInputType.number,
-        textAlign: TextAlign.center,
-        enabled: enabled,
-        onChanged: enabled ? (_) => _sanitizeRgbController(controller) : null,
-        inputFormatters: [
-          FilteringTextInputFormatter.digitsOnly,
-          LengthLimitingTextInputFormatter(3),
-        ],
-        decoration: InputDecoration(
-          labelText: label,
-          border: const OutlineInputBorder(),
-          hintText: '0-255',
-        ),
-      ),
     );
   }
 
@@ -747,585 +905,619 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
       _selectedFocusedVariant = result.focusedVariant;
       _selectedCelebratingVariant = result.celebratingVariant;
     });
+    unawaited(_saveCurrentSettings());
+  }
+
+  Widget _buildSectionIndex() {
+    const sections = <_SettingsSection>[
+      _SettingsSection.account,
+      _SettingsSection.focusMode,
+      _SettingsSection.appearance,
+      _SettingsSection.timerDefaults,
+      _SettingsSection.taskDefaults,
+      _SettingsSection.historyDefaults,
+      _SettingsSection.aiDefaults,
+      _SettingsSection.homeFeedDefaults,
+      _SettingsSection.avatar,
+    ];
+
+    return ListView.separated(
+      padding: const EdgeInsets.all(16),
+      itemCount: sections.length,
+      separatorBuilder: (_, _) => const SizedBox(height: 8),
+      itemBuilder: (context, index) {
+        final section = sections[index];
+        return _settingsListCard(
+          icon: section.icon,
+          title: section.title,
+          subtitle: section.subtitle,
+          onTap: () {
+            setState(() {
+              _activeSection = section;
+            });
+          },
+        );
+      },
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return AppScaffold(
-      title: 'User Settings',
-      currentRoute: AppRoutes.settings,
-      body: SafeArea(
-        child: Column(
-          children: [
-            Expanded(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Text('Account', style: theme.textTheme.titleMedium),
-                            const SizedBox(height: 10),
-                            OutlinedButton.icon(
-                              onPressed: _changePassword,
-                              icon: const Icon(Icons.lock_reset_outlined),
-                              label: const Text('Change Password'),
+    final activeSection = _activeSection;
+    return PopScope(
+      canPop: activeSection == null,
+      onPopInvokedWithResult: (didPop, result) {
+        if (didPop || _activeSection == null) return;
+        setState(() {
+          _activeSection = null;
+        });
+      },
+      child: AppScaffold(
+        title: activeSection?.title ?? 'User Settings',
+        currentRoute: AppRoutes.settings,
+        onSelectedDrawerRouteTap: (route) {
+          if (route != AppRoutes.settings || _activeSection == null) return;
+          setState(() {
+            _activeSection = null;
+          });
+        },
+        onBlockedBack: () {
+          if (_activeSection == null) return;
+          setState(() {
+            _activeSection = null;
+          });
+        },
+        body: SafeArea(
+          child: activeSection == null
+              ? _buildSectionIndex()
+              : Scrollbar(
+                  child: SingleChildScrollView(
+                    keyboardDismissBehavior:
+                        ScrollViewKeyboardDismissBehavior.onDrag,
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (activeSection == _SettingsSection.account) ...[
+                          AnimatedBuilder(
+                            animation: AppConnectivityStore.instance,
+                            builder: (context, _) {
+                              final isOffline =
+                                  AppConnectivityStore.instance.isOffline;
+                              return Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  if (isOffline) ...[
+                                    const OfflineNotice(
+                                      title: 'Account changes unavailable',
+                                      message:
+                                          'Changing your password or email requires an internet connection.',
+                                    ),
+                                    const SizedBox(height: 8),
+                                  ],
+                                  _settingsListCard(
+                                    icon: Icons.lock_reset_outlined,
+                                    title: 'Change Password',
+                                    subtitle: isOffline
+                                        ? 'Requires an internet connection.'
+                                        : 'Update the password for this account.',
+                                    onTap: isOffline ? null : _changePassword,
+                                  ),
+                                  const SizedBox(height: 8),
+                                  _settingsListCard(
+                                    icon: Icons.alternate_email_outlined,
+                                    title: 'Change Email',
+                                    subtitle: isOffline
+                                        ? 'Requires an internet connection.'
+                                        : 'Send a verification link for a new email.',
+                                    onTap: isOffline ? null : _changeEmail,
+                                  ),
+                                  const SizedBox(height: 8),
+                                  _settingsListCard(
+                                    key: const Key('logout_button'),
+                                    icon: Icons.logout,
+                                    title: 'Log Out',
+                                    subtitle:
+                                        'End the current session on this device.',
+                                    onTap: _logout,
+                                  ),
+                                  const SizedBox(height: 8),
+                                  _settingsListCard(
+                                    icon: Icons.restart_alt_outlined,
+                                    title: 'Reset Settings',
+                                    subtitle: 'Restore default preferences.',
+                                    onTap: _isSaving ? null : _resetSettings,
+                                    color: theme.colorScheme.error,
+                                  ),
+                                ],
+                              );
+                            },
+                          ),
+                        ],
+                        if (activeSection == _SettingsSection.focusMode) ...[
+                          AnimatedBuilder(
+                            animation: FocusModeStore.instance,
+                            builder: (context, _) {
+                              final store = FocusModeStore.instance;
+                              final availableApps = store.availableApps;
+
+                              final draft = FocusModeSettingsDraft(
+                                enabled: _defaultFocusModeEnabled,
+                                strictMode: _defaultFocusStrictMode,
+                                useDoNotDisturb: _defaultFocusUseDoNotDisturb,
+                                targetRingerMode: _defaultFocusRingerMode,
+                                blockedApps: _defaultFocusBlockedApps,
+                              );
+
+                              return FocusModeSettingsSection(
+                                draft: draft,
+                                availableApps: availableApps,
+                                currentDeviceMode:
+                                    store.currentDeviceRingerMode,
+                                hasDoNotDisturbPermission:
+                                    store.hasDoNotDisturbPermission,
+                                hasAppBlockingPermission:
+                                    store.hasAppBlockingPermission,
+                                showEnabledToggle: true,
+                                enforcePermissionOnSelection: false,
+                                onChanged: (next) {
+                                  _saveAfterChange(() {
+                                    _defaultFocusModeEnabled = next.enabled;
+                                    _defaultFocusStrictMode = next.strictMode;
+                                    _defaultFocusUseDoNotDisturb =
+                                        next.useDoNotDisturb;
+                                    _defaultFocusRingerMode =
+                                        next.targetRingerMode;
+                                    _defaultFocusBlockedApps = next.blockedApps;
+                                  });
+                                },
+                                onOpenDoNotDisturbSettings: () async {
+                                  await store
+                                      .openDoNotDisturbPermissionSettings();
+                                  if (!context.mounted) return;
+                                  await store.refreshDeviceState(
+                                    includeAvailableApps: true,
+                                  );
+                                },
+                                onOpenAppBlockingSettings: () async {
+                                  await store
+                                      .openAppBlockingPermissionSettings();
+                                  if (!context.mounted) return;
+                                  await store.refreshDeviceState(
+                                    includeAvailableApps: true,
+                                  );
+                                },
+                                onPermissionWarning: _showCenteredWarning,
+                                onSelectAll: () {
+                                  _saveAfterChange(() {
+                                    _defaultFocusBlockedApps = availableApps
+                                        .map((app) => app.id)
+                                        .toSet();
+                                  });
+                                },
+                                onClearAll: () {
+                                  _saveAfterChange(() {
+                                    _defaultFocusBlockedApps.clear();
+                                  });
+                                },
+                              );
+                            },
+                          ),
+                        ],
+                        if (activeSection == _SettingsSection.appearance) ...[
+                          DropdownButtonFormField<AppThemeSetting>(
+                            initialValue: _theme,
+                            decoration: const InputDecoration(
+                              labelText: 'Theme Mode',
+                              border: OutlineInputBorder(),
                             ),
-                            const SizedBox(height: 8),
-                            FilledButton.icon(
-                              key: const Key('logout_button'),
-                              onPressed: _logout,
-                              icon: const Icon(Icons.logout),
-                              label: const Text('Log out'),
+                            items: AppThemeSetting.values
+                                .map(
+                                  (item) => DropdownMenuItem<AppThemeSetting>(
+                                    value: item,
+                                    child: Text(item.label),
+                                  ),
+                                )
+                                .toList(growable: false),
+                            onChanged: (value) {
+                              if (value == null) return;
+                              _saveAfterChange(() {
+                                _theme = value;
+                              });
+                            },
+                          ),
+                          const SizedBox(height: 12),
+                          DropdownButtonFormField<AppPaletteSetting>(
+                            initialValue: _palette,
+                            decoration: const InputDecoration(
+                              labelText: 'Palette',
+                              border: OutlineInputBorder(),
+                            ),
+                            items: AppPaletteSetting.values
+                                .map(
+                                  (item) => DropdownMenuItem<AppPaletteSetting>(
+                                    value: item,
+                                    child: Text(item.label),
+                                  ),
+                                )
+                                .toList(growable: false),
+                            onChanged: (value) {
+                              if (value == null) return;
+                              _saveAfterChange(() {
+                                _palette = value;
+                                if (_palette != AppPaletteSetting.custom) {
+                                  _selectedCustomColor = _palette.seedColor;
+                                  _setRgbFromColor(_palette.seedColor);
+                                }
+                              });
+                            },
+                          ),
+                          if (_palette == AppPaletteSetting.custom) ...[
+                            const SizedBox(height: 12),
+                            Container(
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: theme.colorScheme.surfaceContainerHighest
+                                    .withValues(alpha: 0.45),
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: theme.colorScheme.outlineVariant,
+                                ),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Container(
+                                        width: 48,
+                                        height: 48,
+                                        decoration: BoxDecoration(
+                                          color: _selectedCustomColor,
+                                          borderRadius: BorderRadius.circular(
+                                            10,
+                                          ),
+                                          border: Border.all(
+                                            color: theme
+                                                .colorScheme
+                                                .outlineVariant,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 12),
+                                      Expanded(
+                                        child: Text(
+                                          'Custom Color',
+                                          style: theme.textTheme.titleSmall
+                                              ?.copyWith(
+                                                fontWeight: FontWeight.w800,
+                                              ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 12),
+                                  Row(
+                                    children: [
+                                      _rgbInput(
+                                        controller: _redController,
+                                        label: 'R',
+                                      ),
+                                      const SizedBox(width: 8),
+                                      _rgbInput(
+                                        controller: _greenController,
+                                        label: 'G',
+                                      ),
+                                      const SizedBox(width: 8),
+                                      _rgbInput(
+                                        controller: _blueController,
+                                        label: 'B',
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 12),
+                                  ColorPicker(
+                                    pickerColor: _selectedCustomColor,
+                                    onColorChanged: _setCustomColor,
+                                    enableAlpha: false,
+                                    displayThumbColor: true,
+                                    labelTypes: const [],
+                                    pickerAreaHeightPercent: 0.72,
+                                  ),
+                                ],
+                              ),
                             ),
                           ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: AnimatedBuilder(
-                          animation: FocusModeStore.instance,
-                          builder: (context, _) {
-                            final store = FocusModeStore.instance;
-                            final availableApps = store.availableApps;
-                            final draft = FocusModeSettingsDraft(
-                              enabled: _defaultFocusModeEnabled,
-                              strictMode: _defaultFocusStrictMode,
-                              useDoNotDisturb: _defaultFocusUseDoNotDisturb,
-                              targetRingerMode: _defaultFocusRingerMode,
-                              blockedApps: _defaultFocusBlockedApps,
-                            );
-                            return Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                Text(
-                                  'Focus Mode Defaults',
-                                  style: theme.textTheme.titleMedium,
-                                ),
-                                const SizedBox(height: 10),
-                                FocusModeSettingsSection(
-                                  draft: draft,
-                                  availableApps: availableApps,
-                                  currentDeviceMode:
-                                      store.currentDeviceRingerMode,
-                                  hasDoNotDisturbPermission:
-                                      store.hasDoNotDisturbPermission,
-                                  hasAppBlockingPermission:
-                                      store.hasAppBlockingPermission,
-                                  showEnabledToggle: true,
-                                  enforcePermissionOnSelection: false,
-                                  onChanged: (next) {
-                                    setState(() {
-                                      _defaultFocusModeEnabled = next.enabled;
-                                      _defaultFocusStrictMode = next.strictMode;
-                                      _defaultFocusUseDoNotDisturb =
-                                          next.useDoNotDisturb;
-                                      _defaultFocusRingerMode =
-                                          next.targetRingerMode;
-                                      _defaultFocusBlockedApps =
-                                          next.blockedApps;
-                                    });
-                                  },
-                                  onOpenDoNotDisturbSettings: () async {
-                                    await store
-                                        .openDoNotDisturbPermissionSettings();
-                                    if (!context.mounted) return;
-                                    await store.refreshDeviceState(
-                                      includeAvailableApps: true,
-                                    );
-                                  },
-                                  onOpenAppBlockingSettings: () async {
-                                    await store
-                                        .openAppBlockingPermissionSettings();
-                                    if (!context.mounted) return;
-                                    await store.refreshDeviceState(
-                                      includeAvailableApps: true,
-                                    );
-                                  },
-                                  onPermissionWarning: _showCenteredWarning,
-                                ),
-                              ],
-                            );
-                          },
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
+                        ],
+                        if (activeSection == _SettingsSection.timerDefaults ||
+                            activeSection == _SettingsSection.taskDefaults ||
+                            activeSection == _SettingsSection.historyDefaults ||
+                            activeSection == _SettingsSection.aiDefaults ||
+                            activeSection ==
+                                _SettingsSection.homeFeedDefaults) ...[
+                          if (activeSection == _SettingsSection.timerDefaults)
                             Text(
-                              'Appearance',
-                              style: theme.textTheme.titleMedium,
+                              'Standalone Timer Duration',
+                              style: theme.textTheme.labelLarge,
                             ),
-                            const SizedBox(height: 10),
-                            DropdownButtonFormField<AppThemeSetting>(
-                              initialValue: _theme,
-                              decoration: const InputDecoration(
-                                labelText: 'Theme Mode',
-                                border: OutlineInputBorder(),
-                              ),
-                              items: AppThemeSetting.values
-                                  .map(
-                                    (item) => DropdownMenuItem<AppThemeSetting>(
-                                      value: item,
-                                      child: Text(item.label),
-                                    ),
-                                  )
-                                  .toList(growable: false),
+                          if (activeSection == _SettingsSection.timerDefaults)
+                            const SizedBox(height: 8),
+                          if (activeSection == _SettingsSection.timerDefaults)
+                            _durationInputRow(
+                              hoursController: _standaloneHoursController,
+                              minutesController: _standaloneMinutesController,
+                              secondsController: _standaloneSecondsController,
+                            ),
+                          if (activeSection == _SettingsSection.taskDefaults)
+                            Text(
+                              'Task Work Duration',
+                              style: theme.textTheme.labelLarge,
+                            ),
+                          if (activeSection == _SettingsSection.taskDefaults)
+                            const SizedBox(height: 8),
+                          if (activeSection == _SettingsSection.taskDefaults)
+                            _durationInputRow(
+                              hoursController: _taskHoursController,
+                              minutesController: _taskMinutesController,
+                              secondsController: _taskSecondsController,
+                            ),
+                          if (activeSection == _SettingsSection.taskDefaults)
+                            const SizedBox(height: 16),
+                          if (activeSection == _SettingsSection.taskDefaults)
+                            CompletionFilterDropdown(
+                              value: _taskCompletionFilter,
+                              labelText: 'Task List Filter',
                               onChanged: (value) {
-                                if (value == null) return;
-                                setState(() {
-                                  _theme = value;
+                                _saveAfterChange(() {
+                                  _taskCompletionFilter = value;
                                 });
                               },
                             ),
-                            const SizedBox(height: 10),
-                            DropdownButtonFormField<AppPaletteSetting>(
-                              initialValue: _palette,
+                          if (activeSection == _SettingsSection.historyDefaults)
+                            HistoryCategoryFilterDropdown(
+                              value: _historyCategoryFilter,
+                              labelText: 'History Category Filter',
+                              onChanged: (value) {
+                                _saveAfterChange(() {
+                                  _historyCategoryFilter = value;
+                                });
+                              },
+                            ),
+                          if (activeSection == _SettingsSection.aiDefaults)
+                            Text(
+                              'Preferred Work Duration',
+                              style: theme.textTheme.labelLarge,
+                            ),
+                          if (activeSection == _SettingsSection.aiDefaults)
+                            const SizedBox(height: 8),
+                          if (activeSection == _SettingsSection.aiDefaults)
+                            _durationInputRow(
+                              hoursController: _aiHoursController,
+                              minutesController: _aiMinutesController,
+                              secondsController: _aiSecondsController,
+                            ),
+                          if (activeSection == _SettingsSection.aiDefaults)
+                            const SizedBox(height: 16),
+                          if (activeSection == _SettingsSection.aiDefaults)
+                            Text(
+                              'Preferred Break Duration',
+                              style: theme.textTheme.labelLarge,
+                            ),
+                          if (activeSection == _SettingsSection.aiDefaults)
+                            const SizedBox(height: 8),
+                          if (activeSection == _SettingsSection.aiDefaults)
+                            _durationInputRow(
+                              hoursController: _aiBreakHoursController,
+                              minutesController: _aiBreakMinutesController,
+                              secondsController: _aiBreakSecondsController,
+                            ),
+                          if (activeSection == _SettingsSection.aiDefaults)
+                            const SizedBox(height: 16),
+                          if (activeSection == _SettingsSection.aiDefaults)
+                            TextField(
+                              controller: _aiPreferenceController,
+                              minLines: 2,
+                              maxLines: 4,
+                              textInputAction: TextInputAction.newline,
                               decoration: const InputDecoration(
-                                labelText: 'Palette',
+                                labelText: 'Personal Preference',
+                                hintText:
+                                    'Example: Keep tasks short and add review time.',
                                 border: OutlineInputBorder(),
                               ),
-                              items: AppPaletteSetting.values
-                                  .map(
-                                    (item) =>
-                                        DropdownMenuItem<AppPaletteSetting>(
-                                          value: item,
-                                          child: Text(item.label),
-                                        ),
-                                  )
-                                  .toList(growable: false),
+                              onChanged: (_) => _scheduleAutoSave(),
+                            ),
+                          if (activeSection ==
+                              _SettingsSection.homeFeedDefaults)
+                            SwitchListTile(
+                              contentPadding: EdgeInsets.zero,
+                              title: const Text('Show All Tasks'),
+                              subtitle: const Text(
+                                'Ignore the upcoming-days limit on Home.',
+                              ),
+                              value: _defaultHomeFeedShowAllTasks,
                               onChanged: (value) {
-                                if (value == null) return;
-                                setState(() {
-                                  _palette = value;
-                                  if (_palette != AppPaletteSetting.custom) {
-                                    _setRgbFromColor(_palette.seedColor);
+                                _saveAfterChange(() {
+                                  _defaultHomeFeedShowAllTasks = value;
+                                  if (value) {
+                                    _homeFeedUpcomingDaysController.text = '';
+                                  } else if (_homeFeedUpcomingDaysController
+                                      .text
+                                      .trim()
+                                      .isEmpty) {
+                                    _homeFeedUpcomingDaysController.text =
+                                        _defaultHomeFeedUpcomingDays.toString();
                                   }
                                 });
                               },
                             ),
-                            const SizedBox(height: 10),
-                            Text(
-                              'Custom RGB',
-                              style: theme.textTheme.labelLarge,
-                            ),
-                            const SizedBox(height: 8),
-                            Row(
-                              children: [
-                                _rgbBox(
-                                  controller: _redController,
-                                  label: 'R',
-                                  enabled: _palette == AppPaletteSetting.custom,
-                                ),
-                                const SizedBox(width: 8),
-                                _rgbBox(
-                                  controller: _greenController,
-                                  label: 'G',
-                                  enabled: _palette == AppPaletteSetting.custom,
-                                ),
-                                const SizedBox(width: 8),
-                                _rgbBox(
-                                  controller: _blueController,
-                                  label: 'B',
-                                  enabled: _palette == AppPaletteSetting.custom,
-                                ),
+                          if (activeSection ==
+                              _SettingsSection.homeFeedDefaults)
+                            const SizedBox(height: 12),
+                          if (activeSection ==
+                              _SettingsSection.homeFeedDefaults)
+                            TextField(
+                              controller: _homeFeedUpcomingDaysController,
+                              enabled: !_defaultHomeFeedShowAllTasks,
+                              decoration: InputDecoration(
+                                labelText: 'Upcoming Days',
+                                hintText: _defaultHomeFeedShowAllTasks
+                                    ? 'All tasks'
+                                    : 'Example: 3',
+                                border: OutlineInputBorder(),
+                              ),
+                              keyboardType: TextInputType.number,
+                              inputFormatters: [
+                                FilteringTextInputFormatter.digitsOnly,
+                                LengthLimitingTextInputFormatter(3),
                               ],
+                              onChanged: (_) => _scheduleAutoSave(),
                             ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Text(
-                              'Defaults',
-                              style: theme.textTheme.titleMedium,
+                          if (activeSection ==
+                              _SettingsSection.homeFeedDefaults)
+                            const SizedBox(height: 12),
+                          if (activeSection ==
+                              _SettingsSection.homeFeedDefaults)
+                            SwitchListTile(
+                              contentPadding: EdgeInsets.zero,
+                              title: const Text('Show Completed Today'),
+                              subtitle: const Text(
+                                'Keep today\'s completed tasks visible on Home.',
+                              ),
+                              value: _defaultHomeFeedShowCompletedToday,
+                              onChanged: (value) {
+                                _saveAfterChange(() {
+                                  _defaultHomeFeedShowCompletedToday = value;
+                                });
+                              },
                             ),
-                            const SizedBox(height: 10),
-                            Container(
-                              padding: const EdgeInsets.all(10),
-                              decoration: BoxDecoration(
-                                border: Border.all(
-                                  color: theme.colorScheme.outlineVariant,
-                                ),
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  Text(
-                                    'Timer',
-                                    style: theme.textTheme.labelLarge,
-                                  ),
-                                  const SizedBox(height: 8),
-                                  Text(
-                                    'Default Standalone Timer',
-                                    style: theme.textTheme.bodySmall,
-                                  ),
-                                  const SizedBox(height: 8),
-                                  _durationInputRow(
-                                    hoursController: _standaloneHoursController,
-                                    minutesController:
-                                        _standaloneMinutesController,
-                                    secondsController:
-                                        _standaloneSecondsController,
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(height: 10),
-                            Container(
-                              padding: const EdgeInsets.all(10),
-                              decoration: BoxDecoration(
-                                border: Border.all(
-                                  color: theme.colorScheme.outlineVariant,
-                                ),
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  Text(
-                                    'Tasks',
-                                    style: theme.textTheme.labelLarge,
-                                  ),
-                                  const SizedBox(height: 8),
-                                  Text(
-                                    'Default Task Work Time',
-                                    style: theme.textTheme.bodySmall,
-                                  ),
-                                  const SizedBox(height: 8),
-                                  _durationInputRow(
-                                    hoursController: _taskHoursController,
-                                    minutesController: _taskMinutesController,
-                                    secondsController: _taskSecondsController,
-                                  ),
-                                  const SizedBox(height: 12),
-                                  CompletionFilterDropdown(
-                                    value: _taskCompletionFilter,
-                                    labelText: 'Default Task List Filter',
-                                    onChanged: (value) {
-                                      setState(() {
-                                        _taskCompletionFilter = value;
-                                      });
-                                    },
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(height: 10),
-                            Container(
-                              padding: const EdgeInsets.all(10),
-                              decoration: BoxDecoration(
-                                border: Border.all(
-                                  color: theme.colorScheme.outlineVariant,
-                                ),
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  Text(
-                                    'History',
-                                    style: theme.textTheme.labelLarge,
-                                  ),
-                                  const SizedBox(height: 8),
-                                  HistoryCategoryFilterDropdown(
-                                    value: _historyCategoryFilter,
-                                    labelText:
-                                        'Default History Category Filter',
-                                    onChanged: (value) {
-                                      setState(() {
-                                        _historyCategoryFilter = value;
-                                      });
-                                    },
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(height: 10),
-                            Container(
-                              padding: const EdgeInsets.all(10),
-                              decoration: BoxDecoration(
-                                border: Border.all(
-                                  color: theme.colorScheme.outlineVariant,
-                                ),
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  Text(
-                                    'AI Plan Defaults',
-                                    style: theme.textTheme.labelLarge,
-                                  ),
-                                  const SizedBox(height: 8),
-                                  Text(
-                                    'Preferred Work Time',
-                                    style: theme.textTheme.bodySmall,
-                                  ),
-                                  const SizedBox(height: 8),
-                                  _durationInputRow(
-                                    hoursController: _aiHoursController,
-                                    minutesController: _aiMinutesController,
-                                    secondsController: _aiSecondsController,
-                                  ),
-                                  const SizedBox(height: 12),
-                                  Text(
-                                    'Preferred Break Time',
-                                    style: theme.textTheme.bodySmall,
-                                  ),
-                                  const SizedBox(height: 8),
-                                  _durationInputRow(
-                                    hoursController: _aiBreakHoursController,
-                                    minutesController:
-                                        _aiBreakMinutesController,
-                                    secondsController:
-                                        _aiBreakSecondsController,
-                                  ),
-                                  const SizedBox(height: 12),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(height: 10),
-                            Container(
-                              padding: const EdgeInsets.all(10),
-                              decoration: BoxDecoration(
-                                border: Border.all(
-                                  color: theme.colorScheme.outlineVariant,
-                                ),
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  Text(
-                                    'Home Feed Defaults',
-                                    style: theme.textTheme.labelLarge,
-                                  ),
-                                  const SizedBox(height: 8),
-                                  SwitchListTile(
-                                    contentPadding: EdgeInsets.zero,
-                                    title: const Text('Show All Tasks'),
-                                    value: _defaultHomeFeedShowAllTasks,
-                                    onChanged: (value) {
-                                      setState(() {
-                                        _defaultHomeFeedShowAllTasks = value;
-                                        if (value) {
-                                          _homeFeedUpcomingDaysController.text =
-                                              '';
-                                        }
-                                      });
-                                    },
-                                  ),
-                                  const SizedBox(height: 8),
-                                  TextField(
-                                    controller: _homeFeedUpcomingDaysController,
-                                    enabled: !_defaultHomeFeedShowAllTasks,
-                                    decoration: InputDecoration(
-                                      labelText: 'Upcoming Days',
-                                      hintText: _defaultHomeFeedShowAllTasks
-                                          ? 'All tasks'
-                                          : 'Example: 3',
-                                      border: OutlineInputBorder(),
-                                    ),
-                                    keyboardType: TextInputType.number,
-                                    inputFormatters: [
-                                      FilteringTextInputFormatter.digitsOnly,
-                                      LengthLimitingTextInputFormatter(3),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 12),
-                                  SwitchListTile(
-                                    contentPadding: EdgeInsets.zero,
-                                    title: const Text('Show Completed Today'),
-                                    value: _defaultHomeFeedShowCompletedToday,
-                                    onChanged: (value) {
-                                      setState(() {
-                                        _defaultHomeFeedShowCompletedToday =
-                                            value;
-                                      });
-                                    },
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: StreamBuilder<AvatarInventory>(
-                          stream: AvatarInventoryService.instance
-                              .watchInventory(),
-                          builder: (context, inventorySnapshot) {
-                            final hasInventory = inventorySnapshot.hasData;
-                            final inventory =
-                                inventorySnapshot.data ??
-                                AvatarInventory.defaults;
-                            if (hasInventory) {
-                              _syncAvatarSelectionWithInventory(inventory);
-                            }
+                        ],
+                        if (activeSection == _SettingsSection.avatar) ...[
+                          StreamBuilder<AvatarInventory>(
+                            stream: AvatarInventoryService.instance
+                                .watchInventory(),
+                            builder: (context, inventorySnapshot) {
+                              final hasInventory = inventorySnapshot.hasData;
+                              final inventory =
+                                  inventorySnapshot.data ??
+                                  AvatarInventory.defaults;
+                              if (hasInventory) {
+                                _syncAvatarSelectionWithInventory(inventory);
+                              }
 
-                            final ownedAvatarIds =
-                                inventory.ownedAvatarIds.toList(growable: false)
-                                  ..sort();
-                            final selectedAvatar =
-                                ownedAvatarIds.contains(_selectedAvatarId)
-                                ? _selectedAvatarId
-                                : (ownedAvatarIds.isNotEmpty
-                                      ? ownedAvatarIds.first
-                                      : AvatarAssetCatalog.defaultAvatarId);
+                              final ownedAvatarIds =
+                                  inventory.ownedAvatarIds.toList(
+                                    growable: false,
+                                  )..sort();
+                              final selectedAvatar =
+                                  ownedAvatarIds.contains(_selectedAvatarId)
+                                  ? _selectedAvatarId
+                                  : (ownedAvatarIds.isNotEmpty
+                                        ? ownedAvatarIds.first
+                                        : AvatarAssetCatalog.defaultAvatarId);
 
-                            final idleVariants = _availableVariantsForState(
-                              inventory: inventory,
-                              avatarId: selectedAvatar,
-                              state: AvatarVisualState.idle,
-                            );
-                            final focusedVariants = _availableVariantsForState(
-                              inventory: inventory,
-                              avatarId: selectedAvatar,
-                              state: AvatarVisualState.focused,
-                            );
-                            final celebratingVariants =
-                                _availableVariantsForState(
-                                  inventory: inventory,
-                                  avatarId: selectedAvatar,
-                                  state: AvatarVisualState.celebrating,
-                                );
+                              final idleVariants = _availableVariantsForState(
+                                inventory: inventory,
+                                avatarId: selectedAvatar,
+                                state: AvatarVisualState.idle,
+                              );
+                              final focusedVariants =
+                                  _availableVariantsForState(
+                                    inventory: inventory,
+                                    avatarId: selectedAvatar,
+                                    state: AvatarVisualState.focused,
+                                  );
+                              final celebratingVariants =
+                                  _availableVariantsForState(
+                                    inventory: inventory,
+                                    avatarId: selectedAvatar,
+                                    state: AvatarVisualState.celebrating,
+                                  );
 
-                            final selectedIdle =
-                                idleVariants.contains(_selectedIdleVariant)
-                                ? _selectedIdleVariant
-                                : AvatarAssetCatalog.defaultVariant;
-                            final selectedFocused =
-                                focusedVariants.contains(
-                                  _selectedFocusedVariant,
-                                )
-                                ? _selectedFocusedVariant
-                                : AvatarAssetCatalog.defaultVariant;
-                            final selectedCelebrating =
-                                celebratingVariants.contains(
-                                  _selectedCelebratingVariant,
-                                )
-                                ? _selectedCelebratingVariant
-                                : AvatarAssetCatalog.defaultVariant;
+                              final selectedIdle =
+                                  idleVariants.contains(_selectedIdleVariant)
+                                  ? _selectedIdleVariant
+                                  : AvatarAssetCatalog.defaultVariant;
+                              final selectedFocused =
+                                  focusedVariants.contains(
+                                    _selectedFocusedVariant,
+                                  )
+                                  ? _selectedFocusedVariant
+                                  : AvatarAssetCatalog.defaultVariant;
+                              final selectedCelebrating =
+                                  celebratingVariants.contains(
+                                    _selectedCelebratingVariant,
+                                  )
+                                  ? _selectedCelebratingVariant
+                                  : AvatarAssetCatalog.defaultVariant;
+                              final avatarName = AvatarShopCatalog.avatarName(
+                                selectedAvatar,
+                              );
 
-                            return Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                Text(
-                                  'Avatar',
-                                  style: theme.textTheme.titleMedium,
-                                ),
-                                const SizedBox(height: 10),
-                                Container(
-                                  padding: const EdgeInsets.all(10),
-                                  decoration: BoxDecoration(
-                                    border: Border.all(
-                                      color: theme.colorScheme.outlineVariant,
-                                    ),
-                                    borderRadius: BorderRadius.circular(12),
-                                  ),
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.stretch,
-                                    children: [
-                                      Text(
-                                        'Equipped Avatar: ${AvatarShopCatalog.avatarName(selectedAvatar)}',
-                                        style: theme.textTheme.titleSmall
-                                            ?.copyWith(
-                                              fontWeight: FontWeight.w800,
-                                            ),
+                              return Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.all(12),
+                                    decoration: BoxDecoration(
+                                      color: theme.colorScheme.surfaceContainer,
+                                      borderRadius: BorderRadius.circular(16),
+                                      border: Border.all(
+                                        color: theme.colorScheme.outlineVariant,
                                       ),
-                                      const SizedBox(height: 10),
-                                      AvatarStatePreviewStack(
-                                        avatarId: selectedAvatar,
-                                        idleVariant: selectedIdle,
-                                        focusedVariant: selectedFocused,
-                                        celebratingVariant: selectedCelebrating,
-                                      ),
-                                    ],
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      children: [
+                                        Text(
+                                          'Equipped Avatar',
+                                          style: theme.textTheme.labelLarge
+                                              ?.copyWith(
+                                                color: theme
+                                                    .colorScheme
+                                                    .onSurfaceVariant,
+                                              ),
+                                        ),
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          avatarName,
+                                          style: theme.textTheme.headlineSmall
+                                              ?.copyWith(
+                                                fontWeight: FontWeight.w800,
+                                              ),
+                                        ),
+                                        const SizedBox(height: 16),
+                                        AvatarStatePreviewColumn(
+                                          avatarId: selectedAvatar,
+                                          idleVariant: selectedIdle,
+                                          focusedVariant: selectedFocused,
+                                          celebratingVariant:
+                                              selectedCelebrating,
+                                        ),
+                                      ],
+                                    ),
                                   ),
-                                ),
-                                const SizedBox(height: 10),
-                                FilledButton.icon(
-                                  onPressed: ownedAvatarIds.isEmpty
-                                      ? null
-                                      : () => _openOwnedAvatars(inventory),
-                                  icon: const Icon(
-                                    Icons.account_circle_outlined,
+                                  const SizedBox(height: 12),
+                                  FilledButton.icon(
+                                    onPressed: ownedAvatarIds.isEmpty
+                                        ? null
+                                        : () => _openOwnedAvatars(inventory),
+                                    icon: const Icon(
+                                      Icons.account_circle_outlined,
+                                    ),
+                                    label: const Text('Change Avatar'),
                                   ),
-                                  label: const Text('Owned Avatars'),
-                                ),
-                              ],
-                            );
-                          },
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                  ],
-                ),
-              ),
-            ),
-            Container(
-              decoration: BoxDecoration(
-                color: theme.colorScheme.surface,
-                border: Border(
-                  top: BorderSide(color: theme.colorScheme.outlineVariant),
-                ),
-              ),
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: _isSaving ? null : _resetSettings,
-                      icon: const Icon(Icons.restart_alt_outlined),
-                      label: const Text('Reset Settings'),
+                                ],
+                              );
+                            },
+                          ),
+                        ],
+                      ],
                     ),
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: FilledButton.icon(
-                      onPressed: _isSaving ? null : _saveSettings,
-                      icon: _isSaving
-                          ? const SizedBox(
-                              width: 16,
-                              height: 16,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(Icons.save_outlined),
-                      label: const Text('Save Settings'),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
+                ),
         ),
       ),
     );

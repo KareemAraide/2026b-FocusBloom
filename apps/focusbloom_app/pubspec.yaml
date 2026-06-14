@@ -1,5 +1,5 @@
 name: focusbloom
-description: "A new Flutter project."
+description: "A productivity and focus companion app for planning tasks, running focus timers, and earning rewards."
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev
@@ -38,6 +38,8 @@ dependencies:
   flutter_local_notifications: ^20.1.0
   timezone: ^0.10.1
   flutter_timezone: ^4.1.1
+  flutter_colorpicker: ^1.1.0
+  
 
   # The following adds the Cupertino Icons font to your application.
   # Use with the CupertinoIcons class for iOS style icons.
@@ -73,6 +75,9 @@ flutter:
     - assets/avatars/hello_kitty/idle/
     - assets/avatars/hello_kitty/focused/
     - assets/avatars/hello_kitty/celebrating/
+    - assets/avatars/stitch/idle/
+    - assets/avatars/stitch/focused/
+    - assets/avatars/stitch/celebrating/
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images

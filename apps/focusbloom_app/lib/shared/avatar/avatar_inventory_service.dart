@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 
 import '../data/history_service.dart';
 import '../data/user_gold_service.dart';
+import '../state/app_connectivity_store.dart';
 import '../state/app_gold_store.dart';
 import 'avatar_asset_catalog.dart';
 import 'avatar_shop_catalog.dart';
@@ -73,6 +74,7 @@ class AvatarInventory {
 
 enum ShopPurchaseStatus {
   success,
+  offline,
   alreadyOwned,
   insufficientGold,
   requiresBaseAvatar,
@@ -85,6 +87,18 @@ class ShopPurchaseResult {
 
   final ShopPurchaseStatus status;
   final String? message;
+}
+
+class _PurchaseTransactionResult {
+  const _PurchaseTransactionResult({
+    required this.status,
+    required this.previousBalance,
+    required this.newBalance,
+  });
+
+  final ShopPurchaseStatus status;
+  final double previousBalance;
+  final double newBalance;
 }
 
 class AvatarInventoryService {
@@ -204,20 +218,15 @@ class AvatarInventoryService {
     await _upsertAvatarDocWithMergedVariants(uid: uid, avatarId: avatarId);
   }
 
-  Future<void> _grantVariantOwnership({
-    required String uid,
-    required String avatarId,
-    required AvatarVisualState state,
-    required String variant,
-    String? packId,
-  }) async {
-    await _upsertAvatarDocWithMergedVariants(
-      uid: uid,
-      avatarId: avatarId,
-      extraState: state,
-      extraVariant: variant,
-      extraPackId: packId,
-    );
+  bool _isOwnedAvatarDoc(Map<String, dynamic>? data) {
+    if (data == null) return false;
+    final ownedFlag = data['owned'];
+    return ownedFlag is bool ? ownedFlag : true;
+  }
+
+  double _goldFromUserDoc(DocumentSnapshot<Map<String, dynamic>> snapshot) {
+    final rawGold = snapshot.data()?['gold'];
+    return rawGold is num ? rawGold.toDouble() : 0.0;
   }
 
   Map<AvatarVisualState, Set<String>> _parseVariantsMapFromDoc(
@@ -349,31 +358,88 @@ class AvatarInventoryService {
       );
     }
 
-    final inventory = await getCurrentInventory();
-    if (inventory.ownsAvatar(avatarId)) {
+    final online = await AppConnectivityStore.instance.refreshNow();
+    if (!online) {
       return const ShopPurchaseResult(
-        ShopPurchaseStatus.alreadyOwned,
-        message: 'You already own this avatar.',
+        ShopPurchaseStatus.offline,
+        message: 'Shop purchases require an internet connection.',
       );
     }
 
-    var paid = false;
-    if (avatarItem.price > 0) {
-      paid = await UserGoldService.instance.spendGold(avatarItem.price);
-      if (!paid) {
-        return const ShopPurchaseResult(
-          ShopPurchaseStatus.insufficientGold,
-          message: 'Not enough gold.',
+    try {
+      final currentEmail = FirebaseAuth.instance.currentUser?.email;
+      final transactionResult = await FirebaseFirestore.instance
+          .runTransaction<_PurchaseTransactionResult>((transaction) async {
+            final userRef = _users.doc(uid);
+            final avatarRef = _avatarDoc(uid, avatarId);
+            final userSnapshot = await transaction.get(userRef);
+            final avatarSnapshot = await transaction.get(avatarRef);
+            final avatarData = avatarSnapshot.data();
+            final previousBalance = _goldFromUserDoc(userSnapshot);
+
+            if (_isOwnedAvatarDoc(avatarData)) {
+              return _PurchaseTransactionResult(
+                status: ShopPurchaseStatus.alreadyOwned,
+                previousBalance: previousBalance,
+                newBalance: previousBalance,
+              );
+            }
+            if (previousBalance + 1e-9 < avatarItem.price) {
+              return _PurchaseTransactionResult(
+                status: ShopPurchaseStatus.insufficientGold,
+                previousBalance: previousBalance,
+                newBalance: previousBalance,
+              );
+            }
+
+            final nextBalance = previousBalance - avatarItem.price;
+            transaction.set(userRef, {
+              'uid': uid,
+              'email': currentEmail,
+              'gold': nextBalance,
+              'updatedAt': FieldValue.serverTimestamp(),
+            }, SetOptions(merge: true));
+            transaction.set(avatarRef, {
+              'owned': true,
+              'updatedAt': FieldValue.serverTimestamp(),
+              if (!avatarSnapshot.exists)
+                'createdAt': FieldValue.serverTimestamp(),
+              'variants': _serializeVariantsForFirestore(
+                AvatarInventory._defaultStateVariants(),
+              ),
+            }, SetOptions(merge: true));
+
+            return _PurchaseTransactionResult(
+              status: ShopPurchaseStatus.success,
+              previousBalance: previousBalance,
+              newBalance: nextBalance,
+            );
+          });
+
+      if (transactionResult.status != ShopPurchaseStatus.success) {
+        return ShopPurchaseResult(
+          transactionResult.status,
+          message: transactionResult.status == ShopPurchaseStatus.alreadyOwned
+              ? 'You already own this avatar.'
+              : 'Not enough gold.',
         );
       }
-    }
 
-    try {
-      await _grantAvatarOwnership(uid, avatarId);
-    } on FirebaseException catch (e) {
-      if (paid && avatarItem.price > 0) {
-        await UserGoldService.instance.addGold(avatarItem.price);
+      AppGoldStore.instance.setGold(transactionResult.newBalance);
+      await UserGoldService.instance.refreshCurrentUserGold();
+      if (avatarItem.price > 0) {
+        await HistoryService.instance.logShopPurchase(
+          itemName: avatarItem.name,
+          amountSpent: avatarItem.price,
+          previousBalance: transactionResult.previousBalance,
+          newBalance: transactionResult.newBalance,
+          extra: <String, dynamic>{
+            'itemType': 'avatar',
+            'avatarId': avatarItem.id,
+          },
+        );
       }
+    } on FirebaseException catch (e) {
       return ShopPurchaseResult(
         ShopPurchaseStatus.error,
         message: _friendlyPurchaseError(
@@ -382,27 +448,9 @@ class AvatarInventoryService {
         ),
       );
     } catch (_) {
-      if (paid && avatarItem.price > 0) {
-        await UserGoldService.instance.addGold(avatarItem.price);
-      }
       return const ShopPurchaseResult(
         ShopPurchaseStatus.error,
         message: 'Could not complete avatar purchase.',
-      );
-    }
-
-    if (avatarItem.price > 0) {
-      final newBalance = AppGoldStore.instance.preciseGold;
-      final previousBalance = (newBalance + avatarItem.price).toDouble();
-      await HistoryService.instance.logShopPurchase(
-        itemName: avatarItem.name,
-        amountSpent: avatarItem.price,
-        previousBalance: previousBalance,
-        newBalance: newBalance,
-        extra: <String, dynamic>{
-          'itemType': 'avatar',
-          'avatarId': avatarItem.id,
-        },
       );
     }
 
@@ -431,6 +479,14 @@ class AvatarInventoryService {
       );
     }
 
+    final online = await AppConnectivityStore.instance.refreshNow();
+    if (!online) {
+      return const ShopPurchaseResult(
+        ShopPurchaseStatus.offline,
+        message: 'Shop purchases require an internet connection.',
+      );
+    }
+
     final inventory = await getCurrentInventory();
     if (inventory.ownsPack(packId)) {
       return const ShopPurchaseResult(
@@ -447,29 +503,108 @@ class AvatarInventoryService {
       );
     }
 
-    var paid = false;
-    if (packItem.price > 0) {
-      paid = await UserGoldService.instance.spendGold(packItem.price);
-      if (!paid) {
-        return const ShopPurchaseResult(
-          ShopPurchaseStatus.insufficientGold,
-          message: 'Not enough gold.',
+    try {
+      final currentEmail = FirebaseAuth.instance.currentUser?.email;
+      final transactionResult = await FirebaseFirestore.instance
+          .runTransaction<_PurchaseTransactionResult>((transaction) async {
+            final userRef = _users.doc(uid);
+            final avatarRef = _avatarDoc(uid, packItem.avatarId);
+            final userSnapshot = await transaction.get(userRef);
+            final avatarSnapshot = await transaction.get(avatarRef);
+            final avatarData = avatarSnapshot.data();
+            final previousBalance = _goldFromUserDoc(userSnapshot);
+
+            if (!_isOwnedAvatarDoc(avatarData)) {
+              return _PurchaseTransactionResult(
+                status: ShopPurchaseStatus.requiresBaseAvatar,
+                previousBalance: previousBalance,
+                newBalance: previousBalance,
+              );
+            }
+
+            final merged = _withDefaults(
+              _parseVariantsMapFromDoc(avatarData ?? <String, dynamic>{}),
+            );
+            final currentPackIds = <String>{};
+            final rawPackIds = avatarData?['ownedPackIds'];
+            if (rawPackIds is List) {
+              for (final raw in rawPackIds) {
+                final packId = raw is String ? raw.trim() : '';
+                if (packId.isNotEmpty) currentPackIds.add(packId);
+              }
+            }
+
+            final alreadyOwns =
+                currentPackIds.contains(packItem.id) ||
+                (merged[packItem.state]?.contains(packItem.variant) == true);
+            if (alreadyOwns) {
+              return _PurchaseTransactionResult(
+                status: ShopPurchaseStatus.alreadyOwned,
+                previousBalance: previousBalance,
+                newBalance: previousBalance,
+              );
+            }
+
+            if (previousBalance + 1e-9 < packItem.price) {
+              return _PurchaseTransactionResult(
+                status: ShopPurchaseStatus.insufficientGold,
+                previousBalance: previousBalance,
+                newBalance: previousBalance,
+              );
+            }
+
+            merged[packItem.state]!.add(packItem.variant);
+            final nextBalance = previousBalance - packItem.price;
+            transaction.set(userRef, {
+              'uid': uid,
+              'email': currentEmail,
+              'gold': nextBalance,
+              'updatedAt': FieldValue.serverTimestamp(),
+            }, SetOptions(merge: true));
+            transaction.set(avatarRef, {
+              'owned': true,
+              'updatedAt': FieldValue.serverTimestamp(),
+              if (!avatarSnapshot.exists)
+                'createdAt': FieldValue.serverTimestamp(),
+              'variants': _serializeVariantsForFirestore(merged),
+              'ownedPackIds': FieldValue.arrayUnion(<String>[packItem.id]),
+            }, SetOptions(merge: true));
+
+            return _PurchaseTransactionResult(
+              status: ShopPurchaseStatus.success,
+              previousBalance: previousBalance,
+              newBalance: nextBalance,
+            );
+          });
+
+      if (transactionResult.status != ShopPurchaseStatus.success) {
+        final message = switch (transactionResult.status) {
+          ShopPurchaseStatus.alreadyOwned => 'You already own this state pack.',
+          ShopPurchaseStatus.requiresBaseAvatar =>
+            'You need ${AvatarShopCatalog.avatarName(packItem.avatarId)} first.',
+          ShopPurchaseStatus.insufficientGold => 'Not enough gold.',
+          _ => 'Could not complete state pack purchase.',
+        };
+        return ShopPurchaseResult(transactionResult.status, message: message);
+      }
+
+      AppGoldStore.instance.setGold(transactionResult.newBalance);
+      await UserGoldService.instance.refreshCurrentUserGold();
+      if (packItem.price > 0) {
+        await HistoryService.instance.logShopPurchase(
+          itemName: packItem.name,
+          amountSpent: packItem.price,
+          previousBalance: transactionResult.previousBalance,
+          newBalance: transactionResult.newBalance,
+          extra: <String, dynamic>{
+            'itemType': 'state_pack',
+            'avatarId': packItem.avatarId,
+            'state': packItem.state.name,
+            'variant': packItem.variant,
+          },
         );
       }
-    }
-
-    try {
-      await _grantVariantOwnership(
-        uid: uid,
-        avatarId: packItem.avatarId,
-        state: packItem.state,
-        variant: packItem.variant,
-        packId: packItem.id,
-      );
     } on FirebaseException catch (e) {
-      if (paid && packItem.price > 0) {
-        await UserGoldService.instance.addGold(packItem.price);
-      }
       return ShopPurchaseResult(
         ShopPurchaseStatus.error,
         message: _friendlyPurchaseError(
@@ -478,40 +613,9 @@ class AvatarInventoryService {
         ),
       );
     } catch (_) {
-      if (paid && packItem.price > 0) {
-        await UserGoldService.instance.addGold(packItem.price);
-      }
       return const ShopPurchaseResult(
         ShopPurchaseStatus.error,
         message: 'Could not complete state pack purchase.',
-      );
-    }
-
-    final refreshed = await getCurrentInventory();
-    if (!refreshed.ownsPack(packItem.id)) {
-      if (paid && packItem.price > 0) {
-        await UserGoldService.instance.addGold(packItem.price);
-      }
-      return const ShopPurchaseResult(
-        ShopPurchaseStatus.error,
-        message: 'Purchase did not persist. Please try again.',
-      );
-    }
-
-    if (packItem.price > 0) {
-      final newBalance = AppGoldStore.instance.preciseGold;
-      final previousBalance = (newBalance + packItem.price).toDouble();
-      await HistoryService.instance.logShopPurchase(
-        itemName: packItem.name,
-        amountSpent: packItem.price,
-        previousBalance: previousBalance,
-        newBalance: newBalance,
-        extra: <String, dynamic>{
-          'itemType': 'state_pack',
-          'avatarId': packItem.avatarId,
-          'state': packItem.state.name,
-          'variant': packItem.variant,
-        },
       );
     }
 

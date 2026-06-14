@@ -9,6 +9,12 @@ import 'package:focusbloom/app/focusbloom_app.dart';
 
 class MockUser extends Mock implements User {}
 
+Future<void> pumpStartupGate(WidgetTester tester) async {
+  for (var i = 0; i < 50; i++) {
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+}
+
 void main() {
   testWidgets('Signed-out user sees login screen', (WidgetTester tester) async {
     await tester.pumpWidget(
@@ -17,10 +23,18 @@ void main() {
         currentUserGetter: () => null,
         signOutAction: () async {},
         loadGoldForUser: (_) async {},
+        loadSettingsForUser: (_) async {},
         clearGoldLocal: () {},
+        clearSettingsLocal: () {},
+        stopGoldSync: () {},
+        stopSettingsSync: () {},
+        stopTaskNotifications: () async {},
+        startTaskNotificationsForUser: (_) async {},
+        applyFocusDefaults: () async {},
+        shouldResumeStrictTimerSession: () async => false,
       ),
     );
-    await tester.pump();
+    await pumpStartupGate(tester);
 
     expect(find.byKey(const Key('login_email_field')), findsOneWidget);
     expect(find.byKey(const Key('login_password_field')), findsOneWidget);
@@ -33,6 +47,7 @@ void main() {
   ) async {
     final mockUser = MockUser();
     when(() => mockUser.uid).thenReturn('test-user-1');
+    when(() => mockUser.emailVerified).thenReturn(true);
 
     await tester.pumpWidget(
       FocusBloomApp(
@@ -42,11 +57,18 @@ void main() {
         sessionValidator: () async => true,
         signOutAction: () async {},
         loadGoldForUser: (_) async {},
+        loadSettingsForUser: (_) async {},
         clearGoldLocal: () {},
+        clearSettingsLocal: () {},
+        stopGoldSync: () {},
+        stopSettingsSync: () {},
+        stopTaskNotifications: () async {},
+        startTaskNotificationsForUser: (_) async {},
+        applyFocusDefaults: () async {},
+        shouldResumeStrictTimerSession: () async => false,
       ),
     );
-    await tester.pump();
-    await tester.pump();
+    await pumpStartupGate(tester);
 
     expect(find.byKey(const Key('home_text')), findsOneWidget);
     expect(find.byKey(const Key('login_email_field')), findsNothing);
@@ -57,31 +79,75 @@ void main() {
   ) async {
     final streamController = StreamController<User?>();
     final mockUser = MockUser();
+    User? currentUser = mockUser;
     when(() => mockUser.uid).thenReturn('test-user-2');
+    when(() => mockUser.emailVerified).thenReturn(true);
 
     try {
       final app = FocusBloomApp(
         authStateChanges: streamController.stream,
         signedInHome: const Scaffold(body: Text('Home', key: Key('home_text'))),
-        currentUserGetter: () => mockUser,
+        currentUserGetter: () => currentUser,
         sessionValidator: () async => false,
         signOutAction: () async {
+          currentUser = null;
           streamController.add(null);
         },
         loadGoldForUser: (_) async {},
+        loadSettingsForUser: (_) async {},
         clearGoldLocal: () {},
+        clearSettingsLocal: () {},
+        stopGoldSync: () {},
+        stopSettingsSync: () {},
+        stopTaskNotifications: () async {},
+        startTaskNotificationsForUser: (_) async {},
+        applyFocusDefaults: () async {},
+        shouldResumeStrictTimerSession: () async => false,
       );
 
       streamController.add(mockUser);
 
       await tester.pumpWidget(app);
-      await tester.pump();
-      await tester.pump();
+      await pumpStartupGate(tester);
 
       expect(find.byKey(const Key('login_email_field')), findsOneWidget);
       expect(find.byKey(const Key('home_text')), findsNothing);
     } finally {
       await streamController.close();
     }
+  });
+
+  testWidgets('Unverified signed-in user sees verification screen', (
+    WidgetTester tester,
+  ) async {
+    final mockUser = MockUser();
+    when(() => mockUser.uid).thenReturn('test-user-3');
+    when(() => mockUser.email).thenReturn('test@example.com');
+    when(() => mockUser.emailVerified).thenReturn(false);
+
+    await tester.pumpWidget(
+      FocusBloomApp(
+        authStateChanges: Stream<User?>.value(mockUser),
+        signedInHome: const Scaffold(body: Text('Home', key: Key('home_text'))),
+        currentUserGetter: () => mockUser,
+        sessionValidator: () async => true,
+        signOutAction: () async {},
+        loadGoldForUser: (_) async {},
+        loadSettingsForUser: (_) async {},
+        clearGoldLocal: () {},
+        clearSettingsLocal: () {},
+        stopGoldSync: () {},
+        stopSettingsSync: () {},
+        stopTaskNotifications: () async {},
+        startTaskNotificationsForUser: (_) async {},
+        applyFocusDefaults: () async {},
+        shouldResumeStrictTimerSession: () async => false,
+      ),
+    );
+    await pumpStartupGate(tester);
+
+    expect(find.text('Verify Your Email'), findsOneWidget);
+    expect(find.byKey(const Key('home_text')), findsNothing);
+    expect(find.byKey(const Key('login_email_field')), findsNothing);
   });
 }

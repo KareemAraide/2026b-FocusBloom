@@ -121,7 +121,7 @@ class _AiPlanDraftScreenState extends State<AiPlanDraftScreen> {
 
   Future<void> _commitPlan() async {
     if (_items.isEmpty) {
-      _showMessage('Add at least one task before commit.', isError: true);
+      _showMessage('Add at least one task before apply.', isError: true);
       return;
     }
 
@@ -139,8 +139,8 @@ class _AiPlanDraftScreenState extends State<AiPlanDraftScreen> {
 
       await HistoryService.instance.logEvent(
         category: HistoryEventCategory.tasks,
-        type: 'ai_plan_committed',
-        title: 'AI plan committed',
+        type: 'ai_plan_applied',
+        title: 'AI plan applied',
         description:
             'Goal: ${widget.goal.trim()} • Tasks added: ${ordered.length}',
         data: <String, dynamic>{
@@ -150,7 +150,7 @@ class _AiPlanDraftScreenState extends State<AiPlanDraftScreen> {
       );
 
       if (!mounted) return;
-      _showMessage('Plan committed. Tasks added to your account.');
+      _showMessage('Plan applied. Tasks added to your account.');
 
       final firstDay = DateTime(
         ordered.first.startAt.year,
@@ -165,7 +165,7 @@ class _AiPlanDraftScreenState extends State<AiPlanDraftScreen> {
       );
     } catch (_) {
       if (!mounted) return;
-      _showMessage('Could not commit AI plan.', isError: true);
+      _showMessage('Could not apply AI plan.', isError: true);
     } finally {
       if (mounted) {
         setState(() {
@@ -224,7 +224,7 @@ class _AiPlanDraftScreenState extends State<AiPlanDraftScreen> {
                       },
                       onToggleComplete: (_, value) {
                         _showMessage(
-                          'Draft tasks cannot be completed here. Edit or commit the plan.',
+                          'Draft tasks cannot be completed here. Edit or apply the plan.',
                           isError: true,
                         );
                       },
@@ -263,7 +263,7 @@ class _AiPlanDraftScreenState extends State<AiPlanDraftScreen> {
                               child: CircularProgressIndicator(strokeWidth: 2),
                             )
                           : const Icon(Icons.check_circle_outline),
-                      label: const Text('Commit Plan'),
+                      label: const Text('Apply Plan'),
                     ),
                   ),
                 ],

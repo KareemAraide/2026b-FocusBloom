@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import '../features/auth/presentation/email_verification_screen.dart';
 import '../features/auth/presentation/login_screen.dart';
 import '../features/ai_planner/presentation/ai_planner_chat_screen.dart';
 import '../features/calendar/presentation/calendar_screen.dart';
@@ -20,6 +21,7 @@ import '../shared/models/timer_launch_request.dart';
 import '../shared/navigation/app_route_observer.dart';
 import '../shared/navigation/app_routes.dart';
 import '../shared/platform/focus_mode_platform_service.dart';
+import '../shared/state/app_connectivity_store.dart';
 import '../shared/state/app_gold_store.dart';
 import '../shared/state/app_settings_store.dart';
 import '../shared/state/focus_mode_store.dart';
@@ -40,6 +42,8 @@ class FocusBloomApp extends StatelessWidget {
     this.stopSettingsSync,
     this.startTaskNotificationsForUser,
     this.stopTaskNotifications,
+    this.applyFocusDefaults,
+    this.shouldResumeStrictTimerSession,
   });
 
   final Stream<User?>? authStateChanges;
@@ -55,6 +59,8 @@ class FocusBloomApp extends StatelessWidget {
   final void Function()? stopSettingsSync;
   final Future<void> Function(String? uid)? startTaskNotificationsForUser;
   final Future<void> Function()? stopTaskNotifications;
+  final Future<void> Function()? applyFocusDefaults;
+  final Future<bool> Function()? shouldResumeStrictTimerSession;
 
   @override
   Widget build(BuildContext context) {
@@ -125,6 +131,10 @@ class FocusBloomApp extends StatelessWidget {
                 TaskNotificationService.instance.ensureAndStartForUser,
             stopTaskNotifications:
                 stopTaskNotifications ?? TaskNotificationService.instance.stop,
+            applyFocusDefaults:
+                applyFocusDefaults ??
+                FocusModeStore.instance.applyDefaultsFromUserSettings,
+            shouldResumeStrictTimerSession: shouldResumeStrictTimerSession,
           ),
         );
       },
@@ -148,6 +158,8 @@ class AuthSessionGate extends StatefulWidget {
     required this.stopSettingsSync,
     required this.startTaskNotificationsForUser,
     required this.stopTaskNotifications,
+    required this.applyFocusDefaults,
+    this.shouldResumeStrictTimerSession,
   });
 
   final Stream<User?> authStateChanges;
@@ -163,6 +175,8 @@ class AuthSessionGate extends StatefulWidget {
   final void Function() stopSettingsSync;
   final Future<void> Function(String? uid) startTaskNotificationsForUser;
   final Future<void> Function() stopTaskNotifications;
+  final Future<void> Function() applyFocusDefaults;
+  final Future<bool> Function()? shouldResumeStrictTimerSession;
 
   @override
   State<AuthSessionGate> createState() => _AuthSessionGateState();
@@ -175,14 +189,33 @@ class _AuthSessionGateState extends State<AuthSessionGate> {
   String? _landingDecisionUid;
   Future<bool>? _landingDecisionFuture;
   bool _clearedForSignedOut = false;
+  int _verificationRefreshKey = 0;
+  bool _wasOnline = AppConnectivityStore.instance.isOnline;
 
   @override
   void initState() {
     super.initState();
+    AppConnectivityStore.instance.addListener(_onConnectivityChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _runStartupSessionCheck();
     });
+  }
+
+  @override
+  void dispose() {
+    AppConnectivityStore.instance.removeListener(_onConnectivityChanged);
+    super.dispose();
+  }
+
+  void _onConnectivityChanged() {
+    final isOnline = AppConnectivityStore.instance.isOnline;
+    final reconnected = !_wasOnline && isOnline;
+    _wasOnline = isOnline;
+    if (!reconnected) return;
+    final user = widget.currentUserGetter();
+    if (user == null || !user.emailVerified) return;
+    unawaited(_prepareSignedInUser(user.uid));
   }
 
   Future<void> _runStartupSessionCheck() async {
@@ -192,24 +225,21 @@ class _AuthSessionGateState extends State<AuthSessionGate> {
           await (widget.sessionValidator?.call() ??
               _validateCurrentSession(currentUser));
       if (!isValid) {
-        await widget.signOutAction();
-        widget.stopGoldSync();
-        widget.stopSettingsSync();
-        await widget.stopTaskNotifications();
-        widget.clearGoldLocal();
-        widget.clearSettingsLocal();
+        await _clearAndSignOut();
       } else {
-        await widget.loadGoldForUser(currentUser.uid);
-        await widget.loadSettingsForUser(currentUser.uid);
-        await FocusModeStore.instance.applyDefaultsFromUserSettings();
-        await widget.startTaskNotificationsForUser(currentUser.uid);
+        final refreshedUser = widget.currentUserGetter();
+        if (refreshedUser?.emailVerified == true) {
+          await widget.loadGoldForUser(refreshedUser!.uid);
+          await widget.loadSettingsForUser(refreshedUser.uid);
+          await widget.applyFocusDefaults();
+          await widget.startTaskNotificationsForUser(refreshedUser.uid);
+        } else {
+          _clearLocalSignedInState();
+        }
       }
     } else {
-      widget.stopGoldSync();
-      widget.stopSettingsSync();
+      _clearLocalSignedInState();
       await widget.stopTaskNotifications();
-      widget.clearGoldLocal();
-      widget.clearSettingsLocal();
     }
 
     if (!mounted) return;
@@ -219,6 +249,10 @@ class _AuthSessionGateState extends State<AuthSessionGate> {
   }
 
   Future<bool> _validateCurrentSession(User user) async {
+    final online = await AppConnectivityStore.instance.refreshNow();
+    if (!online) {
+      return true;
+    }
     try {
       await user.reload();
       return widget.currentUserGetter() != null;
@@ -232,11 +266,44 @@ class _AuthSessionGateState extends State<AuthSessionGate> {
   Future<void> _prepareSignedInUser(String uid) async {
     await widget.loadGoldForUser(uid);
     await widget.loadSettingsForUser(uid);
-    await FocusModeStore.instance.applyDefaultsFromUserSettings();
+    await widget.applyFocusDefaults();
     await widget.startTaskNotificationsForUser(uid);
   }
 
+  void _clearLocalSignedInState() {
+    widget.stopGoldSync();
+    widget.stopSettingsSync();
+    widget.clearGoldLocal();
+    widget.clearSettingsLocal();
+  }
+
+  Future<void> _clearAndSignOut() async {
+    await widget.signOutAction();
+    _clearLocalSignedInState();
+    await widget.stopTaskNotifications();
+  }
+
+  Future<void> _handleVerificationLogout() async {
+    await _clearAndSignOut();
+  }
+
+  Future<void> _handleEmailVerified() async {
+    _preparedUid = null;
+    _prepareSignedInFuture = null;
+    _landingDecisionUid = null;
+    _landingDecisionFuture = null;
+    if (!mounted) return;
+    setState(() {
+      _verificationRefreshKey++;
+    });
+  }
+
   Future<bool> _shouldResumeStrictTimerSession() async {
+    final override = widget.shouldResumeStrictTimerSession;
+    if (override != null) {
+      return override();
+    }
+
     final snapshot = await FocusTimerSessionStore.instance.load();
     if (snapshot != null && snapshot.strictMode) {
       if (snapshot.remainingSeconds <= 0) {
@@ -291,9 +358,30 @@ class _AuthSessionGateState extends State<AuthSessionGate> {
           );
         }
 
-        final user = snapshot.data;
+        final streamUser = snapshot.data;
+        final currentUser = widget.currentUserGetter();
+        final user =
+            currentUser != null &&
+                (streamUser == null || currentUser.uid == streamUser.uid)
+            ? currentUser
+            : streamUser;
         if (user != null) {
           _clearedForSignedOut = false;
+          if (!user.emailVerified) {
+            _preparedUid = null;
+            _prepareSignedInFuture = null;
+            _landingDecisionUid = null;
+            _landingDecisionFuture = null;
+            return EmailVerificationScreen(
+              key: ValueKey<String>(
+                'verify-${user.uid}-$_verificationRefreshKey',
+              ),
+              user: user,
+              onVerified: _handleEmailVerified,
+              onLogout: _handleVerificationLogout,
+            );
+          }
+
           if (_preparedUid != user.uid || _prepareSignedInFuture == null) {
             _preparedUid = user.uid;
             _prepareSignedInFuture = _prepareSignedInUser(user.uid);
