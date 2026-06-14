@@ -7,6 +7,7 @@ import 'category_service.dart';
 import 'history_service.dart';
 import 'task_notification_service.dart';
 import '../models/focus_task.dart';
+import '../state/app_connectivity_store.dart';
 
 class TaskService {
   TaskService._();
@@ -167,7 +168,9 @@ class TaskService {
     if (uid == null || uid.isEmpty) {
       throw StateError('User is not authenticated.');
     }
-    final existingTask = await getTaskById(taskId);
+    final existingTask = AppConnectivityStore.instance.isOffline
+        ? null
+        : await getTaskById(taskId);
     await _tasksForUser(uid).doc(taskId).delete();
     await HistoryService.instance.logTaskDeleted(
       taskId: taskId,

@@ -1,0 +1,14 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:focusbloom/shared/navigation/app_routes.dart';
+
+void main() {
+  test('AppRoutes constants are defined correctly', () {
+    expect(AppRoutes.home, '/home');
+    expect(AppRoutes.calendar, '/calendar');
+    expect(AppRoutes.timer, '/timer');
+    expect(AppRoutes.shop, '/shop');
+    expect(AppRoutes.history, '/history');
+    expect(AppRoutes.settings, '/settings');
+    expect(AppRoutes.aiPlanner, '/ai-planner');
+  });
+}

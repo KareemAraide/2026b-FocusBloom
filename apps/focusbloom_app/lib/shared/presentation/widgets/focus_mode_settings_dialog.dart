@@ -51,7 +51,7 @@ class FocusModeSettingsDraft {
   }
 }
 
-class FocusModeSettingsSection extends StatelessWidget {
+class FocusModeSettingsSection extends StatefulWidget {
   const FocusModeSettingsSection({
     super.key,
     required this.draft,
@@ -66,6 +66,7 @@ class FocusModeSettingsSection extends StatelessWidget {
     this.showEnabledToggle = true,
     this.enforcePermissionOnSelection = true,
     this.onPermissionWarning,
+    this.onSearchChanged,
   });
 
   final FocusModeSettingsDraft draft;
@@ -80,24 +81,45 @@ class FocusModeSettingsSection extends StatelessWidget {
   final bool showEnabledToggle;
   final bool enforcePermissionOnSelection;
   final Future<void> Function(String message)? onPermissionWarning;
+  final ValueChanged<String>? onSearchChanged;
+
+  @override
+  State<FocusModeSettingsSection> createState() =>
+      _FocusModeSettingsSectionState();
+}
+
+class _FocusModeSettingsSectionState extends State<FocusModeSettingsSection> {
+  String _searchQuery = '';
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final query = _searchQuery.trim().toLowerCase();
+    final filteredApps = query.isEmpty
+        ? widget.availableApps
+        : widget.availableApps
+              .where((app) => app.label.toLowerCase().contains(query))
+              .toList(growable: false);
+    final canEditBlockedApps =
+        !widget.readOnly && widget.hasAppBlockingPermission;
+    final selectedVisibleCount = filteredApps
+        .where((app) => widget.draft.blockedApps.contains(app.id))
+        .length;
+
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (showEnabledToggle) ...[
+        if (widget.showEnabledToggle) ...[
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('Enable Focus Mode'),
             subtitle: const Text('Use these defaults when opening task timer.'),
-            value: draft.enabled,
-            onChanged: readOnly
+            value: widget.draft.enabled,
+            onChanged: widget.readOnly
                 ? null
                 : (value) {
-                    onChanged(draft.copyWith(enabled: value));
+                    widget.onChanged(widget.draft.copyWith(enabled: value));
                   },
           ),
           const SizedBox(height: 8),
@@ -108,19 +130,19 @@ class FocusModeSettingsSection extends StatelessWidget {
           subtitle: const Text(
             'If app is closed from overview, keep timer running.',
           ),
-          value: draft.strictMode,
-          onChanged: readOnly
+          value: widget.draft.strictMode,
+          onChanged: widget.readOnly
               ? null
               : (value) async {
-                  if (enforcePermissionOnSelection &&
+                  if (widget.enforcePermissionOnSelection &&
                       value &&
-                      !hasAppBlockingPermission) {
-                    await onPermissionWarning?.call(
+                      !widget.hasAppBlockingPermission) {
+                    await widget.onPermissionWarning?.call(
                       'Grant app blocking permission first to enable Strict Focus.',
                     );
                     return;
                   }
-                  onChanged(draft.copyWith(strictMode: value));
+                  widget.onChanged(widget.draft.copyWith(strictMode: value));
                 },
         ),
         const SizedBox(height: 8),
@@ -128,29 +150,33 @@ class FocusModeSettingsSection extends StatelessWidget {
           contentPadding: EdgeInsets.zero,
           title: const Text('Enable Do Not Disturb'),
           subtitle: Text(
-            hasDoNotDisturbPermission
+            widget.hasDoNotDisturbPermission
                 ? 'Permission granted'
                 : 'Permission required',
           ),
-          value: draft.useDoNotDisturb,
-          onChanged: readOnly
+          value: widget.draft.useDoNotDisturb,
+          onChanged: widget.readOnly
               ? null
               : (value) async {
-                  if (enforcePermissionOnSelection &&
+                  if (widget.enforcePermissionOnSelection &&
                       value &&
-                      !hasDoNotDisturbPermission) {
-                    await onPermissionWarning?.call(
+                      !widget.hasDoNotDisturbPermission) {
+                    await widget.onPermissionWarning?.call(
                       'Grant DND permission first from settings.',
                     );
                     return;
                   }
-                  onChanged(draft.copyWith(useDoNotDisturb: value));
+                  widget.onChanged(
+                    widget.draft.copyWith(useDoNotDisturb: value),
+                  );
                 },
         ),
         Align(
           alignment: Alignment.centerLeft,
           child: TextButton.icon(
-            onPressed: readOnly ? null : onOpenDoNotDisturbSettings,
+            onPressed: widget.readOnly
+                ? null
+                : widget.onOpenDoNotDisturbSettings,
             icon: const Icon(Icons.open_in_new_rounded),
             label: const Text('Open DND settings'),
           ),
@@ -163,7 +189,7 @@ class FocusModeSettingsSection extends StatelessWidget {
           ),
           child: DropdownButtonHideUnderline(
             child: DropdownButton<FocusRingerMode>(
-              value: draft.targetRingerMode,
+              value: widget.draft.targetRingerMode,
               isExpanded: true,
               items: FocusRingerMode.values
                   .map(
@@ -173,11 +199,13 @@ class FocusModeSettingsSection extends StatelessWidget {
                     ),
                   )
                   .toList(growable: false),
-              onChanged: readOnly
+              onChanged: widget.readOnly
                   ? null
                   : (value) {
                       if (value == null) return;
-                      onChanged(draft.copyWith(targetRingerMode: value));
+                      widget.onChanged(
+                        widget.draft.copyWith(targetRingerMode: value),
+                      );
                     },
             ),
           ),
@@ -187,11 +215,11 @@ class FocusModeSettingsSection extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Current phone mode: ${currentDeviceMode.label}',
+              'Current phone mode: ${widget.currentDeviceMode.label}',
               style: theme.textTheme.bodySmall,
             ),
             Text(
-              'Selected focus mode: ${draft.targetRingerMode.label}',
+              'Selected focus mode: ${widget.draft.targetRingerMode.label}',
               style: theme.textTheme.bodySmall?.copyWith(
                 fontWeight: FontWeight.w600,
               ),
@@ -206,8 +234,65 @@ class FocusModeSettingsSection extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 4),
+        TextField(
+          decoration: const InputDecoration(
+            hintText: 'Search apps...',
+            prefixIcon: Icon(Icons.search),
+            border: OutlineInputBorder(),
+          ),
+          onChanged: (value) {
+            setState(() {
+              _searchQuery = value;
+            });
+            widget.onSearchChanged?.call(value);
+          },
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton(
+                onPressed: canEditBlockedApps && filteredApps.isNotEmpty
+                    ? () {
+                        final nextBlocked = <String>{
+                          ...widget.draft.blockedApps,
+                          ...filteredApps.map((app) => app.id),
+                        };
+                        widget.onChanged(
+                          widget.draft.copyWith(blockedApps: nextBlocked),
+                        );
+                      }
+                    : null,
+                child: const Text('Select All'),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: OutlinedButton(
+                onPressed:
+                    canEditBlockedApps &&
+                        filteredApps.isNotEmpty &&
+                        selectedVisibleCount > 0
+                    ? () {
+                        final visibleIds = filteredApps
+                            .map((app) => app.id)
+                            .toSet();
+                        final nextBlocked = widget.draft.blockedApps
+                            .where((id) => !visibleIds.contains(id))
+                            .toSet();
+                        widget.onChanged(
+                          widget.draft.copyWith(blockedApps: nextBlocked),
+                        );
+                      }
+                    : null,
+                child: const Text('Clear All'),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
         Text(
-          hasAppBlockingPermission
+          widget.hasAppBlockingPermission
               ? 'Permission granted'
               : 'Permission required to enforce app blocking',
           style: theme.textTheme.bodySmall,
@@ -215,47 +300,64 @@ class FocusModeSettingsSection extends StatelessWidget {
         Align(
           alignment: Alignment.centerLeft,
           child: TextButton.icon(
-            onPressed: readOnly ? null : onOpenAppBlockingSettings,
+            onPressed: widget.readOnly
+                ? null
+                : widget.onOpenAppBlockingSettings,
             icon: const Icon(Icons.open_in_new_rounded),
             label: const Text('Open app blocking settings'),
           ),
         ),
         const SizedBox(height: 8),
-        if (availableApps.isEmpty)
+        if (widget.availableApps.isEmpty)
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 8),
             child: Text('No launchable apps found on device.'),
+          )
+        else if (query.isNotEmpty && filteredApps.isEmpty)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 24),
+            child: Center(child: Text('No blocked apps match your search')),
           ),
-        ...availableApps.map((app) {
+        ...filteredApps.map((app) {
+          final selected = widget.draft.blockedApps.contains(app.id);
           return CheckboxListTile(
             contentPadding: EdgeInsets.zero,
+            enabled: canEditBlockedApps,
             title: Text(app.label),
             secondary: app.iconBytes == null
-                ? const Icon(Icons.apps_outlined)
-                : ClipRRect(
-                    borderRadius: BorderRadius.circular(10),
-                    child: Image.memory(
-                      app.iconBytes!,
-                      width: 28,
-                      height: 28,
-                      fit: BoxFit.cover,
-                      filterQuality: FilterQuality.medium,
+                ? Icon(
+                    Icons.apps_outlined,
+                    color: canEditBlockedApps
+                        ? null
+                        : theme.disabledColor.withValues(alpha: 0.7),
+                  )
+                : Opacity(
+                    opacity: canEditBlockedApps ? 1 : 0.38,
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(10),
+                      child: Image.memory(
+                        app.iconBytes!,
+                        width: 28,
+                        height: 28,
+                        fit: BoxFit.cover,
+                        filterQuality: FilterQuality.medium,
+                      ),
                     ),
                   ),
-            value: draft.blockedApps.contains(app.id),
-            onChanged: (readOnly ||
-                    (enforcePermissionOnSelection &&
-                        !hasAppBlockingPermission))
-                ? null
-                : (selected) {
-                    final nextBlocked = <String>{...draft.blockedApps};
+            value: selected,
+            onChanged: canEditBlockedApps
+                ? (selected) {
+                    final nextBlocked = <String>{...widget.draft.blockedApps};
                     if (selected == true) {
                       nextBlocked.add(app.id);
                     } else {
                       nextBlocked.remove(app.id);
                     }
-                    onChanged(draft.copyWith(blockedApps: nextBlocked));
-                  },
+                    widget.onChanged(
+                      widget.draft.copyWith(blockedApps: nextBlocked),
+                    );
+                  }
+                : null,
           );
         }),
       ],
@@ -382,11 +484,8 @@ class _FocusModeSettingsDialogState extends State<_FocusModeSettingsDialog> {
 
       var next = _draft;
       if (!store.hasAppBlockingPermission) {
-        if (next.strictMode || next.blockedApps.isNotEmpty) {
-          next = next.copyWith(
-            strictMode: false,
-            blockedApps: const <String>{},
-          );
+        if (next.strictMode) {
+          next = next.copyWith(strictMode: false);
         }
       }
       if (!store.hasDoNotDisturbPermission && next.useDoNotDisturb) {
@@ -464,6 +563,8 @@ class _FocusModeSettingsDialogState extends State<_FocusModeSettingsDialog> {
                         ),
                       ),
                     ),
+
+                  const SizedBox(height: 12),
                   FocusModeSettingsSection(
                     draft: _draft,
                     availableApps: availableApps,

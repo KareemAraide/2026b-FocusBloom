@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../avatar/avatar_asset_catalog.dart';
+import '../../avatar/avatar_shop_catalog.dart';
 
 class AvatarSquareTile extends StatelessWidget {
   const AvatarSquareTile({
@@ -146,7 +147,7 @@ class AvatarStatePreviewColumn extends StatelessWidget {
   final String focusedVariant;
   final String celebratingVariant;
 
-  Widget _row(
+  Widget _statePreview(
     BuildContext context, {
     required String label,
     required AvatarVisualState state,
@@ -158,38 +159,64 @@ class AvatarStatePreviewColumn extends StatelessWidget {
       state: state,
       variant: variant,
     );
+    final variantLabel = AvatarShopCatalog.variantLabel(
+      avatarId: avatarId,
+      state: state,
+      variant: variant,
+    );
 
-    return Row(
-      children: [
-        SizedBox(
-          width: 96,
-          child: Text(
-            label,
-            style: theme.textTheme.titleSmall?.copyWith(
-              fontWeight: FontWeight.w700,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final imageSide = (constraints.maxWidth * 0.56).clamp(150.0, 230.0);
+        return Container(
+          width: double.infinity,
+          padding: const EdgeInsets.fromLTRB(14, 14, 14, 16),
+          decoration: BoxDecoration(
+            color: theme.colorScheme.surfaceContainerHighest.withValues(
+              alpha: 0.55,
             ),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: theme.colorScheme.outlineVariant),
           ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: Container(
-              width: 74,
-              height: 74,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: theme.colorScheme.surface,
-                border: Border.all(color: theme.colorScheme.outlineVariant),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                label,
+                textAlign: TextAlign.center,
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w800,
+                ),
               ),
-              child: Padding(
-                padding: const EdgeInsets.all(4),
-                child: Image.asset(path, fit: BoxFit.contain),
+              const SizedBox(height: 2),
+              Text(
+                variantLabel,
+                textAlign: TextAlign.center,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
-            ),
+              const SizedBox(height: 12),
+              Container(
+                width: imageSide,
+                height: imageSide,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: theme.colorScheme.surface,
+                  border: Border.all(color: theme.colorScheme.outlineVariant),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(8),
+                  child: Image.asset(path, fit: BoxFit.contain),
+                ),
+              ),
+            ],
           ),
-        ),
-      ],
+        );
+      },
     );
   }
 
@@ -198,21 +225,21 @@ class AvatarStatePreviewColumn extends StatelessWidget {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        _row(
+        _statePreview(
           context,
           label: 'Idle',
           state: AvatarVisualState.idle,
           variant: idleVariant,
         ),
-        const SizedBox(height: 8),
-        _row(
+        const SizedBox(height: 12),
+        _statePreview(
           context,
           label: 'Focused',
           state: AvatarVisualState.focused,
           variant: focusedVariant,
         ),
-        const SizedBox(height: 8),
-        _row(
+        const SizedBox(height: 12),
+        _statePreview(
           context,
           label: 'Celebrating',
           state: AvatarVisualState.celebrating,

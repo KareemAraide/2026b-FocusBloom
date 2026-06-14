@@ -3,6 +3,9 @@ import 'package:flutter/material.dart';
 
 import '../../auth/password_validation.dart';
 import '../../data/auth_password_service.dart';
+import '../../state/app_connectivity_store.dart';
+import 'auth_dialog_shell.dart';
+import 'auth_message_text.dart';
 import 'auth_password_field.dart';
 
 class ChangePasswordDialog extends StatefulWidget {
@@ -32,6 +35,14 @@ class _ChangePasswordDialogState extends State<ChangePasswordDialog> {
     if (!isValid) return;
 
     FocusScope.of(context).unfocus();
+    final isOnline = await AppConnectivityStore.instance.refreshNow();
+    if (!isOnline) {
+      setState(() {
+        _errorMessage = 'Changing password requires an internet connection.';
+      });
+      return;
+    }
+
     setState(() {
       _isSubmitting = true;
       _errorMessage = null;
@@ -72,62 +83,34 @@ class _ChangePasswordDialogState extends State<ChangePasswordDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return AlertDialog(
-      title: const Text('Change Password'),
-      content: Form(
-        key: _formKey,
-        autovalidateMode: AutovalidateMode.onUserInteraction,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            AuthPasswordField(
-              fieldKey: const Key('old_password_field'),
-              controller: _oldPasswordController,
-              labelText: 'Old Password',
-              textInputAction: TextInputAction.next,
-              validator: (value) => validatePassword(
-                value,
-                requireMinLength: false,
-              ),
-            ),
-            const SizedBox(height: 12),
-            AuthPasswordField(
-              fieldKey: const Key('new_password_field'),
-              controller: _newPasswordController,
-              labelText: 'New Password',
-              textInputAction: TextInputAction.done,
-              onFieldSubmitted: (_) => _submit(),
-              validator: validatePassword,
-            ),
-            if (_errorMessage != null) ...[
-              const SizedBox(height: 10),
-              Text(
-                _errorMessage!,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.error,
-                ),
-              ),
-            ],
-          ],
+    return AuthDialogShell(
+      title: 'Change Password',
+      formKey: _formKey,
+      confirmLabel: 'Update',
+      isSubmitting: _isSubmitting,
+      onSubmit: _submit,
+      children: [
+        AuthPasswordField(
+          fieldKey: const Key('old_password_field'),
+          controller: _oldPasswordController,
+          labelText: 'Old Password',
+          textInputAction: TextInputAction.next,
+          validator: (value) =>
+              validatePassword(value, requireMinLength: false),
         ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: _isSubmitting ? null : () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
+        const SizedBox(height: 12),
+        AuthPasswordField(
+          fieldKey: const Key('new_password_field'),
+          controller: _newPasswordController,
+          labelText: 'New Password',
+          textInputAction: TextInputAction.done,
+          onFieldSubmitted: (_) => _submit(),
+          validator: validatePassword,
         ),
-        FilledButton(
-          onPressed: _isSubmitting ? null : _submit,
-          child: _isSubmitting
-              ? const SizedBox(
-                  width: 16,
-                  height: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Text('Update'),
-        ),
+        if (_errorMessage != null) ...[
+          const SizedBox(height: 10),
+          AuthMessageText(message: _errorMessage!),
+        ],
       ],
     );
   }
