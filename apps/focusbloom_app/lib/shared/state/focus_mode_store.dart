@@ -178,11 +178,9 @@ class FocusModeStore extends ChangeNotifier with WidgetsBindingObserver {
       final desiredBlocked = settings.defaultFocusModeBlockedApps
           .where((id) => id.trim().isNotEmpty)
           .toSet();
-      final allowedBlocked = _hasAppBlockingPermission
-          ? desiredBlocked
-          : <String>{};
       final desiredDnd =
-          settings.defaultFocusModeUseDoNotDisturb && _hasDoNotDisturbPermission;
+          settings.defaultFocusModeUseDoNotDisturb &&
+          _hasDoNotDisturbPermission;
       final desiredStrict =
           settings.defaultFocusModeStrictMode && _hasAppBlockingPermission;
       // Keep "Focus Mode enabled" as the user's saved default.
@@ -200,7 +198,7 @@ class FocusModeStore extends ChangeNotifier with WidgetsBindingObserver {
       _targetRingerMode = FocusRingerModeX.fromPlatformValue(
         settings.defaultFocusModeTargetRingerMode,
       );
-      _blockedApps = allowedBlocked;
+      _blockedApps = desiredBlocked;
       notifyListeners();
     } finally {
       _applyingSettingsDefaults = false;
@@ -274,7 +272,7 @@ class FocusModeStore extends ChangeNotifier with WidgetsBindingObserver {
           strictMode: _strictMode,
           ringerModeBefore: _ringerModeBeforeSession?.platformValue,
           dndBefore: _dndBeforeSession,
-          blockedApps: _blockedApps,
+          blockedApps: _hasAppBlockingPermission ? _blockedApps : <String>{},
           sessionEndEpochMs: sessionEndEpochMs,
         );
       }
