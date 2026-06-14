@@ -1,16 +1,19 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../../shared/data/category_service.dart';
 import '../../../shared/data/task_service.dart';
 import '../../../shared/models/focus_task.dart';
+import '../../../shared/models/app_settings.dart';
 import '../../../shared/models/task_category.dart';
-import '../../../shared/models/task_list_filter.dart';
 import '../../../shared/models/timer_launch_request.dart';
 import '../../../shared/navigation/app_route_observer.dart';
 import '../../../shared/navigation/app_routes.dart';
 import '../../../shared/presentation/widgets/app_scaffold.dart';
 import '../../../shared/presentation/widgets/focus_mode_settings_dialog.dart';
-import '../../../shared/presentation/widgets/grouped_task_list_view.dart';
+import '../../../shared/presentation/widgets/focus_task_tile.dart';
 import '../../../shared/presentation/widgets/home_avatar.dart';
 import '../../../shared/presentation/widgets/task_timer_action_sheet.dart';
 import '../../../shared/state/app_settings_store.dart';
@@ -27,15 +30,15 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> with RouteAware {
   final ScrollController _todayTasksScrollController = ScrollController();
+  final TextEditingController _homeFeedCustomDaysController =
+      TextEditingController();
   PageRoute<dynamic>? _subscribedRoute;
   late final Stream<List<FocusTask>> _allTasksStream;
 
-  late bool _homeFeedShowAllTasks;
-  late int _homeFeedUpcomingDays;
-  late bool _showCompletedToday;
-  String _selectedFilter = 'Today';
-  bool _showAllTasks = false;
-  bool _showMoreVisible = false;
+  late HomeFeedFilter _selectedFilter;
+  late int _customUpcomingDays;
+  late HomeFeedFilter _loadedDefaultFilter;
+  late int _loadedDefaultCustomUpcomingDays;
 
   @override
   void initState() {
@@ -43,23 +46,6 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
     _allTasksStream = TaskService.instance.watchAllTasksOrdered();
     _loadHomeFeedDefaults();
     CategoryService.instance.ensureDefaultCategory();
-    _todayTasksScrollController.addListener(() {
-  if (!_todayTasksScrollController.hasClients) return;
-
-  final max =
-      _todayTasksScrollController.position.maxScrollExtent;
-
-  final current =
-      _todayTasksScrollController.position.pixels;
-
-  if (current >= max - 20) {
-    if (!_showMoreVisible) {
-      setState(() {
-        _showMoreVisible = true;
-      });
-    }
-  }
-});
   }
 
   @override
@@ -75,36 +61,21 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
     }
   }
 
-  String _taskDateLabel(DateTime date) {
-    final now = DateTime.now();
-
-    final today = DateTime(now.year, now.month, now.day);
-
-    final taskDay = DateTime(date.year, date.month, date.day);
-
-    if (taskDay == today) {
-      return 'Today';
-    }
-
-    if (taskDay == today.add(const Duration(days: 1))) {
-      return 'Tomorrow';
-    }
-
-    return '${date.day}/${date.month}';
-  }
-
   void _loadHomeFeedDefaults() {
     final settings = AppSettingsStore.instance.settings;
-    _homeFeedShowAllTasks = settings.defaultHomeFeedShowAllTasks;
-    _homeFeedUpcomingDays = settings.defaultHomeFeedUpcomingDays;
-    _showCompletedToday = settings.defaultHomeFeedShowCompletedToday;
+    _selectedFilter = settings.defaultHomeFeedFilter;
+    _customUpcomingDays = settings.defaultHomeFeedCustomUpcomingDays;
+    _loadedDefaultFilter = settings.defaultHomeFeedFilter;
+    _loadedDefaultCustomUpcomingDays =
+        settings.defaultHomeFeedCustomUpcomingDays;
+    _homeFeedCustomDaysController.text = _customUpcomingDays.toString();
   }
 
   void _refreshHomeFeedDefaultsIfNeeded() {
     final settings = AppSettingsStore.instance.settings;
-    if (_homeFeedShowAllTasks == settings.defaultHomeFeedShowAllTasks &&
-        _homeFeedUpcomingDays == settings.defaultHomeFeedUpcomingDays &&
-        _showCompletedToday == settings.defaultHomeFeedShowCompletedToday) {
+    if (_loadedDefaultFilter == settings.defaultHomeFeedFilter &&
+        _loadedDefaultCustomUpcomingDays ==
+            settings.defaultHomeFeedCustomUpcomingDays) {
       return;
     }
     setState(() {
@@ -126,6 +97,7 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
   void dispose() {
     appRouteObserver.unsubscribe(this);
     _todayTasksScrollController.dispose();
+    _homeFeedCustomDaysController.dispose();
     super.dispose();
   }
 
@@ -135,21 +107,56 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
     ).showSnackBar(SnackBar(content: Text(message)));
   }
 
-  Future<void> _openCreateTodayTask() async {
-    final now = DateTime.now();
-    final draft = await showTaskEditorDialog(
-      context: context,
-      initialStartAt: now,
+  int get _effectiveCustomUpcomingDays {
+    return AppSettings.clampHomeFeedCustomUpcomingDays(
+      int.tryParse(_homeFeedCustomDaysController.text.trim()) ??
+          _customUpcomingDays,
     );
-    if (draft == null) return;
-    try {
-      await TaskService.instance.createTask(draft);
-      if (!mounted) return;
-      _showMessage('Task created.');
-    } catch (_) {
-      if (!mounted) return;
-      _showMessage('Could not create task.');
+  }
+
+  String get _homeFeedFilterSummary {
+    if (_selectedFilter == HomeFeedFilter.custom) {
+      return 'Next $_effectiveCustomUpcomingDays day(s)';
     }
+    return _selectedFilter.label;
+  }
+
+  String _categoryNameFor(
+    FocusTask task,
+    Map<String, TaskCategory> categoriesById,
+  ) {
+    return categoriesById[task.categoryId]?.name ?? kDefaultCategoryName;
+  }
+
+  Future<void> _handleHomeFeedFilterSelected(HomeFeedFilter filter) async {
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted) return;
+    await _selectHomeFeedFilter(filter);
+  }
+
+  Future<void> _selectHomeFeedFilter(HomeFeedFilter filter) async {
+    if (!filter.usesCustomDays) {
+      setState(() {
+        _selectedFilter = filter;
+      });
+      return;
+    }
+
+    final days = await _askForCustomFeedDays();
+    if (days == null || !mounted) return;
+    setState(() {
+      _selectedFilter = HomeFeedFilter.custom;
+      _customUpcomingDays = days;
+      _homeFeedCustomDaysController.text = days.toString();
+    });
+  }
+
+  Future<int?> _askForCustomFeedDays() async {
+    return showDialog<int>(
+      context: context,
+      builder: (context) =>
+          _CustomFeedDaysDialog(initialDays: _effectiveCustomUpcomingDays),
+    );
   }
 
   Future<FocusTask?> _openEditTask(FocusTask task) async {
@@ -331,7 +338,7 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
                     return Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        _feedHeader(theme),
+                        _feedControls(theme),
                         const SizedBox(height: 10),
                         Text(
                           'Could not load home feed tasks.',
@@ -349,7 +356,7 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
                       children: [
                         const SizedBox(height: 24),
 
-                        _feedHeader(theme),
+                        _feedControls(theme),
 
                         const SizedBox(height: 20),
                         const Center(child: CircularProgressIndicator()),
@@ -368,19 +375,14 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
                           category.id: category,
                       };
                       final feedTasks = _buildFilteredTasks(tasks);
-                      final previewTasks = _showAllTasks
-                          ? feedTasks
-                          : (feedTasks.length > 3
-                                ? feedTasks.take(3).toList()
-                                : feedTasks);
 
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          _feedHeader(theme),
-
+                          _feedControls(theme),
+                          const SizedBox(height: 12),
                           SizedBox(
-                            height: _showCompletedToday ? 260 : 320,
+                            height: 320,
                             child: feedTasks.isEmpty
                                 ? Center(
                                     child: Text(
@@ -389,64 +391,33 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
                                     ),
                                   )
                                 : ListView.separated(
-                                    itemCount: previewTasks.length,
-
+                                    controller: _todayTasksScrollController,
+                                    itemCount: feedTasks.length,
                                     itemBuilder: (context, index) {
-                                      final task = previewTasks[index];
+                                      final task = feedTasks[index];
 
-                                      return Card(
-                                        elevation: 0,
-                                        shape: RoundedRectangleBorder(
-                                          borderRadius: BorderRadius.circular(
-                                            16,
+                                      return FocusTaskTile(
+                                        task: task,
+                                        categoryName: _categoryNameFor(
+                                          task,
+                                          categoriesById,
+                                        ),
+                                        showStartDate: true,
+                                        onTap: () => _openTaskActions(
+                                          task,
+                                          categoryName: _categoryNameFor(
+                                            task,
+                                            categoriesById,
                                           ),
                                         ),
-                                        child: ListTile(
-                                          contentPadding:
-                                              const EdgeInsets.symmetric(
-                                                horizontal: 16,
-                                                vertical: 8,
-                                              ),
-
-                                          title: Text(
-                                            task.title,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                          ),
-
-                                          subtitle: Text(
-                                            _taskDateLabel(task.startAt),
-                                          ),
-                                          trailing: const Icon(
-                                            Icons.chevron_right,
-                                          ),
-
-                                          onTap: () => _openTaskActions(task),
-                                        ),
+                                        onToggleComplete: (value) =>
+                                            _toggleComplete(task, value),
                                       );
                                     },
-                                    controller: _todayTasksScrollController,
-
-                                    separatorBuilder: (_, __) =>
+                                    separatorBuilder: (context, index) =>
                                         const SizedBox(height: 8),
                                   ),
                           ),
-
-                          if (feedTasks.length > 3 && _showMoreVisible)
-                            Center(
-                              child: TextButton(
-                                onPressed: () {
-                                  setState(() {
-                                    _showAllTasks = !_showAllTasks;
-                                  });
-                                },
-                                child: Text(
-                                  _showAllTasks ? 'Show Less' : 'Show More',
-                                ),
-                              ),
-                            ),
-
-                          
                         ],
                       );
                     },
@@ -461,9 +432,9 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
     );
   }
 
-  Widget _feedHeader(ThemeData theme) {
+  Widget _feedControls(ThemeData theme) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: theme.colorScheme.primaryContainer,
         borderRadius: BorderRadius.circular(16),
@@ -471,35 +442,46 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
       child: Stack(
         alignment: Alignment.center,
         children: [
-          Text(
-            'Up Next',
-            style: theme.textTheme.titleMedium?.copyWith(
-              fontWeight: FontWeight.bold,
-            ),
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'Up Next',
+                textAlign: TextAlign.center,
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                _homeFeedFilterSummary,
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onPrimaryContainer.withValues(
+                    alpha: 0.72,
+                  ),
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
           ),
-
           Align(
             alignment: Alignment.centerRight,
-            child: PopupMenuButton<String>(
+            child: PopupMenuButton<HomeFeedFilter>(
+              tooltip: 'Filter tasks',
               icon: const Icon(Icons.filter_list_rounded),
-
-              onSelected: (value) {
-                setState(() {
-                  _selectedFilter = value;
-                   _showAllTasks = false;
-                   _showMoreVisible = false;
-                });
+              initialValue: _selectedFilter,
+              onSelected: (filter) {
+                unawaited(_handleHomeFeedFilterSelected(filter));
               },
-
-              itemBuilder: (context) => [
-                const PopupMenuItem(value: 'Today', child: Text('Today')),
-
-                const PopupMenuItem(value: 'Tomorrow', child: Text('Tomorrow')),
-
-                const PopupMenuItem(value: 'Week', child: Text('This Week')),
-
-                const PopupMenuItem(value: 'All', child: Text('All')),
-              ],
+              itemBuilder: (context) => HomeFeedFilter.values
+                  .map(
+                    (filter) => PopupMenuItem<HomeFeedFilter>(
+                      value: filter,
+                      child: Text(filter.label),
+                    ),
+                  )
+                  .toList(growable: false),
             ),
           ),
         ],
@@ -507,104 +489,97 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
     );
   }
 
-  List<FocusTask> _buildUncompletedFeedTasks({required List<FocusTask> tasks}) {
-    final filtered = tasks
-        .where((task) => !task.completed && _passesScope(task))
-        .toList(growable: false);
-
-    final now = DateTime.now();
-    filtered.sort((a, b) {
-      final aPriority = _statusFor(a, now).priority;
-      final bPriority = _statusFor(b, now).priority;
-      if (aPriority != bPriority) return aPriority.compareTo(bPriority);
-      return a.startAt.compareTo(b.startAt);
-    });
-
-    return filtered;
-  }
-
-  bool _passesScope(FocusTask task) {
-    if (_homeFeedShowAllTasks) return true;
-    final now = DateTime.now();
-    if (!task.startAt.isAfter(now)) return true;
-    final startOfToday = DateTime(now.year, now.month, now.day);
-    final endExclusive = startOfToday.add(
-      Duration(days: _homeFeedUpcomingDays),
-    );
-    return task.startAt.isBefore(endExclusive);
-  }
-
   List<FocusTask> _buildFilteredTasks(List<FocusTask> tasks) {
     final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final filtered = tasks.where((task) {
+      if (task.completed) return false;
 
-    switch (_selectedFilter) {
-      case 'Today':
-        return tasks.where((task) {
-          return !task.completed &&
-              task.startAt.year == now.year &&
-              task.startAt.month == now.month &&
-              task.startAt.day == now.day;
-        }).toList();
+      switch (_selectedFilter) {
+        case HomeFeedFilter.today:
+          return _sameDay(task.startAt, today);
+        case HomeFeedFilter.tomorrow:
+          return _sameDay(task.startAt, today.add(const Duration(days: 1)));
+        case HomeFeedFilter.week:
+          return !task.startAt.isBefore(today) &&
+              task.startAt.isBefore(today.add(const Duration(days: 7)));
+        case HomeFeedFilter.custom:
+          return !task.startAt.isBefore(today) &&
+              task.startAt.isBefore(
+                today.add(Duration(days: _effectiveCustomUpcomingDays)),
+              );
+        case HomeFeedFilter.all:
+          return true;
+      }
+    }).toList();
 
-      case 'Tomorrow':
-        final tomorrow = now.add(const Duration(days: 1));
-
-        return tasks.where((task) {
-          return !task.completed &&
-              task.startAt.year == tomorrow.year &&
-              task.startAt.month == tomorrow.month &&
-              task.startAt.day == tomorrow.day;
-        }).toList();
-
-      case 'Week':
-        final weekEnd = now.add(const Duration(days: 7));
-
-        return tasks.where((task) {
-          return !task.completed && task.startAt.isBefore(weekEnd);
-        }).toList();
-
-      case 'All':
-      default:
-        return tasks.where((task) => !task.completed).toList();
-    }
-  }
-
-  List<FocusTask> _buildCompletedToday({required List<FocusTask> tasks}) {
-    final today = DateTime.now();
-    final list = tasks
-        .where((task) => task.completed && _sameDay(task.startAt, today))
-        .toList(growable: false);
-    list.sort((a, b) => b.startAt.compareTo(a.startAt));
-    return list;
+    filtered.sort((a, b) => a.startAt.compareTo(b.startAt));
+    return filtered;
   }
 
   bool _sameDay(DateTime a, DateTime b) {
     return a.year == b.year && a.month == b.month && a.day == b.day;
   }
-
-  _FeedTaskStatus _statusFor(FocusTask task, DateTime now) {
-    if (task.completed) return _FeedTaskStatus.completed;
-    if (task.startAt.isBefore(now)) {
-      final hasEnded = task.endAt.isBefore(now);
-      return hasEnded ? _FeedTaskStatus.missed : _FeedTaskStatus.startingNow;
-    }
-    return _FeedTaskStatus.upcoming;
-  }
-
-  String _scopeSummary(int count) {
-    if (_homeFeedShowAllTasks) {
-      return '$count unfinished tasks • All tasks';
-    }
-    return '$count unfinished tasks • Next $_homeFeedUpcomingDays day(s)';
-  }
 }
 
-enum _FeedTaskStatus {
-  missed(0),
-  startingNow(1),
-  upcoming(2),
-  completed(3);
+class _CustomFeedDaysDialog extends StatefulWidget {
+  const _CustomFeedDaysDialog({required this.initialDays});
 
-  const _FeedTaskStatus(this.priority);
-  final int priority;
+  final int initialDays;
+
+  @override
+  State<_CustomFeedDaysDialog> createState() => _CustomFeedDaysDialogState();
+}
+
+class _CustomFeedDaysDialogState extends State<_CustomFeedDaysDialog> {
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.initialDays.toString());
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Custom Feed Range'),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        decoration: const InputDecoration(
+          labelText: 'Upcoming Days',
+          hintText: 'Example: 5',
+          border: OutlineInputBorder(),
+        ),
+        keyboardType: TextInputType.number,
+        inputFormatters: [
+          FilteringTextInputFormatter.digitsOnly,
+          LengthLimitingTextInputFormatter(3),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () {
+            final parsed = int.tryParse(_controller.text.trim());
+            if (parsed == null || parsed <= 0) return;
+            Navigator.of(
+              context,
+            ).pop(AppSettings.clampHomeFeedCustomUpcomingDays(parsed));
+          },
+          child: const Text('Apply'),
+        ),
+      ],
+    );
+  }
 }

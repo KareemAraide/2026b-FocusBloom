@@ -78,29 +78,34 @@ extension AppPaletteSettingX on AppPaletteSetting {
   }
 }
 
-enum HomeFeedScope { today, next3Days, next7Days, allUpcoming }
+enum HomeFeedFilter { today, tomorrow, week, custom, all }
 
-extension HomeFeedScopeX on HomeFeedScope {
+extension HomeFeedFilterX on HomeFeedFilter {
   String get firestoreValue => switch (this) {
-    HomeFeedScope.today => 'today',
-    HomeFeedScope.next3Days => 'next_3_days',
-    HomeFeedScope.next7Days => 'next_7_days',
-    HomeFeedScope.allUpcoming => 'all_upcoming',
+    HomeFeedFilter.today => 'today',
+    HomeFeedFilter.tomorrow => 'tomorrow',
+    HomeFeedFilter.week => 'week',
+    HomeFeedFilter.custom => 'custom',
+    HomeFeedFilter.all => 'all',
   };
 
   String get label => switch (this) {
-    HomeFeedScope.today => 'Today',
-    HomeFeedScope.next3Days => 'Next 3 days',
-    HomeFeedScope.next7Days => 'Next 7 days',
-    HomeFeedScope.allUpcoming => 'All upcoming',
+    HomeFeedFilter.today => 'Today',
+    HomeFeedFilter.tomorrow => 'Tomorrow',
+    HomeFeedFilter.week => 'This Week',
+    HomeFeedFilter.custom => 'Custom',
+    HomeFeedFilter.all => 'All',
   };
 
-  static HomeFeedScope fromFirestore(String? value) {
+  bool get usesCustomDays => this == HomeFeedFilter.custom;
+
+  static HomeFeedFilter fromFirestore(String? value) {
     return switch (value) {
-      'today' => HomeFeedScope.today,
-      'next_7_days' => HomeFeedScope.next7Days,
-      'all_upcoming' => HomeFeedScope.allUpcoming,
-      _ => HomeFeedScope.next3Days,
+      'tomorrow' => HomeFeedFilter.tomorrow,
+      'week' => HomeFeedFilter.week,
+      'custom' => HomeFeedFilter.custom,
+      'all' => HomeFeedFilter.all,
+      _ => HomeFeedFilter.today,
     };
   }
 }
@@ -125,9 +130,8 @@ class AppSettings {
     required this.defaultAiPlanSessionSeconds,
     required this.defaultAiPlanBreakSeconds,
     required this.defaultAiPlanPersonalPreference,
-    required this.defaultHomeFeedShowAllTasks,
-    required this.defaultHomeFeedUpcomingDays,
-    required this.defaultHomeFeedShowCompletedToday,
+    required this.defaultHomeFeedFilter,
+    required this.defaultHomeFeedCustomUpcomingDays,
     required this.selectedAvatarId,
     required this.selectedIdleVariant,
     required this.selectedFocusedVariant,
@@ -156,9 +160,8 @@ class AppSettings {
     defaultAiPlanSessionSeconds: kDefaultFocusSeconds,
     defaultAiPlanBreakSeconds: 10 * 60,
     defaultAiPlanPersonalPreference: '',
-    defaultHomeFeedShowAllTasks: false,
-    defaultHomeFeedUpcomingDays: 3,
-    defaultHomeFeedShowCompletedToday: true,
+    defaultHomeFeedFilter: HomeFeedFilter.today,
+    defaultHomeFeedCustomUpcomingDays: 3,
     selectedAvatarId: AvatarAssetCatalog.defaultAvatarId,
     selectedIdleVariant: AvatarAssetCatalog.defaultVariant,
     selectedFocusedVariant: AvatarAssetCatalog.defaultVariant,
@@ -183,9 +186,8 @@ class AppSettings {
   final int defaultAiPlanSessionSeconds;
   final int defaultAiPlanBreakSeconds;
   final String defaultAiPlanPersonalPreference;
-  final bool defaultHomeFeedShowAllTasks;
-  final int defaultHomeFeedUpcomingDays;
-  final bool defaultHomeFeedShowCompletedToday;
+  final HomeFeedFilter defaultHomeFeedFilter;
+  final int defaultHomeFeedCustomUpcomingDays;
   final String selectedAvatarId;
   final String selectedIdleVariant;
   final String selectedFocusedVariant;
@@ -211,9 +213,8 @@ class AppSettings {
     int? defaultAiPlanSessionSeconds,
     int? defaultAiPlanBreakSeconds,
     String? defaultAiPlanPersonalPreference,
-    bool? defaultHomeFeedShowAllTasks,
-    int? defaultHomeFeedUpcomingDays,
-    bool? defaultHomeFeedShowCompletedToday,
+    HomeFeedFilter? defaultHomeFeedFilter,
+    int? defaultHomeFeedCustomUpcomingDays,
     String? selectedAvatarId,
     String? selectedIdleVariant,
     String? selectedFocusedVariant,
@@ -262,13 +263,11 @@ class AppSettings {
       defaultAiPlanPersonalPreference:
           defaultAiPlanPersonalPreference ??
           this.defaultAiPlanPersonalPreference,
-      defaultHomeFeedShowAllTasks:
-          defaultHomeFeedShowAllTasks ?? this.defaultHomeFeedShowAllTasks,
-      defaultHomeFeedUpcomingDays:
-          defaultHomeFeedUpcomingDays ?? this.defaultHomeFeedUpcomingDays,
-      defaultHomeFeedShowCompletedToday:
-          defaultHomeFeedShowCompletedToday ??
-          this.defaultHomeFeedShowCompletedToday,
+      defaultHomeFeedFilter:
+          defaultHomeFeedFilter ?? this.defaultHomeFeedFilter,
+      defaultHomeFeedCustomUpcomingDays:
+          defaultHomeFeedCustomUpcomingDays ??
+          this.defaultHomeFeedCustomUpcomingDays,
       selectedAvatarId: selectedAvatarId ?? this.selectedAvatarId,
       selectedIdleVariant: selectedIdleVariant ?? this.selectedIdleVariant,
       selectedFocusedVariant:
@@ -325,9 +324,8 @@ class AppSettings {
         'personalPreference': defaultAiPlanPersonalPreference,
       },
       'defaultHomeFeed': <String, dynamic>{
-        'showAllTasks': defaultHomeFeedShowAllTasks,
-        'upcomingDays': defaultHomeFeedUpcomingDays,
-        'showCompletedToday': defaultHomeFeedShowCompletedToday,
+        'filter': defaultHomeFeedFilter.firestoreValue,
+        'customUpcomingDays': defaultHomeFeedCustomUpcomingDays,
       },
       'avatarSelection': <String, dynamic>{
         'avatarId': selectedAvatarId,
@@ -446,13 +444,12 @@ class AppSettings {
       defaultAiPlanPersonalPreference: _readText(
         aiPlanMap?['personalPreference'],
       ),
-      defaultHomeFeedShowAllTasks: homeFeedMap?['showAllTasks'] == true,
-      defaultHomeFeedUpcomingDays: _clampHomeFeedDays(
-        homeFeedMap?['upcomingDays'],
-        legacyScopeValue: homeFeedMap?['scope'],
+      defaultHomeFeedFilter: HomeFeedFilterX.fromFirestore(
+        homeFeedMap?['filter'] as String?,
       ),
-      defaultHomeFeedShowCompletedToday:
-          homeFeedMap?['showCompletedToday'] != false,
+      defaultHomeFeedCustomUpcomingDays: clampHomeFeedCustomUpcomingDays(
+        homeFeedMap?['customUpcomingDays'],
+      ),
       selectedAvatarId: selectedAvatarId,
       selectedIdleVariant: selectedIdleVariant,
       selectedFocusedVariant: selectedFocusedVariant,
@@ -510,27 +507,17 @@ class AppSettings {
     return value.clamp(0, maxSeconds);
   }
 
-  static int _clampHomeFeedDays(dynamic value, {dynamic legacyScopeValue}) {
+  static int clampHomeFeedCustomUpcomingDays(dynamic value) {
     int days;
     if (value is int) {
       days = value;
     } else if (value is num) {
       days = value.toInt();
     } else {
-      days = _legacyScopeToDays(legacyScopeValue);
+      days = defaults.defaultHomeFeedCustomUpcomingDays;
     }
     if (days <= 0) return 3;
     return days.clamp(1, 365);
-  }
-
-  static int _legacyScopeToDays(dynamic value) {
-    final scope = HomeFeedScopeX.fromFirestore(value as String?);
-    return switch (scope) {
-      HomeFeedScope.today => 1,
-      HomeFeedScope.next3Days => 3,
-      HomeFeedScope.next7Days => 7,
-      HomeFeedScope.allUpcoming => 30,
-    };
   }
 
   static DateTime? _readIsoDateTime(dynamic value) {

@@ -56,15 +56,30 @@ void main() {
 
     test('fromFirestore decodes all palettes', () {
       expect(AppPaletteSettingX.fromFirestore('blue'), AppPaletteSetting.blue);
-      expect(AppPaletteSettingX.fromFirestore('green'), AppPaletteSetting.green);
-      expect(AppPaletteSettingX.fromFirestore('purple'), AppPaletteSetting.purple);
+      expect(
+        AppPaletteSettingX.fromFirestore('green'),
+        AppPaletteSetting.green,
+      );
+      expect(
+        AppPaletteSettingX.fromFirestore('purple'),
+        AppPaletteSetting.purple,
+      );
       expect(AppPaletteSettingX.fromFirestore('pink'), AppPaletteSetting.pink);
-      expect(AppPaletteSettingX.fromFirestore('orange'), AppPaletteSetting.orange);
-      expect(AppPaletteSettingX.fromFirestore('custom'), AppPaletteSetting.custom);
+      expect(
+        AppPaletteSettingX.fromFirestore('orange'),
+        AppPaletteSetting.orange,
+      );
+      expect(
+        AppPaletteSettingX.fromFirestore('custom'),
+        AppPaletteSetting.custom,
+      );
     });
 
     test('fromFirestore defaults to blue for unknown values', () {
-      expect(AppPaletteSettingX.fromFirestore('unknown'), AppPaletteSetting.blue);
+      expect(
+        AppPaletteSettingX.fromFirestore('unknown'),
+        AppPaletteSetting.blue,
+      );
       expect(AppPaletteSettingX.fromFirestore(null), AppPaletteSetting.blue);
     });
 
@@ -77,30 +92,37 @@ void main() {
     });
   });
 
-  group('HomeFeedScope extensions', () {
-    test('firestoreValue encodes all scopes', () {
-      expect(HomeFeedScope.today.firestoreValue, 'today');
-      expect(HomeFeedScope.next3Days.firestoreValue, 'next_3_days');
-      expect(HomeFeedScope.next7Days.firestoreValue, 'next_7_days');
-      expect(HomeFeedScope.allUpcoming.firestoreValue, 'all_upcoming');
+  group('HomeFeedFilter extensions', () {
+    test('firestoreValue encodes all filters', () {
+      expect(HomeFeedFilter.today.firestoreValue, 'today');
+      expect(HomeFeedFilter.tomorrow.firestoreValue, 'tomorrow');
+      expect(HomeFeedFilter.week.firestoreValue, 'week');
+      expect(HomeFeedFilter.custom.firestoreValue, 'custom');
+      expect(HomeFeedFilter.all.firestoreValue, 'all');
     });
 
-    test('label displays all scopes', () {
-      expect(HomeFeedScope.today.label, 'Today');
-      expect(HomeFeedScope.next3Days.label, 'Next 3 days');
-      expect(HomeFeedScope.next7Days.label, 'Next 7 days');
-      expect(HomeFeedScope.allUpcoming.label, 'All upcoming');
+    test('label displays all filters', () {
+      expect(HomeFeedFilter.today.label, 'Today');
+      expect(HomeFeedFilter.tomorrow.label, 'Tomorrow');
+      expect(HomeFeedFilter.week.label, 'This Week');
+      expect(HomeFeedFilter.custom.label, 'Custom');
+      expect(HomeFeedFilter.all.label, 'All');
     });
 
     test('fromFirestore decodes correctly', () {
-      expect(HomeFeedScopeX.fromFirestore('today'), HomeFeedScope.today);
-      expect(HomeFeedScopeX.fromFirestore('next_7_days'), HomeFeedScope.next7Days);
-      expect(HomeFeedScopeX.fromFirestore('all_upcoming'), HomeFeedScope.allUpcoming);
+      expect(HomeFeedFilterX.fromFirestore('today'), HomeFeedFilter.today);
+      expect(
+        HomeFeedFilterX.fromFirestore('tomorrow'),
+        HomeFeedFilter.tomorrow,
+      );
+      expect(HomeFeedFilterX.fromFirestore('week'), HomeFeedFilter.week);
+      expect(HomeFeedFilterX.fromFirestore('custom'), HomeFeedFilter.custom);
+      expect(HomeFeedFilterX.fromFirestore('all'), HomeFeedFilter.all);
     });
 
-    test('fromFirestore defaults to next3Days for unknown/null values', () {
-      expect(HomeFeedScopeX.fromFirestore('unknown'), HomeFeedScope.next3Days);
-      expect(HomeFeedScopeX.fromFirestore(null), HomeFeedScope.next3Days);
+    test('fromFirestore defaults to today for unknown/null values', () {
+      expect(HomeFeedFilterX.fromFirestore('unknown'), HomeFeedFilter.today);
+      expect(HomeFeedFilterX.fromFirestore(null), HomeFeedFilter.today);
     });
   });
 }

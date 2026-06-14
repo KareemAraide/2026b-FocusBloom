@@ -105,6 +105,66 @@ class _AiPlanDraftScreenState extends State<AiPlanDraftScreen> {
     return null;
   }
 
+  Future<void> _openDraftTaskActions(
+    BuildContext rowContext,
+    FocusTask task,
+  ) async {
+    final item = _findDraftById(task.id);
+    if (item == null) return;
+
+    final renderBox = rowContext.findRenderObject() as RenderBox?;
+    final overlay =
+        Overlay.of(rowContext).context.findRenderObject() as RenderBox?;
+    if (renderBox == null || overlay == null) return;
+
+    final rowTopRight = renderBox.localToGlobal(
+      Offset(renderBox.size.width, 0),
+      ancestor: overlay,
+    );
+    final anchor = Rect.fromLTWH(
+      rowTopRight.dx - 48,
+      rowTopRight.dy + 12,
+      40,
+      renderBox.size.height - 24,
+    );
+
+    final action = await showMenu<_DraftTaskAction>(
+      context: rowContext,
+      position: RelativeRect.fromRect(anchor, Offset.zero & overlay.size),
+      items: const [
+        PopupMenuItem<_DraftTaskAction>(
+          value: _DraftTaskAction.edit,
+          child: ListTile(
+            dense: true,
+            leading: Icon(Icons.edit_outlined),
+            title: Text('Edit'),
+          ),
+        ),
+        PopupMenuItem<_DraftTaskAction>(
+          value: _DraftTaskAction.delete,
+          child: ListTile(
+            dense: true,
+            leading: Icon(Icons.delete_outline),
+            title: Text('Delete'),
+          ),
+        ),
+      ],
+    );
+
+    if (action == null || !mounted) return;
+    final latestItem = _findDraftById(item.id);
+    if (latestItem == null) return;
+
+    switch (action) {
+      case _DraftTaskAction.edit:
+        await _editItem(latestItem);
+        return;
+      case _DraftTaskAction.delete:
+        _deleteItem(latestItem);
+        return;
+    }
+  }
+
   FocusTask _toDraftTask(AiPlanDraftItem item) {
     return FocusTask(
       id: item.id,
@@ -217,26 +277,14 @@ class _AiPlanDraftScreenState extends State<AiPlanDraftScreen> {
                         completion: CompletionFilter.uncompleted,
                       ),
                       emptyMessage: 'Draft is empty. Add tasks to continue.',
-                      onTaskTap: (task) async {
-                        final item = _findDraftById(task.id);
-                        if (item == null) return;
-                        await _editItem(item);
+                      onTaskTap: (rowContext, task) async {
+                        await _openDraftTaskActions(rowContext, task);
                       },
                       onToggleComplete: (_, value) {
                         _showMessage(
                           'Draft tasks cannot be completed here. Edit or apply the plan.',
                           isError: true,
                         );
-                      },
-                      onEdit: (task) async {
-                        final item = _findDraftById(task.id);
-                        if (item == null) return;
-                        await _editItem(item);
-                      },
-                      onDelete: (task) {
-                        final item = _findDraftById(task.id);
-                        if (item == null) return;
-                        _deleteItem(item);
                       },
                     );
                   },
@@ -275,3 +323,5 @@ class _AiPlanDraftScreenState extends State<AiPlanDraftScreen> {
     );
   }
 }
+
+enum _DraftTaskAction { edit, delete }

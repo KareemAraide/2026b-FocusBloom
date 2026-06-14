@@ -10,8 +10,6 @@ class FocusTaskTile extends StatelessWidget {
     required this.onToggleComplete,
     this.categoryName,
     this.showStartDate = false,
-    this.onEdit,
-    this.onDelete,
     super.key,
   });
 
@@ -20,8 +18,6 @@ class FocusTaskTile extends StatelessWidget {
   final ValueChanged<bool> onToggleComplete;
   final String? categoryName;
   final bool showStartDate;
-  final VoidCallback? onEdit;
-  final VoidCallback? onDelete;
 
   String _formatTime24(DateTime value) {
     final h = value.hour.toString().padLeft(2, '0');
@@ -63,7 +59,8 @@ class FocusTaskTile extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
-        color: backgroundColor ?? Theme.of(context).colorScheme.surfaceContainer,
+        color:
+            backgroundColor ?? Theme.of(context).colorScheme.surfaceContainer,
         borderRadius: BorderRadius.circular(16),
       ),
       child: Text(
@@ -77,38 +74,6 @@ class FocusTaskTile extends StatelessWidget {
         ),
       ),
     );
-  }
-
-  Future<void> _openRowMenu(BuildContext anchorContext) async {
-    final renderBox = anchorContext.findRenderObject() as RenderBox?;
-    final overlay =
-        Overlay.of(anchorContext).context.findRenderObject() as RenderBox?;
-    if (renderBox == null || overlay == null) return;
-
-    final target = Rect.fromPoints(
-      renderBox.localToGlobal(Offset.zero, ancestor: overlay),
-      renderBox.localToGlobal(
-        renderBox.size.bottomRight(Offset.zero),
-        ancestor: overlay,
-      ),
-    );
-
-    final selected = await showMenu<String>(
-      context: anchorContext,
-      position: RelativeRect.fromRect(target, Offset.zero & overlay.size),
-      items: [
-        if (onEdit != null)
-          const PopupMenuItem<String>(value: 'edit', child: Text('Edit')),
-        if (onDelete != null)
-          const PopupMenuItem<String>(value: 'delete', child: Text('Delete')),
-      ],
-    );
-
-    if (selected == 'edit') {
-      onEdit?.call();
-    } else if (selected == 'delete') {
-      onDelete?.call();
-    }
   }
 
   @override
@@ -125,27 +90,21 @@ class FocusTaskTile extends StatelessWidget {
     return Card(
       elevation: 0,
       margin: const EdgeInsets.symmetric(horizontal: 4, vertical: 5),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: colorScheme.outlineVariant.withValues(alpha: 0.5)),
-      ),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       child: InkWell(
         borderRadius: BorderRadius.circular(16),
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(10, 10, 8, 10),
+          padding: const EdgeInsets.all(10),
           child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              Padding(
-                padding: const EdgeInsets.only(top: 2),
-                child: Checkbox(
-                  value: task.completed,
-                  onChanged: (value) {
-                    if (value == null) return;
-                    onToggleComplete(value);
-                  },
-                ),
+              Checkbox(
+                value: task.completed,
+                onChanged: (value) {
+                  if (value == null) return;
+                  onToggleComplete(value);
+                },
               ),
               const SizedBox(width: 8),
               Expanded(
@@ -161,67 +120,33 @@ class FocusTaskTile extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 6),
-                    Row(
-                      children: [
-                        Icon(
-                          Icons.schedule_rounded,
-                          size: 16,
-                          color: colorScheme.primary,
+                    if (showStartDate)
+                      Text(
+                        _formatDate(task.startAt),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          fontWeight: isStartTimeMissed
+                              ? FontWeight.w700
+                              : FontWeight.w600,
+                          color: isStartTimeMissed
+                              ? colorScheme.error
+                              : colorScheme.onSurfaceVariant,
                         ),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: showStartDate
-                              ? Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Text(
-                                      _formatDate(task.startAt),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: theme.textTheme.bodySmall
-                                          ?.copyWith(
-                                            fontWeight: isStartTimeMissed
-                                                ? FontWeight.w700
-                                                : FontWeight.w600,
-                                            color: isStartTimeMissed
-                                                ? colorScheme.error
-                                                : colorScheme.onSurfaceVariant,
-                                          ),
-                                    ),
-                                    Text(
-                                      '${_formatTime24(task.startAt)} - ${_formatTime24(task.endAt)}'
-                                      ' • ${_formatDuration(task.workTimeSeconds)}',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: theme.textTheme.bodySmall
-                                          ?.copyWith(
-                                            fontWeight: isStartTimeMissed
-                                                ? FontWeight.w700
-                                                : FontWeight.w600,
-                                            color: isStartTimeMissed
-                                                ? colorScheme.error
-                                                : colorScheme.onSurfaceVariant,
-                                          ),
-                                    ),
-                                  ],
-                                )
-                              : Text(
-                                  '${_formatTime24(task.startAt)} - ${_formatTime24(task.endAt)}'
-                                  ' • ${_formatDuration(task.workTimeSeconds)}',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    fontWeight: isStartTimeMissed
-                                        ? FontWeight.w700
-                                        : FontWeight.w600,
-                                    color: isStartTimeMissed
-                                        ? colorScheme.error
-                                        : colorScheme.onSurfaceVariant,
-                                  ),
-                                ),
-                        ),
-                      ],
+                      ),
+                    Text(
+                      '${_formatTime24(task.startAt)} - ${_formatTime24(task.endAt)}'
+                      ' • ${_formatDuration(task.workTimeSeconds)}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        fontWeight: isStartTimeMissed
+                            ? FontWeight.w700
+                            : FontWeight.w600,
+                        color: isStartTimeMissed
+                            ? colorScheme.error
+                            : colorScheme.onSurfaceVariant,
+                      ),
                     ),
                     if (task.description.isNotEmpty) ...[
                       const SizedBox(height: 8),
@@ -246,7 +171,8 @@ class FocusTaskTile extends StatelessWidget {
                         ),
                       ),
                     ],
-                    if (task.deadlineAt != null || (categoryName?.isNotEmpty ?? false))
+                    if (task.deadlineAt != null ||
+                        (categoryName?.isNotEmpty ?? false))
                       Padding(
                         padding: const EdgeInsets.only(top: 8),
                         child: Wrap(
@@ -255,7 +181,9 @@ class FocusTaskTile extends StatelessWidget {
                           children: [
                             if (categoryName?.isNotEmpty ?? false)
                               ConstrainedBox(
-                                constraints: const BoxConstraints(maxWidth: 170),
+                                constraints: const BoxConstraints(
+                                  maxWidth: 170,
+                                ),
                                 child: _metaPill(
                                   context: context,
                                   text: categoryName!,
@@ -263,7 +191,9 @@ class FocusTaskTile extends StatelessWidget {
                               ),
                             if (task.deadlineAt != null)
                               ConstrainedBox(
-                                constraints: const BoxConstraints(maxWidth: 210),
+                                constraints: const BoxConstraints(
+                                  maxWidth: 210,
+                                ),
                                 child: _metaPill(
                                   context: context,
                                   text:
@@ -285,17 +215,6 @@ class FocusTaskTile extends StatelessWidget {
                   ],
                 ),
               ),
-              if (onEdit != null || onDelete != null)
-                Builder(
-                  builder: (menuContext) {
-                    return IconButton(
-                      visualDensity: VisualDensity.compact,
-                      tooltip: 'Task options',
-                      icon: const Icon(Icons.more_vert),
-                      onPressed: () => _openRowMenu(menuContext),
-                    );
-                  },
-                ),
             ],
           ),
         ),
