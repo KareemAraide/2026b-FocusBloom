@@ -313,9 +313,7 @@ FocusModeSettingsDraft _buildDefaultFocusDraft(FocusModeStore store) {
     targetRingerMode: FocusRingerModeX.fromPlatformValue(
       settings.defaultFocusModeTargetRingerMode,
     ),
-    blockedApps: hasBlocking
-        ? settings.defaultFocusModeBlockedApps
-        : const <String>{},
+    blockedApps: settings.defaultFocusModeBlockedApps,
   );
 }
 
