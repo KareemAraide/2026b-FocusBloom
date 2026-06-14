@@ -67,8 +67,6 @@ class FocusModeSettingsSection extends StatefulWidget {
     this.enforcePermissionOnSelection = true,
     this.onPermissionWarning,
     this.onSearchChanged,
-    this.onSelectAll,
-    this.onClearAll,
   });
 
   final FocusModeSettingsDraft draft;
@@ -84,8 +82,6 @@ class FocusModeSettingsSection extends StatefulWidget {
   final bool enforcePermissionOnSelection;
   final Future<void> Function(String message)? onPermissionWarning;
   final ValueChanged<String>? onSearchChanged;
-  final VoidCallback? onSelectAll;
-  final VoidCallback? onClearAll;
 
   @override
   State<FocusModeSettingsSection> createState() =>
@@ -99,15 +95,16 @@ class _FocusModeSettingsSectionState extends State<FocusModeSettingsSection> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final query = _searchQuery.trim().toLowerCase();
-    final selectedApps = widget.availableApps
-        .where((app) => widget.draft.blockedApps.contains(app.id))
-        .toList(growable: false);
-
     final filteredApps = query.isEmpty
-        ? selectedApps
+        ? widget.availableApps
         : widget.availableApps
               .where((app) => app.label.toLowerCase().contains(query))
               .toList(growable: false);
+    final canEditBlockedApps =
+        !widget.readOnly && widget.hasAppBlockingPermission;
+    final selectedVisibleCount = filteredApps
+        .where((app) => widget.draft.blockedApps.contains(app.id))
+        .length;
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -255,14 +252,39 @@ class _FocusModeSettingsSectionState extends State<FocusModeSettingsSection> {
           children: [
             Expanded(
               child: OutlinedButton(
-                onPressed: widget.onSelectAll,
+                onPressed: canEditBlockedApps && filteredApps.isNotEmpty
+                    ? () {
+                        final nextBlocked = <String>{
+                          ...widget.draft.blockedApps,
+                          ...filteredApps.map((app) => app.id),
+                        };
+                        widget.onChanged(
+                          widget.draft.copyWith(blockedApps: nextBlocked),
+                        );
+                      }
+                    : null,
                 child: const Text('Select All'),
               ),
             ),
             const SizedBox(width: 8),
             Expanded(
               child: OutlinedButton(
-                onPressed: widget.onClearAll,
+                onPressed:
+                    canEditBlockedApps &&
+                        filteredApps.isNotEmpty &&
+                        selectedVisibleCount > 0
+                    ? () {
+                        final visibleIds = filteredApps
+                            .map((app) => app.id)
+                            .toSet();
+                        final nextBlocked = widget.draft.blockedApps
+                            .where((id) => !visibleIds.contains(id))
+                            .toSet();
+                        widget.onChanged(
+                          widget.draft.copyWith(blockedApps: nextBlocked),
+                        );
+                      }
+                    : null,
                 child: const Text('Clear All'),
               ),
             ),
@@ -291,39 +313,40 @@ class _FocusModeSettingsSectionState extends State<FocusModeSettingsSection> {
             padding: EdgeInsets.symmetric(vertical: 8),
             child: Text('No launchable apps found on device.'),
           )
-        else if (query.isEmpty && widget.draft.blockedApps.isEmpty)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 24),
-            child: Center(child: Text('No blocked apps selected')),
-          )
         else if (query.isNotEmpty && filteredApps.isEmpty)
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 24),
             child: Center(child: Text('No blocked apps match your search')),
           ),
         ...filteredApps.map((app) {
+          final selected = widget.draft.blockedApps.contains(app.id);
           return CheckboxListTile(
             contentPadding: EdgeInsets.zero,
+            enabled: canEditBlockedApps,
             title: Text(app.label),
             secondary: app.iconBytes == null
-                ? const Icon(Icons.apps_outlined)
-                : ClipRRect(
-                    borderRadius: BorderRadius.circular(10),
-                    child: Image.memory(
-                      app.iconBytes!,
-                      width: 28,
-                      height: 28,
-                      fit: BoxFit.cover,
-                      filterQuality: FilterQuality.medium,
+                ? Icon(
+                    Icons.apps_outlined,
+                    color: canEditBlockedApps
+                        ? null
+                        : theme.disabledColor.withValues(alpha: 0.7),
+                  )
+                : Opacity(
+                    opacity: canEditBlockedApps ? 1 : 0.38,
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(10),
+                      child: Image.memory(
+                        app.iconBytes!,
+                        width: 28,
+                        height: 28,
+                        fit: BoxFit.cover,
+                        filterQuality: FilterQuality.medium,
+                      ),
                     ),
                   ),
-            value: widget.draft.blockedApps.contains(app.id),
-            onChanged:
-                (widget.readOnly ||
-                    (widget.enforcePermissionOnSelection &&
-                        !widget.hasAppBlockingPermission))
-                ? null
-                : (selected) {
+            value: selected,
+            onChanged: canEditBlockedApps
+                ? (selected) {
                     final nextBlocked = <String>{...widget.draft.blockedApps};
                     if (selected == true) {
                       nextBlocked.add(app.id);
@@ -333,7 +356,8 @@ class _FocusModeSettingsSectionState extends State<FocusModeSettingsSection> {
                     widget.onChanged(
                       widget.draft.copyWith(blockedApps: nextBlocked),
                     );
-                  },
+                  }
+                : null,
           );
         }),
       ],
@@ -460,11 +484,8 @@ class _FocusModeSettingsDialogState extends State<_FocusModeSettingsDialog> {
 
       var next = _draft;
       if (!store.hasAppBlockingPermission) {
-        if (next.strictMode || next.blockedApps.isNotEmpty) {
-          next = next.copyWith(
-            strictMode: false,
-            blockedApps: const <String>{},
-          );
+        if (next.strictMode) {
+          next = next.copyWith(strictMode: false);
         }
       }
       if (!store.hasDoNotDisturbPermission && next.useDoNotDisturb) {
