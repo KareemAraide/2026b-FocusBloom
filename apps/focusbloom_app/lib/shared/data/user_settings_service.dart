@@ -5,6 +5,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 
 import '../models/app_settings.dart';
 import '../models/history_event.dart';
+import '../state/app_connectivity_store.dart';
 import '../state/app_settings_store.dart';
 import 'history_service.dart';
 
@@ -46,7 +47,9 @@ class UserSettingsService {
       }
       startSync(uid);
     } catch (_) {
-      AppSettingsStore.instance.reset();
+      if (AppConnectivityStore.instance.isOnline) {
+        AppSettingsStore.instance.reset();
+      }
     }
   }
 
@@ -173,7 +176,9 @@ class UserSettingsService {
     }
     if (before.defaultAiPlanSessionSeconds !=
             after.defaultAiPlanSessionSeconds ||
-        before.defaultAiPlanBreakSeconds != after.defaultAiPlanBreakSeconds) {
+        before.defaultAiPlanBreakSeconds != after.defaultAiPlanBreakSeconds ||
+        before.defaultAiPlanPersonalPreference !=
+            after.defaultAiPlanPersonalPreference) {
       changes.add('AI plan defaults');
     }
     if (before.defaultHomeFeedShowAllTasks !=

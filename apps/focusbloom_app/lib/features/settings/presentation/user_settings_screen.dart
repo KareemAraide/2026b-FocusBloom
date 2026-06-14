@@ -22,6 +22,9 @@ import '../../../shared/presentation/widgets/change_email_dialog.dart';
 import '../../../shared/presentation/widgets/change_password_dialog.dart';
 import '../../../shared/presentation/widgets/filter_dropdowns.dart';
 import '../../../shared/presentation/widgets/focus_mode_settings_dialog.dart';
+import '../../../shared/presentation/widgets/offline_logout_confirmation_dialog.dart';
+import '../../../shared/presentation/widgets/offline_notice.dart';
+import '../../../shared/state/app_connectivity_store.dart';
 import '../../../shared/state/app_gold_store.dart';
 import '../../../shared/state/app_settings_store.dart';
 import '../../../shared/state/focus_mode_store.dart';
@@ -67,7 +70,7 @@ extension _SettingsSectionX on _SettingsSection {
     _SettingsSection.timerDefaults => 'Standalone timer default duration.',
     _SettingsSection.taskDefaults => 'Task timer and task list defaults.',
     _SettingsSection.historyDefaults => 'Default history view filter.',
-    _SettingsSection.aiDefaults => 'Preferred AI work and break durations.',
+    _SettingsSection.aiDefaults => 'Preferred AI planning context.',
     _SettingsSection.homeFeedDefaults => 'Home task feed display rules.',
     _SettingsSection.avatar => 'Equipped avatar and state variants.',
   };
@@ -116,6 +119,7 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
   late final TextEditingController _aiBreakHoursController;
   late final TextEditingController _aiBreakMinutesController;
   late final TextEditingController _aiBreakSecondsController;
+  late final TextEditingController _aiPreferenceController;
   late final TextEditingController _homeFeedUpcomingDaysController;
   late final TextEditingController _redController;
   late final TextEditingController _greenController;
@@ -142,6 +146,7 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
     _aiBreakHoursController = TextEditingController();
     _aiBreakMinutesController = TextEditingController();
     _aiBreakSecondsController = TextEditingController();
+    _aiPreferenceController = TextEditingController();
     _homeFeedUpcomingDaysController = TextEditingController();
     _redController = TextEditingController();
     _greenController = TextEditingController();
@@ -169,6 +174,7 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
     _aiBreakHoursController.dispose();
     _aiBreakMinutesController.dispose();
     _aiBreakSecondsController.dispose();
+    _aiPreferenceController.dispose();
     _homeFeedUpcomingDaysController.dispose();
     _redController.dispose();
     _greenController.dispose();
@@ -226,6 +232,7 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
       minutesController: _aiBreakMinutesController,
       secondsController: _aiBreakSecondsController,
     );
+    _aiPreferenceController.text = settings.defaultAiPlanPersonalPreference;
     final color = settings.resolvedSeedColor;
 
     _selectedCustomColor = color;
@@ -581,6 +588,7 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
       defaultFocusModeBlockedApps: _defaultFocusBlockedApps,
       defaultAiPlanSessionSeconds: aiSessionSeconds,
       defaultAiPlanBreakSeconds: aiBreakSeconds,
+      defaultAiPlanPersonalPreference: _aiPreferenceController.text.trim(),
       defaultHomeFeedShowAllTasks: _defaultHomeFeedShowAllTasks,
       defaultHomeFeedUpcomingDays: _defaultHomeFeedShowAllTasks
           ? current.defaultHomeFeedUpcomingDays
@@ -695,10 +703,20 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
   }
 
   Future<void> _logout() async {
-    await HistoryService.instance.logSessionEvent(
+    final isOffline = AppConnectivityStore.instance.isOffline;
+    if (isOffline) {
+      final confirmed = await showOfflineLogoutConfirmationDialog(context);
+      if (!confirmed) return;
+    }
+    final logoutHistory = HistoryService.instance.logSessionEvent(
       action: 'logout',
       email: FirebaseAuth.instance.currentUser?.email,
     );
+    if (isOffline) {
+      unawaited(logoutHistory.catchError((_) {}));
+    } else {
+      await logoutHistory;
+    }
     await FirebaseAuth.instance.signOut();
     await TaskNotificationService.instance.stop();
     UserGoldService.instance.stopGoldSync();
@@ -962,35 +980,59 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         if (activeSection == _SettingsSection.account) ...[
-                          _settingsListCard(
-                            icon: Icons.lock_reset_outlined,
-                            title: 'Change Password',
-                            subtitle: 'Update the password for this account.',
-                            onTap: _changePassword,
-                          ),
-                          const SizedBox(height: 8),
-                          _settingsListCard(
-                            icon: Icons.alternate_email_outlined,
-                            title: 'Change Email',
-                            subtitle:
-                                'Send a verification link for a new email.',
-                            onTap: _changeEmail,
-                          ),
-                          const SizedBox(height: 8),
-                          _settingsListCard(
-                            key: const Key('logout_button'),
-                            icon: Icons.logout,
-                            title: 'Log Out',
-                            subtitle: 'End the current session on this device.',
-                            onTap: _logout,
-                          ),
-                          const SizedBox(height: 8),
-                          _settingsListCard(
-                            icon: Icons.restart_alt_outlined,
-                            title: 'Reset Settings',
-                            subtitle: 'Restore default preferences.',
-                            onTap: _isSaving ? null : _resetSettings,
-                            color: theme.colorScheme.error,
+                          AnimatedBuilder(
+                            animation: AppConnectivityStore.instance,
+                            builder: (context, _) {
+                              final isOffline =
+                                  AppConnectivityStore.instance.isOffline;
+                              return Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  if (isOffline) ...[
+                                    const OfflineNotice(
+                                      title: 'Account changes unavailable',
+                                      message:
+                                          'Changing your password or email requires an internet connection.',
+                                    ),
+                                    const SizedBox(height: 8),
+                                  ],
+                                  _settingsListCard(
+                                    icon: Icons.lock_reset_outlined,
+                                    title: 'Change Password',
+                                    subtitle: isOffline
+                                        ? 'Requires an internet connection.'
+                                        : 'Update the password for this account.',
+                                    onTap: isOffline ? null : _changePassword,
+                                  ),
+                                  const SizedBox(height: 8),
+                                  _settingsListCard(
+                                    icon: Icons.alternate_email_outlined,
+                                    title: 'Change Email',
+                                    subtitle: isOffline
+                                        ? 'Requires an internet connection.'
+                                        : 'Send a verification link for a new email.',
+                                    onTap: isOffline ? null : _changeEmail,
+                                  ),
+                                  const SizedBox(height: 8),
+                                  _settingsListCard(
+                                    key: const Key('logout_button'),
+                                    icon: Icons.logout,
+                                    title: 'Log Out',
+                                    subtitle:
+                                        'End the current session on this device.',
+                                    onTap: _logout,
+                                  ),
+                                  const SizedBox(height: 8),
+                                  _settingsListCard(
+                                    icon: Icons.restart_alt_outlined,
+                                    title: 'Reset Settings',
+                                    subtitle: 'Restore default preferences.',
+                                    onTap: _isSaving ? null : _resetSettings,
+                                    color: theme.colorScheme.error,
+                                  ),
+                                ],
+                              );
+                            },
                           ),
                         ],
                         if (activeSection == _SettingsSection.focusMode) ...[
@@ -1047,18 +1089,6 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
                                   );
                                 },
                                 onPermissionWarning: _showCenteredWarning,
-                                onSelectAll: () {
-                                  _saveAfterChange(() {
-                                    _defaultFocusBlockedApps = availableApps
-                                        .map((app) => app.id)
-                                        .toSet();
-                                  });
-                                },
-                                onClearAll: () {
-                                  _saveAfterChange(() {
-                                    _defaultFocusBlockedApps.clear();
-                                  });
-                                },
                               );
                             },
                           ),
@@ -1269,6 +1299,22 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
                               hoursController: _aiBreakHoursController,
                               minutesController: _aiBreakMinutesController,
                               secondsController: _aiBreakSecondsController,
+                            ),
+                          if (activeSection == _SettingsSection.aiDefaults)
+                            const SizedBox(height: 16),
+                          if (activeSection == _SettingsSection.aiDefaults)
+                            TextField(
+                              controller: _aiPreferenceController,
+                              minLines: 2,
+                              maxLines: 4,
+                              textInputAction: TextInputAction.newline,
+                              decoration: const InputDecoration(
+                                labelText: 'Personal Preference',
+                                hintText:
+                                    'Example: Keep tasks short and add review time.',
+                                border: OutlineInputBorder(),
+                              ),
+                              onChanged: (_) => _scheduleAutoSave(),
                             ),
                           if (activeSection ==
                               _SettingsSection.homeFeedDefaults)

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
 
 import 'app/focusbloom_app.dart';
+import 'shared/state/app_connectivity_store.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -15,6 +16,7 @@ class AppBootstrap extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    AppConnectivityStore.instance.start();
     return FutureBuilder<FirebaseApp>(
       future: _initialization,
       builder: (context, snapshot) {

@@ -2,6 +2,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import '../../data/auth_password_service.dart';
+import '../../state/app_connectivity_store.dart';
 import 'auth_dialog_shell.dart';
 import 'auth_email_field.dart';
 import 'auth_message_text.dart';
@@ -40,6 +41,15 @@ class _ForgotPasswordDialogState extends State<ForgotPasswordDialog> {
     if (!isValid) return;
 
     FocusScope.of(context).unfocus();
+    final isOnline = await AppConnectivityStore.instance.refreshNow();
+    if (!isOnline) {
+      setState(() {
+        _message = 'Password reset requires an internet connection.';
+        _isSuccess = false;
+      });
+      return;
+    }
+
     setState(() {
       _isSubmitting = true;
       _message = null;

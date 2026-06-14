@@ -6,6 +6,9 @@ import 'package:flutter/material.dart';
 import '../../../shared/data/auth_password_service.dart';
 import '../../../shared/presentation/widgets/auth_message_text.dart';
 import '../../../shared/presentation/widgets/auth_screen_shell.dart';
+import '../../../shared/presentation/widgets/offline_logout_confirmation_dialog.dart';
+import '../../../shared/presentation/widgets/offline_notice.dart';
+import '../../../shared/state/app_connectivity_store.dart';
 
 class EmailVerificationScreen extends StatefulWidget {
   const EmailVerificationScreen({
@@ -78,6 +81,15 @@ class _EmailVerificationScreenState extends State<EmailVerificationScreen> {
 
   Future<void> _checkVerification() async {
     if (_isChecking || _hasVerified) return;
+    final isOnline = await AppConnectivityStore.instance.refreshNow();
+    if (!isOnline) {
+      if (!mounted) return;
+      setState(() {
+        _message = 'Verification checks need an internet connection.';
+        _messageIsSuccess = false;
+      });
+      return;
+    }
     setState(() {
       _isChecking = true;
     });
@@ -124,6 +136,16 @@ class _EmailVerificationScreenState extends State<EmailVerificationScreen> {
   }
 
   Future<void> _resendVerificationEmail() async {
+    final isOnline = await AppConnectivityStore.instance.refreshNow();
+    if (!isOnline) {
+      setState(() {
+        _message =
+            'Resending verification email requires an internet connection.';
+        _messageIsSuccess = false;
+      });
+      return;
+    }
+
     setState(() {
       _isResending = true;
       _message = null;
@@ -169,6 +191,10 @@ class _EmailVerificationScreenState extends State<EmailVerificationScreen> {
   }
 
   Future<void> _logout() async {
+    if (AppConnectivityStore.instance.isOffline) {
+      final confirmed = await showOfflineLogoutConfirmationDialog(context);
+      if (!confirmed) return;
+    }
     setState(() {
       _isLoggingOut = true;
     });
@@ -178,50 +204,69 @@ class _EmailVerificationScreenState extends State<EmailVerificationScreen> {
   @override
   Widget build(BuildContext context) {
     final email = widget.user.email?.trim();
-    return AuthScreenShell(
-      title: 'Verify Your Email',
-      subtitle: email == null || email.isEmpty
-          ? 'Check your inbox to verify your account.'
-          : 'A verification link was sent to $email.',
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const Icon(Icons.mark_email_unread_outlined, size: 44),
-          const SizedBox(height: 14),
-          const Text(
-            'After you click the verification link, FocusBloom will continue automatically.',
-            textAlign: TextAlign.center,
+    return AnimatedBuilder(
+      animation: AppConnectivityStore.instance,
+      builder: (context, _) {
+        final isOffline = AppConnectivityStore.instance.isOffline;
+        return AuthScreenShell(
+          title: 'Verify Your Email',
+          subtitle: email == null || email.isEmpty
+              ? 'Check your inbox to verify your account.'
+              : 'A verification link was sent to $email.',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (isOffline) ...[
+                const OfflineNotice(
+                  message:
+                      'Email verification needs an internet connection. You can log out, but you cannot continue until verification is confirmed online.',
+                ),
+                const SizedBox(height: 16),
+              ],
+              const Icon(Icons.mark_email_unread_outlined, size: 44),
+              const SizedBox(height: 14),
+              const Text(
+                'After you click the verification link, FocusBloom will continue automatically.',
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 18),
+              if (_message != null)
+                AuthMessageText(
+                  message: _message!,
+                  isSuccess: _messageIsSuccess,
+                ),
+              const SizedBox(height: 18),
+              OutlinedButton.icon(
+                onPressed:
+                    _isResending ||
+                        _hasVerified ||
+                        _resendCooldownSeconds > 0 ||
+                        isOffline
+                    ? null
+                    : _resendVerificationEmail,
+                icon: _isResending
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.refresh_outlined),
+                label: Text(
+                  _resendCooldownSeconds > 0
+                      ? 'Resend available in ${_resendCooldownSeconds}s'
+                      : 'Resend verification email',
+                ),
+              ),
+              const SizedBox(height: 8),
+              FilledButton.icon(
+                onPressed: _isLoggingOut ? null : _logout,
+                icon: const Icon(Icons.logout),
+                label: const Text('Log out'),
+              ),
+            ],
           ),
-          const SizedBox(height: 18),
-          if (_message != null)
-            AuthMessageText(message: _message!, isSuccess: _messageIsSuccess),
-          const SizedBox(height: 18),
-          OutlinedButton.icon(
-            onPressed:
-                _isResending || _hasVerified || _resendCooldownSeconds > 0
-                ? null
-                : _resendVerificationEmail,
-            icon: _isResending
-                ? const SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.refresh_outlined),
-            label: Text(
-              _resendCooldownSeconds > 0
-                  ? 'Resend available in ${_resendCooldownSeconds}s'
-                  : 'Resend verification email',
-            ),
-          ),
-          const SizedBox(height: 8),
-          FilledButton.icon(
-            onPressed: _isLoggingOut ? null : _logout,
-            icon: const Icon(Icons.logout),
-            label: const Text('Log out'),
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 }
