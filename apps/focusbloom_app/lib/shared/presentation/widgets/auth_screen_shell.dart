@@ -36,7 +36,14 @@ class AuthScreenShell extends StatelessWidget {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            const Icon(Icons.spa_rounded, size: 40),
+                            Center(
+                              child: Image.asset(
+                                'assets/branding/logo_mark.png',
+                                width: 88,
+                                height: 88,
+                                fit: BoxFit.contain,
+                              ),
+                            ),
                             const SizedBox(height: 12),
                             Text(
                               title,

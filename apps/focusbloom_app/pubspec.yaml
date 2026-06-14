@@ -69,6 +69,7 @@ flutter:
   uses-material-design: true
 
   assets:
+    - assets/branding/
     - assets/avatars/luffy/idle/
     - assets/avatars/luffy/focused/
     - assets/avatars/luffy/celebrating/
