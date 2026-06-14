@@ -22,6 +22,7 @@ import '../../../shared/presentation/widgets/change_email_dialog.dart';
 import '../../../shared/presentation/widgets/change_password_dialog.dart';
 import '../../../shared/presentation/widgets/filter_dropdowns.dart';
 import '../../../shared/presentation/widgets/focus_mode_settings_dialog.dart';
+import '../../../shared/presentation/widgets/home_feed_filter_selector.dart';
 import '../../../shared/presentation/widgets/offline_logout_confirmation_dialog.dart';
 import '../../../shared/presentation/widgets/offline_notice.dart';
 import '../../../shared/state/app_connectivity_store.dart';
@@ -99,9 +100,8 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
   late bool _defaultFocusUseDoNotDisturb;
   late FocusRingerMode _defaultFocusRingerMode;
   late Set<String> _defaultFocusBlockedApps;
-  late bool _defaultHomeFeedShowAllTasks;
-  late int _defaultHomeFeedUpcomingDays;
-  late bool _defaultHomeFeedShowCompletedToday;
+  late HomeFeedFilter _defaultHomeFeedFilter;
+  late int _defaultHomeFeedCustomUpcomingDays;
   late String _selectedAvatarId;
   late String _selectedIdleVariant;
   late String _selectedFocusedVariant;
@@ -197,13 +197,11 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
     _defaultFocusBlockedApps = Set<String>.from(
       settings.defaultFocusModeBlockedApps,
     );
-    _defaultHomeFeedShowAllTasks = settings.defaultHomeFeedShowAllTasks;
-    _defaultHomeFeedUpcomingDays = settings.defaultHomeFeedUpcomingDays;
-    _defaultHomeFeedShowCompletedToday =
-        settings.defaultHomeFeedShowCompletedToday;
-    _homeFeedUpcomingDaysController.text = _defaultHomeFeedShowAllTasks
-        ? ''
-        : _defaultHomeFeedUpcomingDays.toString();
+    _defaultHomeFeedFilter = settings.defaultHomeFeedFilter;
+    _defaultHomeFeedCustomUpcomingDays =
+        settings.defaultHomeFeedCustomUpcomingDays;
+    _homeFeedUpcomingDaysController.text = _defaultHomeFeedCustomUpcomingDays
+        .toString();
     _selectedAvatarId = settings.selectedAvatarId;
     _selectedIdleVariant = settings.selectedIdleVariant;
     _selectedFocusedVariant = settings.selectedFocusedVariant;
@@ -340,7 +338,7 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
     );
     if (aiBreakError != null) return aiBreakError;
 
-    if (!_defaultHomeFeedShowAllTasks) {
+    if (_defaultHomeFeedFilter.usesCustomDays) {
       final homeFeedDays = int.tryParse(
         _homeFeedUpcomingDaysController.text.trim(),
       );
@@ -589,11 +587,12 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
       defaultAiPlanSessionSeconds: aiSessionSeconds,
       defaultAiPlanBreakSeconds: aiBreakSeconds,
       defaultAiPlanPersonalPreference: _aiPreferenceController.text.trim(),
-      defaultHomeFeedShowAllTasks: _defaultHomeFeedShowAllTasks,
-      defaultHomeFeedUpcomingDays: _defaultHomeFeedShowAllTasks
-          ? current.defaultHomeFeedUpcomingDays
-          : int.parse(_homeFeedUpcomingDaysController.text.trim()),
-      defaultHomeFeedShowCompletedToday: _defaultHomeFeedShowCompletedToday,
+      defaultHomeFeedFilter: _defaultHomeFeedFilter,
+      defaultHomeFeedCustomUpcomingDays: _defaultHomeFeedFilter.usesCustomDays
+          ? AppSettings.clampHomeFeedCustomUpcomingDays(
+              int.parse(_homeFeedUpcomingDaysController.text.trim()),
+            )
+          : current.defaultHomeFeedCustomUpcomingDays,
       selectedAvatarId: _selectedAvatarId,
       selectedIdleVariant: _selectedIdleVariant,
       selectedFocusedVariant: _selectedFocusedVariant,
@@ -1318,67 +1317,24 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
                             ),
                           if (activeSection ==
                               _SettingsSection.homeFeedDefaults)
-                            SwitchListTile(
-                              contentPadding: EdgeInsets.zero,
-                              title: const Text('Show All Tasks'),
-                              subtitle: const Text(
-                                'Ignore the upcoming-days limit on Home.',
-                              ),
-                              value: _defaultHomeFeedShowAllTasks,
-                              onChanged: (value) {
+                            HomeFeedFilterSelector(
+                              filter: _defaultHomeFeedFilter,
+                              customDaysController:
+                                  _homeFeedUpcomingDaysController,
+                              onFilterChanged: (value) {
                                 _saveAfterChange(() {
-                                  _defaultHomeFeedShowAllTasks = value;
-                                  if (value) {
-                                    _homeFeedUpcomingDaysController.text = '';
-                                  } else if (_homeFeedUpcomingDaysController
-                                      .text
-                                      .trim()
-                                      .isEmpty) {
+                                  _defaultHomeFeedFilter = value;
+                                  if (value.usesCustomDays &&
+                                      _homeFeedUpcomingDaysController.text
+                                          .trim()
+                                          .isEmpty) {
                                     _homeFeedUpcomingDaysController.text =
-                                        _defaultHomeFeedUpcomingDays.toString();
+                                        _defaultHomeFeedCustomUpcomingDays
+                                            .toString();
                                   }
                                 });
                               },
-                            ),
-                          if (activeSection ==
-                              _SettingsSection.homeFeedDefaults)
-                            const SizedBox(height: 12),
-                          if (activeSection ==
-                              _SettingsSection.homeFeedDefaults)
-                            TextField(
-                              controller: _homeFeedUpcomingDaysController,
-                              enabled: !_defaultHomeFeedShowAllTasks,
-                              decoration: InputDecoration(
-                                labelText: 'Upcoming Days',
-                                hintText: _defaultHomeFeedShowAllTasks
-                                    ? 'All tasks'
-                                    : 'Example: 3',
-                                border: OutlineInputBorder(),
-                              ),
-                              keyboardType: TextInputType.number,
-                              inputFormatters: [
-                                FilteringTextInputFormatter.digitsOnly,
-                                LengthLimitingTextInputFormatter(3),
-                              ],
-                              onChanged: (_) => _scheduleAutoSave(),
-                            ),
-                          if (activeSection ==
-                              _SettingsSection.homeFeedDefaults)
-                            const SizedBox(height: 12),
-                          if (activeSection ==
-                              _SettingsSection.homeFeedDefaults)
-                            SwitchListTile(
-                              contentPadding: EdgeInsets.zero,
-                              title: const Text('Show Completed Today'),
-                              subtitle: const Text(
-                                'Keep today\'s completed tasks visible on Home.',
-                              ),
-                              value: _defaultHomeFeedShowCompletedToday,
-                              onChanged: (value) {
-                                _saveAfterChange(() {
-                                  _defaultHomeFeedShowCompletedToday = value;
-                                });
-                              },
+                              onCustomDaysChanged: (_) => _scheduleAutoSave(),
                             ),
                         ],
                         if (activeSection == _SettingsSection.avatar) ...[

@@ -7,6 +7,9 @@ import '../../utils/task_grouping.dart';
 import 'app_filter_row.dart';
 import 'focus_task_tile.dart';
 
+typedef TaskRowTapCallback =
+    void Function(BuildContext rowContext, FocusTask task);
+
 class GroupedTaskListView extends StatelessWidget {
   const GroupedTaskListView({
     required this.tasks,
@@ -14,8 +17,6 @@ class GroupedTaskListView extends StatelessWidget {
     required this.filter,
     required this.onTaskTap,
     required this.onToggleComplete,
-    this.onEdit,
-    this.onDelete,
     this.emptyMessage = 'No tasks',
     this.controller,
     this.shrinkWrap = false,
@@ -29,10 +30,8 @@ class GroupedTaskListView extends StatelessWidget {
   final List<FocusTask> tasks;
   final Map<String, TaskCategory> categoriesById;
   final TaskListFilter filter;
-  final ValueChanged<FocusTask> onTaskTap;
+  final TaskRowTapCallback onTaskTap;
   final void Function(FocusTask task, bool value) onToggleComplete;
-  final ValueChanged<FocusTask>? onEdit;
-  final ValueChanged<FocusTask>? onDelete;
   final String emptyMessage;
   final ScrollController? controller;
   final bool shrinkWrap;
@@ -193,15 +192,17 @@ class GroupedTaskListView extends StatelessWidget {
       widgets.add(_buildSectionHeader(context, section));
       for (final task in section.tasks) {
         widgets.add(
-          FocusTaskTile(
-            key: ValueKey(task.id),
-            task: task,
-            categoryName: section.categoryName,
-            showStartDate: showTaskDate,
-            onTap: () => onTaskTap(task),
-            onToggleComplete: (value) => onToggleComplete(task, value),
-            onEdit: onEdit == null ? null : () => onEdit!(task),
-            onDelete: onDelete == null ? null : () => onDelete!(task),
+          Builder(
+            builder: (rowContext) {
+              return FocusTaskTile(
+                key: ValueKey(task.id),
+                task: task,
+                categoryName: section.categoryName,
+                showStartDate: showTaskDate,
+                onTap: () => onTaskTap(rowContext, task),
+                onToggleComplete: (value) => onToggleComplete(task, value),
+              );
+            },
           ),
         );
       }
