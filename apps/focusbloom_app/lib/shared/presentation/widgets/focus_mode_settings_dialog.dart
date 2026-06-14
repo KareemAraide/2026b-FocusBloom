@@ -99,8 +99,12 @@ class _FocusModeSettingsSectionState extends State<FocusModeSettingsSection> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final query = _searchQuery.trim().toLowerCase();
+    final selectedApps = widget.availableApps
+        .where((app) => widget.draft.blockedApps.contains(app.id))
+        .toList(growable: false);
+
     final filteredApps = query.isEmpty
-        ? widget.availableApps
+        ? selectedApps
         : widget.availableApps
               .where((app) => app.label.toLowerCase().contains(query))
               .toList(growable: false);
@@ -287,10 +291,15 @@ class _FocusModeSettingsSectionState extends State<FocusModeSettingsSection> {
             padding: EdgeInsets.symmetric(vertical: 8),
             child: Text('No launchable apps found on device.'),
           )
-        else if (filteredApps.isEmpty)
+        else if (query.isEmpty && widget.draft.blockedApps.isEmpty)
           const Padding(
-            padding: EdgeInsets.symmetric(vertical: 8),
-            child: Text('No apps match this search.'),
+            padding: EdgeInsets.symmetric(vertical: 24),
+            child: Center(child: Text('No blocked apps selected')),
+          )
+        else if (query.isNotEmpty && filteredApps.isEmpty)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 24),
+            child: Center(child: Text('No blocked apps match your search')),
           ),
         ...filteredApps.map((app) {
           return CheckboxListTile(
