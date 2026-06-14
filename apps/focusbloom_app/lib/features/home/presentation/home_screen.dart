@@ -502,7 +502,6 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
               task.startAt.month == tomorrow.month &&
               task.startAt.day == tomorrow.day;
         }).toList();
-
       case 'Week':
         final weekEnd = now.add(const Duration(days: 7));
 
