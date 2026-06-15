@@ -3,7 +3,6 @@
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
-import android.content.pm.ApplicationInfo
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.BitmapDrawable
@@ -294,21 +293,24 @@ class MainActivity : FlutterActivity() {
 
     private fun getLaunchableApps(): List<Map<String, String>> {
         val packageManager = packageManager
-        val installedApps: List<ApplicationInfo> = packageManager.getInstalledApplications(0)
+        val launcherIntent = Intent(Intent.ACTION_MAIN).apply {
+            addCategory(Intent.CATEGORY_LAUNCHER)
+        }
+        val launchableActivities = packageManager.queryIntentActivities(launcherIntent, 0)
         val apps = ArrayList<Map<String, String>>()
-        for (appInfo in installedApps) {
-            val packageName = appInfo.packageName
+        val seenPackages = mutableSetOf<String>()
+        for (activityInfo in launchableActivities.mapNotNull { it.activityInfo }) {
+            val packageName = activityInfo.packageName
             if (packageName == this.packageName) {
                 continue
             }
-            val launchIntent = packageManager.getLaunchIntentForPackage(packageName) ?: continue
-            if (launchIntent.component == null) {
+            if (!seenPackages.add(packageName)) {
                 continue
             }
-            val label = packageManager.getApplicationLabel(appInfo)?.toString()?.trim().orEmpty()
+            val label = activityInfo.loadLabel(packageManager)?.toString()?.trim().orEmpty()
             if (label.isEmpty()) continue
             val drawable = try {
-                packageManager.getApplicationIcon(appInfo)
+                activityInfo.loadIcon(packageManager)
             } catch (_: Throwable) {
                 null
             }

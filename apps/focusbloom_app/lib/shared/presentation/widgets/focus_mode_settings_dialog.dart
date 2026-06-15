@@ -91,6 +91,40 @@ class FocusModeSettingsSection extends StatefulWidget {
 class _FocusModeSettingsSectionState extends State<FocusModeSettingsSection> {
   String _searchQuery = '';
 
+  Future<void> _openAppBlockingSettingsWithDisclosure() async {
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: const Text('Focus Mode App Blocking'),
+          content: const Text(
+            'FocusBloom uses the Android Accessibility Service only for '
+            'Focus Mode app blocking. During an active focus session, it '
+            'detects when you open an app you selected to block and redirects '
+            'you back to FocusBloom.\n\n'
+            'FocusBloom does not use Accessibility access to read messages, '
+            'passwords, payment details, or screen text, and does not collect '
+            'or share personal or sensitive data through the Accessibility '
+            'Service. You can turn this permission off at any time in Android '
+            'settings.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('I agree'),
+            ),
+          ],
+        );
+      },
+    );
+    if (accepted != true || !mounted) return;
+    await widget.onOpenAppBlockingSettings();
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -302,7 +336,7 @@ class _FocusModeSettingsSectionState extends State<FocusModeSettingsSection> {
           child: TextButton.icon(
             onPressed: widget.readOnly
                 ? null
-                : widget.onOpenAppBlockingSettings,
+                : _openAppBlockingSettingsWithDisclosure,
             icon: const Icon(Icons.open_in_new_rounded),
             label: const Text('Open app blocking settings'),
           ),

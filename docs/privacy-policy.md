@@ -41,7 +41,7 @@ FocusBloom may request device permissions for app functionality:
 - Notifications: used for task and timer reminders.
 - Do Not Disturb and audio settings access: used only when the user enables focus-mode behavior that changes interruption settings.
 - Usage access and installed-app visibility: used to show apps that can be selected for focus-mode blocking.
-- Accessibility service: used for the Focus Mode App Blocking feature. When enabled by the user, the accessibility service helps detect selected distracting apps and redirect the user during an active focus session. FocusBloom does not use accessibility access to read private messages, passwords, payment information, or unrelated screen content.
+- Accessibility service: used for the Focus Mode App Blocking feature. When enabled by the user, the accessibility service helps detect selected distracting apps and redirect the user during an active focus session. FocusBloom does not use accessibility access to read private messages, passwords, payment information, screen text, or unrelated screen content. FocusBloom does not collect or share personal or sensitive user data through the Accessibility Service.
 
 These permissions are used only for user-facing productivity and focus-mode features.
 
@@ -57,11 +57,11 @@ FocusBloom is a productivity app. It is not a medical app and does not provide h
 
 ## Data Retention and Deletion
 
-FocusBloom keeps user data while the account is active or while needed for internal testing. Users may request deletion of their account data by contacting the FocusBloom development team through the project repository:
+FocusBloom keeps user data while the account is active or while needed for internal testing. Users may request deletion of their FocusBloom account and associated app data by emailing the FocusBloom development team:
 
-https://github.com/Technion236272/2026b-FocusBloom/issues
+focusbloom02360272@gmail.com
 
-When requesting deletion, include the email address used for the FocusBloom account so the team can identify the relevant Firebase user data.
+When requesting deletion, include the email address used for the FocusBloom account so the team can identify the relevant Firebase user data. When a deletion request is processed, FocusBloom deletes the user's Firebase Authentication account and associated app data stored for FocusBloom, including tasks, settings, focus history, gold/avatar preferences, and other account-linked app data. Some minimal records may be retained only if required for security, legal, or internal testing integrity purposes.
 
 ## Children's Privacy
 
@@ -73,6 +73,6 @@ This policy may be updated as the app changes. Updates will be published in this
 
 ## Contact
 
-For privacy questions or deletion requests, contact the FocusBloom development team through:
+For privacy questions or deletion requests, contact the FocusBloom development team at:
 
-https://github.com/Technion236272/2026b-FocusBloom/issues
+focusbloom02360272@gmail.com
