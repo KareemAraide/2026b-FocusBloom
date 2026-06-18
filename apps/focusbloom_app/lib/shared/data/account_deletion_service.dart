@@ -1,0 +1,81 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+
+import '../state/app_connectivity_store.dart';
+
+class AccountDeletionService {
+  AccountDeletionService._();
+
+  static final AccountDeletionService instance = AccountDeletionService._();
+
+  CollectionReference<Map<String, dynamic>> get _users =>
+      FirebaseFirestore.instance.collection('users');
+
+  Future<void> deleteCurrentAccount({required String currentPassword}) async {
+    final online = await AppConnectivityStore.instance.refreshNow();
+    if (!online) {
+      throw StateError(
+        'Deleting your account requires an internet connection.',
+      );
+    }
+
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) {
+      throw StateError('User is not authenticated.');
+    }
+
+    await user.reload();
+    final refreshedUser = FirebaseAuth.instance.currentUser;
+    if (refreshedUser == null) {
+      throw StateError('User is not authenticated.');
+    }
+
+    final uid = refreshedUser.uid.trim();
+    final email = refreshedUser.email?.trim();
+    if (uid.isEmpty) {
+      throw StateError('User is not authenticated.');
+    }
+    if (email == null || email.isEmpty) {
+      throw StateError('No email found for current account.');
+    }
+
+    final credential = EmailAuthProvider.credential(
+      email: email,
+      password: currentPassword,
+    );
+
+    await refreshedUser.reauthenticateWithCredential(credential);
+    await _deleteUserFirestoreData(uid);
+    await refreshedUser.delete();
+  }
+
+  Future<void> _deleteUserFirestoreData(String uid) async {
+    final userDoc = _users.doc(uid);
+    for (final collectionName in const <String>[
+      'tasks',
+      'categories',
+      'history',
+      'settings',
+      'avatars',
+    ]) {
+      await _deleteCollection(userDoc.collection(collectionName));
+    }
+    await userDoc.delete();
+  }
+
+  Future<void> _deleteCollection(
+    CollectionReference<Map<String, dynamic>> collection,
+  ) async {
+    const batchLimit = 450;
+    while (true) {
+      final snapshot = await collection.limit(batchLimit).get();
+      if (snapshot.docs.isEmpty) return;
+
+      final batch = FirebaseFirestore.instance.batch();
+      for (final doc in snapshot.docs) {
+        batch.delete(doc.reference);
+      }
+      await batch.commit();
+    }
+  }
+}
