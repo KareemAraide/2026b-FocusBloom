@@ -107,4 +107,38 @@ class HistoryEvent {
           : const <String, dynamic>{},
     );
   }
+
+  bool matchesSearch(String query) {
+    final terms = query
+        .trim()
+        .toLowerCase()
+        .split(RegExp(r'\s+'))
+        .where((term) => term.isNotEmpty)
+        .toList(growable: false);
+    if (terms.isEmpty) return true;
+
+    final haystack = <String>[
+      title,
+      description,
+      type,
+      category.label,
+      for (final item in categories) item.label,
+      _searchableValue(data),
+    ].join(' ').toLowerCase();
+
+    return terms.every(haystack.contains);
+  }
+
+  static String _searchableValue(Object? value) {
+    if (value == null) return '';
+    if (value is Map) {
+      return value.entries
+          .map((entry) => '${entry.key} ${_searchableValue(entry.value)}')
+          .join(' ');
+    }
+    if (value is Iterable) {
+      return value.map(_searchableValue).join(' ');
+    }
+    return value.toString();
+  }
 }

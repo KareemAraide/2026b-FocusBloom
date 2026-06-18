@@ -46,6 +46,7 @@ class HistoryService {
     }
 
     final category = filter.category.toCategoryOrNull;
+    final searchQuery = filter.normalizedSearchQuery;
     final events = <HistoryEvent>[];
     QueryDocumentSnapshot<Map<String, dynamic>>? nextCursor = cursor;
     var reachedEnd = false;
@@ -82,7 +83,11 @@ class HistoryService {
       for (final doc in docs) {
         nextCursor = doc;
         final event = HistoryEvent.fromDoc(doc);
-        if (category == null || event.categories.contains(category)) {
+        final matchesCategory =
+            category == null || event.categories.contains(category);
+        final matchesSearch =
+            searchQuery.isEmpty || event.matchesSearch(searchQuery);
+        if (matchesCategory && matchesSearch) {
           events.add(event);
           if (events.length == limit) {
             consumedAllDocs = false;

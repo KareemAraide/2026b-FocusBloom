@@ -9,6 +9,8 @@ void main() {
       expect(filter.category, HistoryCategoryFilter.all);
       expect(filter.from, isNull);
       expect(filter.to, isNull);
+      expect(filter.searchQuery, '');
+      expect(filter.normalizedSearchQuery, '');
     });
 
     test('isDefault returns true for default filter', () {
@@ -32,6 +34,16 @@ void main() {
       expect(filter.isDefault, false);
     });
 
+    test('isDefault returns false when search query is specified', () {
+      final filter = HistoryListFilter(searchQuery: 'task');
+      expect(filter.isDefault, false);
+    });
+
+    test('normalizedSearchQuery trims and lowercases query', () {
+      final filter = HistoryListFilter(searchQuery: '  Gold Reward  ');
+      expect(filter.normalizedSearchQuery, 'gold reward');
+    });
+
     test('copyWith preserves unchanged fields', () {
       final from = DateTime(2025, 1, 1);
       final to = DateTime(2025, 1, 31);
@@ -39,11 +51,13 @@ void main() {
         category: HistoryCategoryFilter.tasks,
         from: from,
         to: to,
+        searchQuery: 'reward',
       );
       final updated = original.copyWith(category: HistoryCategoryFilter.avatar);
       expect(updated.category, HistoryCategoryFilter.avatar);
       expect(updated.from, from);
       expect(updated.to, to);
+      expect(updated.searchQuery, 'reward');
     });
 
     test('copyWith clears dates when clearFrom=true', () {
@@ -64,12 +78,18 @@ void main() {
         to: DateTime(2025, 1, 31),
       );
       final newFrom = DateTime(2025, 2, 1);
-      final updated = original.copyWith(
-        from: newFrom,
-        clearTo: true,
-      );
+      final updated = original.copyWith(from: newFrom, clearTo: true);
       expect(updated.from, newFrom);
       expect(updated.to, isNull);
+    });
+
+    test('copyWith updates and clears search query', () {
+      final original = HistoryListFilter(searchQuery: 'avatar');
+      final updated = original.copyWith(searchQuery: 'gold');
+      expect(updated.searchQuery, 'gold');
+
+      final cleared = updated.copyWith(clearSearch: true);
+      expect(cleared.searchQuery, '');
     });
   });
 }
