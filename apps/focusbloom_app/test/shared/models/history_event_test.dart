@@ -18,24 +18,51 @@ void main() {
     });
 
     test('fromFirestore decodes correctly', () {
-      expect(HistoryEventCategoryX.fromFirestore('tasks'), HistoryEventCategory.tasks);
-      expect(HistoryEventCategoryX.fromFirestore('gold_shop'), HistoryEventCategory.goldShop);
-      expect(HistoryEventCategoryX.fromFirestore('avatar'), HistoryEventCategory.avatar);
-      expect(HistoryEventCategoryX.fromFirestore('user_settings'), HistoryEventCategory.userSettings);
+      expect(
+        HistoryEventCategoryX.fromFirestore('tasks'),
+        HistoryEventCategory.tasks,
+      );
+      expect(
+        HistoryEventCategoryX.fromFirestore('gold_shop'),
+        HistoryEventCategory.goldShop,
+      );
+      expect(
+        HistoryEventCategoryX.fromFirestore('avatar'),
+        HistoryEventCategory.avatar,
+      );
+      expect(
+        HistoryEventCategoryX.fromFirestore('user_settings'),
+        HistoryEventCategory.userSettings,
+      );
     });
 
     test('fromFirestore defaults to tasks for unknown values', () {
-      expect(HistoryEventCategoryX.fromFirestore('unknown'), HistoryEventCategory.tasks);
-      expect(HistoryEventCategoryX.fromFirestore(null), HistoryEventCategory.tasks);
+      expect(
+        HistoryEventCategoryX.fromFirestore('unknown'),
+        HistoryEventCategory.tasks,
+      );
+      expect(
+        HistoryEventCategoryX.fromFirestore(null),
+        HistoryEventCategory.tasks,
+      );
     });
   });
 
   group('HistoryCategoryFilter extensions', () {
     test('dropdownOrder has correct order', () {
       expect(HistoryCategoryFilterX.dropdownOrder.length, 5);
-      expect(HistoryCategoryFilterX.dropdownOrder[0], HistoryCategoryFilter.all);
-      expect(HistoryCategoryFilterX.dropdownOrder[1], HistoryCategoryFilter.tasks);
-      expect(HistoryCategoryFilterX.dropdownOrder[4], HistoryCategoryFilter.userSettings);
+      expect(
+        HistoryCategoryFilterX.dropdownOrder[0],
+        HistoryCategoryFilter.all,
+      );
+      expect(
+        HistoryCategoryFilterX.dropdownOrder[1],
+        HistoryCategoryFilter.tasks,
+      );
+      expect(
+        HistoryCategoryFilterX.dropdownOrder[4],
+        HistoryCategoryFilter.userSettings,
+      );
     });
 
     test('label displays all filters', () {
@@ -51,10 +78,22 @@ void main() {
     });
 
     test('toCategoryOrNull maps filters to categories', () {
-      expect(HistoryCategoryFilter.tasks.toCategoryOrNull, HistoryEventCategory.tasks);
-      expect(HistoryCategoryFilter.goldShop.toCategoryOrNull, HistoryEventCategory.goldShop);
-      expect(HistoryCategoryFilter.avatar.toCategoryOrNull, HistoryEventCategory.avatar);
-      expect(HistoryCategoryFilter.userSettings.toCategoryOrNull, HistoryEventCategory.userSettings);
+      expect(
+        HistoryCategoryFilter.tasks.toCategoryOrNull,
+        HistoryEventCategory.tasks,
+      );
+      expect(
+        HistoryCategoryFilter.goldShop.toCategoryOrNull,
+        HistoryEventCategory.goldShop,
+      );
+      expect(
+        HistoryCategoryFilter.avatar.toCategoryOrNull,
+        HistoryEventCategory.avatar,
+      );
+      expect(
+        HistoryCategoryFilter.userSettings.toCategoryOrNull,
+        HistoryEventCategory.userSettings,
+      );
     });
   });
 
@@ -107,6 +146,51 @@ void main() {
       );
       expect(event.data['amount'], 100);
       expect(event.data['type'], 'reward');
+    });
+
+    test(
+      'matches search query across title, description, type, and category',
+      () {
+        final event = HistoryEvent(
+          id: 'event-4',
+          category: HistoryEventCategory.goldShop,
+          categories: {
+            HistoryEventCategory.goldShop,
+            HistoryEventCategory.tasks,
+          },
+          type: 'timer_reward',
+          title: 'Timer reward: Biology notes',
+          description: 'Gold earned after focus session',
+          createdAt: DateTime(2025, 1, 15, 13),
+          data: const {},
+        );
+
+        expect(event.matchesSearch('biology'), true);
+        expect(event.matchesSearch('focus session'), true);
+        expect(event.matchesSearch('timer_reward'), true);
+        expect(event.matchesSearch('gold shop'), true);
+        expect(event.matchesSearch('missing'), false);
+      },
+    );
+
+    test('matches search query across stored data values', () {
+      final event = HistoryEvent(
+        id: 'event-5',
+        category: HistoryEventCategory.tasks,
+        categories: {HistoryEventCategory.tasks},
+        type: 'task_updated',
+        title: 'Task updated',
+        description: 'Changed: title',
+        createdAt: DateTime(2025, 1, 15, 14),
+        data: const {
+          'taskTitle': 'Linear algebra homework',
+          'changedFields': ['deadline', 'category'],
+        },
+      );
+
+      expect(event.matchesSearch('linear algebra'), true);
+      expect(event.matchesSearch('deadline'), true);
+      expect(event.matchesSearch('chemistry'), false);
     });
   });
 }
