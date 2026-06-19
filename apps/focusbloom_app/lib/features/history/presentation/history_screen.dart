@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
@@ -22,6 +24,7 @@ class _HistoryScreenState extends State<HistoryScreen> with RouteAware {
   static const int _pageSize = 20;
 
   final ScrollController _scrollController = ScrollController();
+  final TextEditingController _searchController = TextEditingController();
   final List<HistoryEvent> _events = <HistoryEvent>[];
 
   HistoryListFilter _filter =
@@ -32,6 +35,7 @@ class _HistoryScreenState extends State<HistoryScreen> with RouteAware {
   bool _hasMore = true;
   String? _errorText;
   PageRoute<dynamic>? _subscribedRoute;
+  Timer? _searchDebounce;
 
   @override
   void initState() {
@@ -65,8 +69,10 @@ class _HistoryScreenState extends State<HistoryScreen> with RouteAware {
 
   void _resetFilterAndReload() {
     if (!mounted) return;
+    final nextFilter = AppSettingsStore.instance.settings.defaultHistoryFilter;
+    _searchController.text = nextFilter.searchQuery;
     setState(() {
-      _filter = AppSettingsStore.instance.settings.defaultHistoryFilter;
+      _filter = nextFilter;
     });
     _loadInitial();
   }
@@ -74,6 +80,8 @@ class _HistoryScreenState extends State<HistoryScreen> with RouteAware {
   @override
   void dispose() {
     appRouteObserver.unsubscribe(this);
+    _searchDebounce?.cancel();
+    _searchController.dispose();
     _scrollController
       ..removeListener(_onScroll)
       ..dispose();
@@ -156,12 +164,39 @@ class _HistoryScreenState extends State<HistoryScreen> with RouteAware {
     final noChange =
         next.category == _filter.category &&
         next.from == _filter.from &&
-        next.to == _filter.to;
+        next.to == _filter.to &&
+        next.normalizedSearchQuery == _filter.normalizedSearchQuery;
     if (noChange) return;
     setState(() {
-      _filter = next;
+      _filter = next.copyWith(searchQuery: _filter.searchQuery);
     });
     await _loadInitial();
+  }
+
+  void _onSearchChanged(String value) {
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(const Duration(milliseconds: 300), () {
+      if (!mounted) return;
+      final next = _filter.copyWith(searchQuery: value);
+      if (next.normalizedSearchQuery == _filter.normalizedSearchQuery) return;
+      setState(() {
+        _filter = next;
+      });
+      _loadInitial();
+    });
+  }
+
+  void _clearSearch() {
+    _searchDebounce?.cancel();
+    if (_searchController.text.isEmpty &&
+        _filter.normalizedSearchQuery.isEmpty) {
+      return;
+    }
+    _searchController.clear();
+    setState(() {
+      _filter = _filter.copyWith(clearSearch: true);
+    });
+    _loadInitial();
   }
 
   String _filterSummary() {
@@ -182,6 +217,31 @@ class _HistoryScreenState extends State<HistoryScreen> with RouteAware {
     return '$category • ${formatDt(_filter.from)} → ${formatDt(_filter.to)}';
   }
 
+  Widget _buildSearchField() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+      child: TextField(
+        key: const Key('history_search_field'),
+        controller: _searchController,
+        textInputAction: TextInputAction.search,
+        decoration: InputDecoration(
+          hintText: 'Search history',
+          prefixIcon: const Icon(Icons.search),
+          suffixIcon: _filter.normalizedSearchQuery.isEmpty
+              ? null
+              : IconButton(
+                  key: const Key('history_search_clear_button'),
+                  tooltip: 'Clear search',
+                  onPressed: _clearSearch,
+                  icon: const Icon(Icons.clear),
+                ),
+          border: const OutlineInputBorder(),
+        ),
+        onChanged: _onSearchChanged,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -192,6 +252,7 @@ class _HistoryScreenState extends State<HistoryScreen> with RouteAware {
         child: Column(
           children: [
             AppFilterRow(summary: _filterSummary(), onPressed: _openFilters),
+            _buildSearchField(),
             if (_isLoadingInitial)
               const Expanded(child: Center(child: CircularProgressIndicator()))
             else if (_errorText != null)
@@ -213,7 +274,9 @@ class _HistoryScreenState extends State<HistoryScreen> with RouteAware {
               Expanded(
                 child: Center(
                   child: Text(
-                    'No history events yet.',
+                    _filter.isDefault
+                        ? 'No history events yet.'
+                        : 'No history events match your filters.',
                     style: theme.textTheme.titleMedium,
                   ),
                 ),
