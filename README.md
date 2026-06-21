@@ -2,7 +2,7 @@
 
 FocusBloom is an Android productivity app built for students with attention variability.
 It combines AI-assisted planning, focus tools, and reward feedback in one flow.
-The goal is to make starting and finishing tasks feel clearer, calmer, and more achievable.
+The goal is to help students build lasting focus habits while making progress feel clearer, rewarding, and fun.
 
 ## Motivation
 
