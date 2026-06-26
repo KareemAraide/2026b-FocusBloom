@@ -31,95 +31,36 @@ class _ProfileScreenState extends State<ProfileScreen> {
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(20),
-                child: Column(
-                  children: [
-                    const HomeAvatar(
-                      size: 96,
-                      animateMotion: false,
-                      animateStateSwap: false,
-                      stateOverride: AvatarVisualState.idle,
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      email == null || email.isEmpty
-                          ? 'FocusBloom user'
-                          : email,
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Progress profile',
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
             FutureBuilder<ProfileStats>(
               future: _statsFuture,
               builder: (context, snapshot) {
                 final stats = snapshot.data;
-                final value = switch (snapshot.connectionState) {
+                final isLoading =
+                    snapshot.connectionState == ConnectionState.waiting ||
+                    snapshot.connectionState == ConnectionState.active;
+                final levelError =
+                    !isLoading && (snapshot.hasError || stats == null);
+                final focusTime = switch (snapshot.connectionState) {
                   ConnectionState.waiting ||
                   ConnectionState.active => 'Loading...',
                   _ when snapshot.hasError => 'Could not load focus time',
                   _ => _formatFocusTime(stats?.totalFocusSeconds ?? 0),
                 };
-                return _ProfilePlaceholderCard(
-                  icon: Icons.timer_outlined,
-                  title: 'Total Focus Time',
-                  value: value,
+
+                return Column(
+                  children: [
+                    _GameProfileCard(
+                      email: email == null || email.isEmpty
+                          ? 'FocusBloom user'
+                          : email,
+                      progress: stats?.levelProgress,
+                      isLoading: isLoading,
+                      hasError: levelError,
+                    ),
+                    const SizedBox(height: 12),
+                    _FocusTimeCard(value: focusTime),
+                  ],
                 );
-              },
-            ),
-            const SizedBox(height: 8),
-            FutureBuilder<ProfileStats>(
-              future: _statsFuture,
-              builder: (context, snapshot) {
-                final stats = snapshot.data;
-                final value = switch (snapshot.connectionState) {
-                  ConnectionState.waiting ||
-                  ConnectionState.active => 'Loading...',
-                  _ when snapshot.hasError => 'Could not load XP',
-                  _ => '${stats?.totalXp ?? 0} XP',
-                };
-                return _ProfilePlaceholderCard(
-                  icon: Icons.auto_awesome_outlined,
-                  title: 'XP',
-                  value: value,
-                );
-              },
-            ),
-            const SizedBox(height: 8),
-            FutureBuilder<ProfileStats>(
-              future: _statsFuture,
-              builder: (context, snapshot) {
-                final stats = snapshot.data;
-                if (snapshot.connectionState == ConnectionState.waiting ||
-                    snapshot.connectionState == ConnectionState.active) {
-                  return const _ProfilePlaceholderCard(
-                    icon: Icons.military_tech_outlined,
-                    title: 'Level Progress',
-                    value: 'Loading...',
-                  );
-                }
-                if (snapshot.hasError || stats == null) {
-                  return const _ProfilePlaceholderCard(
-                    icon: Icons.military_tech_outlined,
-                    title: 'Level Progress',
-                    value: 'Could not load level',
-                  );
-                }
-                return _LevelProgressCard(progress: stats.levelProgress);
               },
             ),
           ],
@@ -139,41 +80,86 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 }
 
-class _LevelProgressCard extends StatelessWidget {
-  const _LevelProgressCard({required this.progress});
+class _GameProfileCard extends StatelessWidget {
+  const _GameProfileCard({
+    required this.email,
+    required this.progress,
+    required this.isLoading,
+    required this.hasError,
+  });
 
-  final ProfileLevelProgress progress;
+  final String email;
+  final ProfileLevelProgress? progress;
+  final bool isLoading;
+  final bool hasError;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final levelText = hasError
+        ? 'Could not load level'
+        : isLoading
+        ? 'Level'
+        : 'Level ${progress!.level}';
+    final xpText = hasError
+        ? ''
+        : isLoading
+        ? 'Loading...'
+        : '${progress!.xpIntoLevel} / ${progress!.xpForNextLevel} XP';
+    final progressValue = hasError || isLoading
+        ? null
+        : progress!.progressFraction;
+
     return Card(
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        padding: const EdgeInsets.all(20),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Row(
               children: [
-                const Icon(Icons.military_tech_outlined),
-                const SizedBox(width: 16),
+                Icon(Icons.military_tech_outlined, color: colorScheme.primary),
+                const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    'Level ${progress.level}',
-                    style: theme.textTheme.titleMedium?.copyWith(
+                    levelText,
+                    style: theme.textTheme.headlineSmall?.copyWith(
                       fontWeight: FontWeight.w800,
                     ),
                   ),
                 ),
+                if (xpText.isNotEmpty)
+                  Text(
+                    xpText,
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      color: colorScheme.onSurfaceVariant,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
               ],
             ),
+            const SizedBox(height: 10),
+            LinearProgressIndicator(
+              minHeight: 8,
+              borderRadius: BorderRadius.circular(999),
+              value: progressValue,
+            ),
+            const SizedBox(height: 22),
+            const Center(
+              child: HomeAvatar(
+                size: 104,
+                animateMotion: false,
+                animateStateSwap: false,
+                stateOverride: AvatarVisualState.idle,
+              ),
+            ),
             const SizedBox(height: 12),
-            LinearProgressIndicator(value: progress.progressFraction),
-            const SizedBox(height: 8),
             Text(
-              '${progress.xpIntoLevel} / ${progress.xpForNextLevel} XP to Level ${progress.nextLevel}',
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
+              email,
+              textAlign: TextAlign.center,
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w800,
               ),
             ),
           ],
@@ -183,15 +169,9 @@ class _LevelProgressCard extends StatelessWidget {
   }
 }
 
-class _ProfilePlaceholderCard extends StatelessWidget {
-  const _ProfilePlaceholderCard({
-    required this.icon,
-    required this.title,
-    required this.value,
-  });
+class _FocusTimeCard extends StatelessWidget {
+  const _FocusTimeCard({required this.value});
 
-  final IconData icon;
-  final String title;
   final String value;
 
   @override
@@ -199,8 +179,8 @@ class _ProfilePlaceholderCard extends StatelessWidget {
     final theme = Theme.of(context);
     return Card(
       child: ListTile(
-        leading: Icon(icon),
-        title: Text(title),
+        leading: const Icon(Icons.timer_outlined),
+        title: const Text('Total Focus Time'),
         subtitle: Text(value),
         subtitleTextStyle: theme.textTheme.titleMedium?.copyWith(
           color: theme.colorScheme.onSurface,
