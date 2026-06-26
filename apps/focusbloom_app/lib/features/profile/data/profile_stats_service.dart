@@ -89,7 +89,6 @@ class ProfileStatsService {
       Query<Map<String, dynamic>> query = _users
           .doc(uid)
           .collection('history')
-          .where('type', isEqualTo: 'timer_reward')
           .orderBy('createdAt', descending: true)
           .limit(_batchSize);
       if (cursor != null) {
@@ -101,7 +100,9 @@ class ProfileStatsService {
       if (docs.isEmpty) break;
 
       for (final doc in docs) {
-        final data = doc.data()['data'];
+        final event = doc.data();
+        if (event['type'] != 'timer_reward') continue;
+        final data = event['data'];
         if (data is! Map<String, dynamic>) continue;
         final elapsedSeconds = data['elapsedSeconds'];
         if (elapsedSeconds is! num || elapsedSeconds <= 0) continue;
