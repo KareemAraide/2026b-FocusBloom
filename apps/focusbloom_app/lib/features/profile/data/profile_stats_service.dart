@@ -12,6 +12,53 @@ class ProfileStats {
 
   int get completedFocusMinutes => totalFocusSeconds ~/ 60;
   int get totalXp => completedFocusMinutes;
+  ProfileLevelProgress get levelProgress =>
+      ProfileLevelProgress.fromTotalXp(totalXp);
+}
+
+class ProfileLevelProgress {
+  const ProfileLevelProgress({
+    required this.level,
+    required this.totalXp,
+    required this.xpIntoLevel,
+    required this.xpForNextLevel,
+  });
+
+  final int level;
+  final int totalXp;
+  final int xpIntoLevel;
+  final int xpForNextLevel;
+
+  int get nextLevel => level + 1;
+  double get progressFraction {
+    if (xpForNextLevel <= 0) return 0;
+    return (xpIntoLevel / xpForNextLevel).clamp(0, 1).toDouble();
+  }
+
+  static int xpNeededForNextLevel(int level) {
+    final safeLevel = level < 1 ? 1 : level;
+    return 100 + ((safeLevel - 1) * 50);
+  }
+
+  factory ProfileLevelProgress.fromTotalXp(int totalXp) {
+    final safeTotalXp = totalXp < 0 ? 0 : totalXp;
+    var level = 1;
+    var remainingXp = safeTotalXp;
+    var nextLevelXp = xpNeededForNextLevel(level);
+
+    while (remainingXp >= nextLevelXp) {
+      remainingXp -= nextLevelXp;
+      level++;
+      nextLevelXp = xpNeededForNextLevel(level);
+    }
+
+    return ProfileLevelProgress(
+      level: level,
+      totalXp: safeTotalXp,
+      xpIntoLevel: remainingXp,
+      xpForNextLevel: nextLevelXp,
+    );
+  }
 }
 
 class ProfileStatsService {
