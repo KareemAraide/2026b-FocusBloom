@@ -98,10 +98,27 @@ class _ProfileScreenState extends State<ProfileScreen> {
               },
             ),
             const SizedBox(height: 8),
-            const _ProfilePlaceholderCard(
-              icon: Icons.military_tech_outlined,
-              title: 'Level Progress',
-              value: 'Coming soon',
+            FutureBuilder<ProfileStats>(
+              future: _statsFuture,
+              builder: (context, snapshot) {
+                final stats = snapshot.data;
+                if (snapshot.connectionState == ConnectionState.waiting ||
+                    snapshot.connectionState == ConnectionState.active) {
+                  return const _ProfilePlaceholderCard(
+                    icon: Icons.military_tech_outlined,
+                    title: 'Level Progress',
+                    value: 'Loading...',
+                  );
+                }
+                if (snapshot.hasError || stats == null) {
+                  return const _ProfilePlaceholderCard(
+                    icon: Icons.military_tech_outlined,
+                    title: 'Level Progress',
+                    value: 'Could not load level',
+                  );
+                }
+                return _LevelProgressCard(progress: stats.levelProgress);
+              },
             ),
           ],
         ),
@@ -117,6 +134,50 @@ class _ProfileScreenState extends State<ProfileScreen> {
     if (hours == 0) return '${minutes}m focused';
     if (minutes == 0) return '${hours}h focused';
     return '${hours}h ${minutes}m focused';
+  }
+}
+
+class _LevelProgressCard extends StatelessWidget {
+  const _LevelProgressCard({required this.progress});
+
+  final ProfileLevelProgress progress;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.military_tech_outlined),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Text(
+                    'Level ${progress.level}',
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            LinearProgressIndicator(value: progress.progressFraction),
+            const SizedBox(height: 8),
+            Text(
+              '${progress.xpIntoLevel} / ${progress.xpForNextLevel} XP to Level ${progress.nextLevel}',
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
 
