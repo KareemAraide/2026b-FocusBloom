@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 
 import '../../../shared/navigation/app_routes.dart';
 import '../../../shared/presentation/widgets/app_scaffold.dart';
+import '../../../shared/presentation/widgets/home_avatar.dart';
+import '../../../shared/avatar/avatar_asset_catalog.dart';
 import '../data/profile_stats_service.dart';
 
 class ProfileScreen extends StatefulWidget {
@@ -34,10 +36,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 padding: const EdgeInsets.all(20),
                 child: Column(
                   children: [
-                    Icon(
-                      Icons.account_circle_outlined,
-                      size: 72,
-                      color: theme.colorScheme.primary,
+                    const HomeAvatar(
+                      size: 96,
+                      animateMotion: false,
+                      animateStateSwap: false,
+                      stateOverride: AvatarVisualState.idle,
                     ),
                     const SizedBox(height: 12),
                     Text(
