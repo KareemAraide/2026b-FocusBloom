@@ -3,9 +3,18 @@ import 'package:flutter/material.dart';
 
 import '../../../shared/navigation/app_routes.dart';
 import '../../../shared/presentation/widgets/app_scaffold.dart';
+import '../data/profile_stats_service.dart';
 
-class ProfileScreen extends StatelessWidget {
+class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
+
+  @override
+  State<ProfileScreen> createState() => _ProfileScreenState();
+}
+
+class _ProfileScreenState extends State<ProfileScreen> {
+  late final Future<ProfileStats> _statsFuture =
+      ProfileStatsService.instance.fetchStats();
 
   @override
   Widget build(BuildContext context) {
@@ -50,10 +59,22 @@ class ProfileScreen extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 12),
-            const _ProfilePlaceholderCard(
-              icon: Icons.timer_outlined,
-              title: 'Total Focus Time',
-              value: 'Coming soon',
+            FutureBuilder<ProfileStats>(
+              future: _statsFuture,
+              builder: (context, snapshot) {
+                final stats = snapshot.data;
+                final value = switch (snapshot.connectionState) {
+                  ConnectionState.waiting ||
+                  ConnectionState.active => 'Loading...',
+                  _ when snapshot.hasError => 'Could not load focus time',
+                  _ => _formatFocusTime(stats?.totalFocusSeconds ?? 0),
+                };
+                return _ProfilePlaceholderCard(
+                  icon: Icons.timer_outlined,
+                  title: 'Total Focus Time',
+                  value: value,
+                );
+              },
             ),
             const SizedBox(height: 8),
             const _ProfilePlaceholderCard(
@@ -71,6 +92,16 @@ class ProfileScreen extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  String _formatFocusTime(int totalSeconds) {
+    final safe = totalSeconds < 0 ? 0 : totalSeconds;
+    final hours = safe ~/ 3600;
+    final minutes = (safe % 3600) ~/ 60;
+    if (hours == 0 && minutes == 0) return '0m focused';
+    if (hours == 0) return '${minutes}m focused';
+    if (minutes == 0) return '${hours}h focused';
+    return '${hours}h ${minutes}m focused';
   }
 }
 
