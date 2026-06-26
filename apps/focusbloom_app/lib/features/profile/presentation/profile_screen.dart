@@ -15,8 +15,8 @@ class ProfileScreen extends StatefulWidget {
 }
 
 class _ProfileScreenState extends State<ProfileScreen> {
-  late final Future<ProfileStats> _statsFuture =
-      ProfileStatsService.instance.fetchStats();
+  late final Future<ProfileStats> _statsFuture = ProfileStatsService.instance
+      .fetchStats();
 
   @override
   Widget build(BuildContext context) {
@@ -44,7 +44,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     ),
                     const SizedBox(height: 12),
                     Text(
-                      email == null || email.isEmpty ? 'FocusBloom user' : email,
+                      email == null || email.isEmpty
+                          ? 'FocusBloom user'
+                          : email,
                       textAlign: TextAlign.center,
                       style: theme.textTheme.titleMedium?.copyWith(
                         fontWeight: FontWeight.w800,

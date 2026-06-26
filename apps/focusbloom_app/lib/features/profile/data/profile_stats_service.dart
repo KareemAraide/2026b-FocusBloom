@@ -75,7 +75,10 @@ class ProfileStatsService {
   Future<ProfileStats> fetchStats() async {
     final uid = _uid;
     if (uid == null || uid.isEmpty) {
-      return const ProfileStats(totalFocusSeconds: 0, completedFocusSessions: 0);
+      return const ProfileStats(
+        totalFocusSeconds: 0,
+        completedFocusSessions: 0,
+      );
     }
 
     var totalSeconds = 0;
