@@ -8,6 +8,7 @@ void main() {
     expect(AppRoutes.timer, '/timer');
     expect(AppRoutes.shop, '/shop');
     expect(AppRoutes.history, '/history');
+    expect(AppRoutes.profile, '/profile');
     expect(AppRoutes.settings, '/settings');
     expect(AppRoutes.aiPlanner, '/ai-planner');
   });
