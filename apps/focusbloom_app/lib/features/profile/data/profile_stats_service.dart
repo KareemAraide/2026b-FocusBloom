@@ -11,6 +11,7 @@ class ProfileStats {
   final int completedFocusSessions;
 
   int get completedFocusMinutes => totalFocusSeconds ~/ 60;
+  int get totalXp => completedFocusMinutes;
 }
 
 class ProfileStatsService {

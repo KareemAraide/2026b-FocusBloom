@@ -80,10 +80,22 @@ class _ProfileScreenState extends State<ProfileScreen> {
               },
             ),
             const SizedBox(height: 8),
-            const _ProfilePlaceholderCard(
-              icon: Icons.auto_awesome_outlined,
-              title: 'XP',
-              value: 'Coming soon',
+            FutureBuilder<ProfileStats>(
+              future: _statsFuture,
+              builder: (context, snapshot) {
+                final stats = snapshot.data;
+                final value = switch (snapshot.connectionState) {
+                  ConnectionState.waiting ||
+                  ConnectionState.active => 'Loading...',
+                  _ when snapshot.hasError => 'Could not load XP',
+                  _ => '${stats?.totalXp ?? 0} XP',
+                };
+                return _ProfilePlaceholderCard(
+                  icon: Icons.auto_awesome_outlined,
+                  title: 'XP',
+                  value: value,
+                );
+              },
             ),
             const SizedBox(height: 8),
             const _ProfilePlaceholderCard(
