@@ -20,6 +20,7 @@ import '../../../shared/presentation/widgets/app_scaffold.dart';
 import '../../../shared/presentation/widgets/avatar_square_tile.dart';
 import '../../../shared/presentation/widgets/change_email_dialog.dart';
 import '../../../shared/presentation/widgets/change_password_dialog.dart';
+import '../../../shared/presentation/widgets/delete_account_dialog.dart';
 import '../../../shared/presentation/widgets/filter_dropdowns.dart';
 import '../../../shared/presentation/widgets/focus_mode_settings_dialog.dart';
 import '../../../shared/presentation/widgets/home_feed_filter_selector.dart';
@@ -68,7 +69,8 @@ extension _SettingsSectionX on _SettingsSection {
 
   String get subtitle => switch (this) {
     _SettingsSection.profile => 'Level, XP, focus time, and progress.',
-    _SettingsSection.account => 'Password, email, logout, and reset.',
+    _SettingsSection.account =>
+      'Password, email, logout, reset, and delete account.',
     _SettingsSection.focusMode => 'Default focus mode rules and blocked apps.',
     _SettingsSection.appearance => 'Theme mode and color palette.',
     _SettingsSection.timerDefaults => 'Standalone timer default duration.',
@@ -705,6 +707,23 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
     );
   }
 
+  Future<void> _deleteAccount() async {
+    final deleted = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const DeleteAccountDialog(),
+    );
+    if (deleted != true) return;
+
+    await TaskNotificationService.instance.stop();
+    UserGoldService.instance.stopGoldSync();
+    UserSettingsService.instance.stopSync();
+    AppGoldStore.instance.reset();
+    AppSettingsStore.instance.reset();
+    if (!mounted) return;
+    Navigator.of(context).popUntil((route) => route.isFirst);
+  }
+
   Future<void> _logout() async {
     final isOffline = AppConnectivityStore.instance.isOffline;
     if (isOffline) {
@@ -1000,7 +1019,7 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
                                     const OfflineNotice(
                                       title: 'Account changes unavailable',
                                       message:
-                                          'Changing your password or email requires an internet connection.',
+                                          'Changing your password, email, or deleting your account requires an internet connection.',
                                     ),
                                     const SizedBox(height: 8),
                                   ],
@@ -1029,6 +1048,17 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
                                     subtitle:
                                         'End the current session on this device.',
                                     onTap: _logout,
+                                  ),
+                                  const SizedBox(height: 8),
+                                  _settingsListCard(
+                                    key: const Key('delete_account_button'),
+                                    icon: Icons.delete_forever_outlined,
+                                    title: 'Delete Account',
+                                    subtitle: isOffline
+                                        ? 'Requires an internet connection.'
+                                        : 'Permanently delete your account and saved data.',
+                                    onTap: isOffline ? null : _deleteAccount,
+                                    color: theme.colorScheme.error,
                                   ),
                                   const SizedBox(height: 8),
                                   _settingsListCard(
