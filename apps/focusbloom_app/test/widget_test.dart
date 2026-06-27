@@ -42,6 +42,43 @@ void main() {
     expect(find.byKey(const Key('sign_up_button')), findsOneWidget);
   });
 
+  testWidgets('Sign up button opens separate sign-up screen', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      FocusBloomApp(
+        authStateChanges: Stream<User?>.value(null),
+        currentUserGetter: () => null,
+        signOutAction: () async {},
+        loadGoldForUser: (_) async {},
+        loadSettingsForUser: (_) async {},
+        clearGoldLocal: () {},
+        clearSettingsLocal: () {},
+        stopGoldSync: () {},
+        stopSettingsSync: () {},
+        stopTaskNotifications: () async {},
+        startTaskNotificationsForUser: (_) async {},
+        applyFocusDefaults: () async {},
+        shouldResumeStrictTimerSession: () async => false,
+      ),
+    );
+    await pumpStartupGate(tester);
+
+    await tester.tap(find.byKey(const Key('sign_up_button')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('signup_email_field')), findsOneWidget);
+    expect(find.byKey(const Key('signup_password_field')), findsOneWidget);
+    expect(find.byKey(const Key('create_account_button')), findsOneWidget);
+    expect(find.byKey(const Key('return_to_login_button')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('return_to_login_button')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('login_email_field')), findsOneWidget);
+    expect(find.byKey(const Key('signup_email_field')), findsNothing);
+  });
+
   testWidgets('Signed-in user skips login and sees home screen', (
     WidgetTester tester,
   ) async {
