@@ -41,6 +41,7 @@ class UserSettingsScreen extends StatefulWidget {
 }
 
 enum _SettingsSection {
+  profile,
   account,
   focusMode,
   appearance,
@@ -54,6 +55,7 @@ enum _SettingsSection {
 
 extension _SettingsSectionX on _SettingsSection {
   String get title => switch (this) {
+    _SettingsSection.profile => 'Profile',
     _SettingsSection.account => 'Account',
     _SettingsSection.focusMode => 'Focus Mode',
     _SettingsSection.appearance => 'Appearance',
@@ -66,6 +68,7 @@ extension _SettingsSectionX on _SettingsSection {
   };
 
   String get subtitle => switch (this) {
+    _SettingsSection.profile => 'Level, XP, focus time, and progress.',
     _SettingsSection.account =>
       'Password, email, logout, reset, and delete account.',
     _SettingsSection.focusMode => 'Default focus mode rules and blocked apps.',
@@ -79,6 +82,7 @@ extension _SettingsSectionX on _SettingsSection {
   };
 
   IconData get icon => switch (this) {
+    _SettingsSection.profile => Icons.badge_outlined,
     _SettingsSection.account => Icons.person_outline,
     _SettingsSection.focusMode => Icons.center_focus_strong_outlined,
     _SettingsSection.appearance => Icons.palette_outlined,
@@ -928,6 +932,7 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
 
   Widget _buildSectionIndex() {
     const sections = <_SettingsSection>[
+      _SettingsSection.profile,
       _SettingsSection.account,
       _SettingsSection.focusMode,
       _SettingsSection.appearance,
@@ -950,6 +955,10 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
           title: section.title,
           subtitle: section.subtitle,
           onTap: () {
+            if (section == _SettingsSection.profile) {
+              Navigator.of(context).pushNamed(AppRoutes.profile);
+              return;
+            }
             setState(() {
               _activeSection = section;
             });

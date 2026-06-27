@@ -5,10 +5,12 @@ import 'package:flutter/material.dart';
 
 import '../features/auth/presentation/email_verification_screen.dart';
 import '../features/auth/presentation/login_screen.dart';
+import '../features/auth/presentation/sign_up_screen.dart';
 import '../features/ai_planner/presentation/ai_planner_chat_screen.dart';
 import '../features/calendar/presentation/calendar_screen.dart';
 import '../features/history/presentation/history_screen.dart';
 import '../features/home/presentation/home_screen.dart';
+import '../features/profile/presentation/profile_screen.dart';
 import '../features/settings/presentation/user_settings_screen.dart';
 import '../features/shop/presentation/shop_screen.dart';
 import '../features/timer/presentation/timer_screen.dart';
@@ -89,7 +91,9 @@ class FocusBloomApp extends StatelessWidget {
             AppRoutes.calendar: (_) => const CalendarScreen(),
             AppRoutes.shop: (_) => const ShopScreen(),
             AppRoutes.history: (_) => const HistoryScreen(),
+            AppRoutes.profile: (_) => const ProfileScreen(),
             AppRoutes.settings: (_) => const UserSettingsScreen(),
+            AppRoutes.signUp: (_) => const SignUpScreen(),
             AppRoutes.aiPlanner: (_) => const AiPlannerChatScreen(),
           },
           onGenerateRoute: (settings) {

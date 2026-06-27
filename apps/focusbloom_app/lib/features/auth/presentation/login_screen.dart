@@ -2,10 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 import '../../../shared/auth/password_validation.dart';
-import '../../../shared/data/auth_password_service.dart';
 import '../../../shared/data/history_service.dart';
 import '../../../shared/data/user_gold_service.dart';
 import '../../../shared/data/user_settings_service.dart';
+import '../../../shared/navigation/app_routes.dart';
 import '../../../shared/presentation/widgets/auth_email_field.dart';
 import '../../../shared/presentation/widgets/auth_message_text.dart';
 import '../../../shared/presentation/widgets/auth_password_field.dart';
@@ -14,6 +14,7 @@ import '../../../shared/presentation/widgets/auth_submit_button.dart';
 import '../../../shared/presentation/widgets/forgot_password_dialog.dart';
 import '../../../shared/presentation/widgets/offline_notice.dart';
 import '../../../shared/state/app_connectivity_store.dart';
+import 'sign_up_screen.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -28,7 +29,6 @@ class _LoginScreenState extends State<LoginScreen> {
   final _passwordController = TextEditingController();
 
   bool _isSubmitting = false;
-  _AuthAction? _activeAction;
   String? _authMessage;
 
   @override
@@ -39,14 +39,6 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _onLoginPressed() async {
-    await _authenticate(isSignUp: false);
-  }
-
-  Future<void> _onSignUpPressed() async {
-    await _authenticate(isSignUp: true);
-  }
-
-  Future<void> _authenticate({required bool isSignUp}) async {
     final isValid = _formKey.currentState?.validate() ?? false;
     if (!isValid) return;
 
@@ -55,16 +47,13 @@ class _LoginScreenState extends State<LoginScreen> {
     if (!isOnline) {
       if (!mounted) return;
       setState(() {
-        _authMessage = isSignUp
-            ? 'Sign up requires an internet connection.'
-            : 'Login requires an internet connection.';
+        _authMessage = 'Login requires an internet connection.';
       });
       return;
     }
 
     setState(() {
       _isSubmitting = true;
-      _activeAction = isSignUp ? _AuthAction.signUp : _AuthAction.login;
       _authMessage = null;
     });
 
@@ -72,26 +61,14 @@ class _LoginScreenState extends State<LoginScreen> {
     final password = _passwordController.text;
 
     try {
-      if (isSignUp) {
-        final credential = await FirebaseAuth.instance
-            .createUserWithEmailAndPassword(email: email, password: password);
-        await UserGoldService.instance.ensureAndLoadForUser(
-          credential.user?.uid,
-        );
-        await UserSettingsService.instance.ensureAndLoadForUser(
-          credential.user?.uid,
-        );
-        await AuthPasswordService.instance.sendVerificationEmail();
-      } else {
-        final credential = await FirebaseAuth.instance
-            .signInWithEmailAndPassword(email: email, password: password);
-        await UserGoldService.instance.ensureAndLoadForUser(
-          credential.user?.uid,
-        );
-        await UserSettingsService.instance.ensureAndLoadForUser(
-          credential.user?.uid,
-        );
-      }
+      final credential = await FirebaseAuth.instance.signInWithEmailAndPassword(
+        email: email,
+        password: password,
+      );
+      await UserGoldService.instance.ensureAndLoadForUser(credential.user?.uid);
+      await UserSettingsService.instance.ensureAndLoadForUser(
+        credential.user?.uid,
+      );
       await HistoryService.instance.logSessionEvent(
         action: 'login',
         email: email,
@@ -99,8 +76,7 @@ class _LoginScreenState extends State<LoginScreen> {
       if (!mounted) return;
       setState(() {
         _isSubmitting = false;
-        _activeAction = null;
-        _authMessage = isSignUp ? 'Sign up successful.' : 'Login successful.';
+        _authMessage = 'Login successful.';
       });
     } on FirebaseAuthException catch (error) {
       final message = error.message?.trim().isNotEmpty == true
@@ -109,17 +85,24 @@ class _LoginScreenState extends State<LoginScreen> {
       if (!mounted) return;
       setState(() {
         _isSubmitting = false;
-        _activeAction = null;
         _authMessage = message;
       });
     } catch (_) {
       if (!mounted) return;
       setState(() {
         _isSubmitting = false;
-        _activeAction = null;
         _authMessage = 'Unexpected error. Please try again.';
       });
     }
+  }
+
+  void _openSignUp() {
+    Navigator.of(context).pushNamed(
+      AppRoutes.signUp,
+      arguments: SignUpScreenArguments(
+        initialEmail: _emailController.text.trim(),
+      ),
+    );
   }
 
   Future<void> _openForgotPassword() async {
@@ -189,18 +172,14 @@ class _LoginScreenState extends State<LoginScreen> {
                   onPressed: _isSubmitting || isOffline
                       ? null
                       : _onLoginPressed,
-                  isLoading:
-                      _isSubmitting && _activeAction == _AuthAction.login,
+                  isLoading: _isSubmitting,
                   label: 'Login',
                 ),
                 const SizedBox(height: 10),
                 AuthSubmitButton(
                   buttonKey: const Key('sign_up_button'),
-                  onPressed: _isSubmitting || isOffline
-                      ? null
-                      : _onSignUpPressed,
-                  isLoading:
-                      _isSubmitting && _activeAction == _AuthAction.signUp,
+                  onPressed: _isSubmitting || isOffline ? null : _openSignUp,
+                  isLoading: false,
                   outlined: true,
                   label: 'Sign Up',
                 ),
@@ -209,9 +188,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   AuthMessageText(
                     key: const Key('auth_message'),
                     message: _authMessage!,
-                    isSuccess:
-                        _authMessage == 'Login successful.' ||
-                        _authMessage == 'Sign up successful.',
+                    isSuccess: _authMessage == 'Login successful.',
                   ),
                 ],
               ],
@@ -222,5 +199,3 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 }
-
-enum _AuthAction { login, signUp }
