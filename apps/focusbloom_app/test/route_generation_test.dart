@@ -10,6 +10,7 @@ void main() {
     expect(AppRoutes.history, '/history');
     expect(AppRoutes.profile, '/profile');
     expect(AppRoutes.settings, '/settings');
+    expect(AppRoutes.signUp, '/sign-up');
     expect(AppRoutes.aiPlanner, '/ai-planner');
   });
 }
