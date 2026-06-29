@@ -1,19 +1,16 @@
 import 'dart:async';
-import 'dart:math';
 
 import 'package:flutter/material.dart';
 
+import '../data/ai_plan_service.dart';
 import '../../../shared/data/category_service.dart';
 import '../../../shared/data/task_service.dart';
-import '../../../shared/models/app_settings.dart';
-import '../../../shared/models/task_category.dart';
 import '../../../shared/navigation/app_routes.dart';
 import '../../../shared/presentation/widgets/app_scaffold.dart';
 import '../../../shared/presentation/widgets/offline_notice.dart';
 import '../../../shared/state/app_settings_store.dart';
 import '../../../shared/state/app_connectivity_store.dart';
 import '../../calendar/presentation/task_editor_dialog.dart';
-import '../models/ai_plan_draft_item.dart';
 import 'ai_plan_draft_screen.dart';
 
 class AiPlannerChatScreen extends StatefulWidget {
@@ -29,16 +26,17 @@ class _AiPlannerChatScreenState extends State<AiPlannerChatScreen> {
 
   final List<_ChatMessage> _messages = <_ChatMessage>[];
 
-  int _stage = 0;
   String _tasksAnswer = '';
   String _deadlineAnswer = '';
   String _overridesAnswer = '';
   String _additionalContextAnswer = '';
 
   bool _isGenerating = false;
-  bool _awaitingMoreInfoDecision = false;
+  bool _isAssessing = false;
+  bool _readyDialogOpen = false;
 
-  bool get _isReadyToSubmit => _stage >= 3 && _tasksAnswer.trim().isNotEmpty;
+  bool get _isReadyToSubmit => _tasksAnswer.trim().isNotEmpty;
+  bool get _isBusy => _isAssessing || _isGenerating;
 
   @override
   void initState() {
@@ -55,12 +53,21 @@ class _AiPlannerChatScreenState extends State<AiPlannerChatScreen> {
 
   void _seedConversation() {
     _messages.add(
-      const _ChatMessage.ai('Hi! I can help you build a task plan.'),
+      const _ChatMessage.ai(
+        'Hi! I can help you build and discuss a task plan.',
+      ),
     );
     _messages.add(
       const _ChatMessage.ai(
-        'What are the task(s) you want to do? '
-        'You can send multiple unrelated tasks (for example, one task per line).',
+        'Tell me what you want to plan, and include anything you already know: '
+        'deadline, start time, available days, preferred work hours, '
+        'session length, break length, and category.',
+      ),
+    );
+    _messages.add(
+      const _ChatMessage.ai(
+        'You can talk through the plan with me first, change details, '
+        'or add constraints as we go. I can draft up to 10 tasks.',
       ),
     );
   }
@@ -79,24 +86,18 @@ class _AiPlannerChatScreenState extends State<AiPlannerChatScreen> {
       );
   }
 
-  void _sendMessage([String? quickValue]) {
+  Future<void> _sendMessage([String? quickValue]) async {
+    if (_isAssessing || _isGenerating) return;
     final text = (quickValue ?? _composerController.text).trim();
     if (text.isEmpty) return;
 
-    var shouldShowReadyDialog = false;
     setState(() {
       _messages.add(_ChatMessage.user(text));
       _composerController.clear();
-      shouldShowReadyDialog = _consumeAnswer(text);
     });
 
     _scrollChatToBottom();
-    if (shouldShowReadyDialog) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        unawaited(_showReadyToPlanDialog());
-      });
-    }
+    await _assessConversation();
   }
 
   void _scrollChatToBottom() {
@@ -110,118 +111,98 @@ class _AiPlannerChatScreenState extends State<AiPlannerChatScreen> {
     });
   }
 
-  bool _consumeAnswer(String answer) {
-    switch (_stage) {
-      case 0:
-        _tasksAnswer = answer;
-        _messages.add(
-          const _ChatMessage.ai(
-            'Great. Is there a deadline for any of these tasks? '
-            'You can answer per task or say "no deadline".',
-          ),
-        );
-        _stage = 1;
-        return false;
-      case 1:
-        _deadlineAnswer = answer;
-        final defaults = AppSettingsStore.instance.settings;
-        final totalEstimateSeconds = _estimateTotalSeconds(
-          taskCount: _extractTaskTitles(_tasksAnswer).length,
-          defaultWorkSeconds: defaults.defaultAiPlanSessionSeconds,
-        );
-        _messages.add(
-          _ChatMessage.ai(
-            'Estimated overall work time: ${_formatDuration(totalEstimateSeconds)}.\n'
-            'Current defaults: work ${_formatDuration(defaults.defaultAiPlanSessionSeconds)}, '
-            'break ${_formatDuration(defaults.defaultAiPlanBreakSeconds)}.\n'
-            'Do you want different values for these tasks? '
-            'You can give different start/work/break per task.',
-          ),
-        );
-        _stage = 2;
-        return false;
-      case 2:
-        _overridesAnswer = answer;
-        _messages.add(_ChatMessage.ai(_readyQuestion()));
-        _stage = 3;
-        _awaitingMoreInfoDecision = true;
-        return false;
-      default:
-        if (_awaitingMoreInfoDecision) {
-          if (_looksLikeNoMoreInfo(answer)) return true;
-          if (_looksLikeWantsToAddMore(answer)) {
-            _awaitingMoreInfoDecision = false;
-            _messages.add(
-              const _ChatMessage.ai(
-                'Sure. Add the extra details, and I will decide when to ask again.',
-              ),
-            );
-            return false;
-          }
-        }
+  Future<void> _assessConversation() async {
+    if (AppConnectivityStore.instance.isOffline) {
+      _showMessage(
+        'Plan with AI requires an internet connection.',
+        isError: true,
+      );
+      return;
+    }
 
-        _additionalContextAnswer = _appendContext(
-          _additionalContextAnswer,
-          answer,
+    setState(() {
+      _isAssessing = true;
+    });
+
+    try {
+      await CategoryService.instance.ensureDefaultCategory();
+      final existingCategories = await CategoryService.instance
+          .watchCategories()
+          .first;
+      final settings = AppSettingsStore.instance.settings;
+      final decision = await AiPlanService.instance.assessChat(
+        messages: _messages
+            .map(
+              (message) => AiPlanChatMessage(
+                role: message.isUser ? 'user' : 'assistant',
+                text: message.text,
+              ),
+            )
+            .toList(growable: false),
+        settings: settings,
+        existingCategories: existingCategories,
+      );
+
+      if (!mounted) return;
+      final conversationNotes = _userConversationNotes();
+      setState(() {
+        _tasksAnswer = decision.tasksInput;
+        _deadlineAnswer = decision.deadlineAnswer;
+        _overridesAnswer = decision.overridesAnswer;
+        _additionalContextAnswer = _mergeContext(
+          decision.additionalContext,
+          conversationNotes,
         );
-        _messages.add(_ChatMessage.ai(_readyQuestion()));
-        _awaitingMoreInfoDecision = true;
-        return false;
+        if (!decision.hasEnoughInformation &&
+            decision.assistantMessage.isNotEmpty) {
+          _messages.add(_ChatMessage.ai(decision.assistantMessage));
+        }
+      });
+      _scrollChatToBottom();
+
+      if (decision.hasEnoughInformation) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          unawaited(_showReadyToPlanDialog());
+        });
+      }
+    } on AiPlanGenerationException catch (error) {
+      if (!mounted) return;
+      _showMessage(error.message, isError: true);
+    } catch (_) {
+      if (!mounted) return;
+      _showMessage(
+        'AI planning is temporarily unavailable. Try again in a moment.',
+        isError: true,
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isAssessing = false;
+        });
+      }
     }
   }
 
-  String _readyQuestion() {
-    final preference = AppSettingsStore
-        .instance
-        .settings
-        .defaultAiPlanPersonalPreference
-        .trim();
-    final preferenceLine = preference.isEmpty
-        ? ''
-        : '\nI will also use your saved preference: $preference';
-    return 'I have enough information to make a draft plan.$preferenceLine\n'
-        'Do you want to add anything else first?';
+  String _userConversationNotes() {
+    return _messages
+        .where((message) => message.isUser)
+        .map((message) => message.text.trim())
+        .where((text) => text.isNotEmpty)
+        .join('\n');
   }
 
-  String _appendContext(String current, String next) {
-    final cleanNext = next.trim();
-    if (cleanNext.isEmpty) return current.trim();
-    final cleanCurrent = current.trim();
-    if (cleanCurrent.isEmpty) return cleanNext;
-    return '$cleanCurrent • $cleanNext';
-  }
-
-  bool _looksLikeNoMoreInfo(String answer) {
-    final normalized = answer.trim().toLowerCase();
-    if (normalized.isEmpty) return false;
-    return normalized == 'no' ||
-        normalized == 'nope' ||
-        normalized == 'nah' ||
-        normalized == 'nothing' ||
-        normalized == 'nothing else' ||
-        normalized == 'no more' ||
-        normalized == 'that is all' ||
-        normalized == 'that\'s all' ||
-        normalized == 'done' ||
-        normalized == 'finished' ||
-        normalized == 'generate' ||
-        normalized == 'make it' ||
-        normalized == 'make plan';
-  }
-
-  bool _looksLikeWantsToAddMore(String answer) {
-    final normalized = answer.trim().toLowerCase();
-    return normalized == 'yes' ||
-        normalized == 'yeah' ||
-        normalized == 'yep' ||
-        normalized == 'sure' ||
-        normalized == 'i do' ||
-        normalized == 'add more' ||
-        normalized == 'more info';
+  String _mergeContext(String primary, String fallback) {
+    final parts = <String>[
+      if (primary.trim().isNotEmpty) primary.trim(),
+      if (fallback.trim().isNotEmpty) 'Full user notes:\n${fallback.trim()}',
+    ];
+    return parts.join('\n\n');
   }
 
   Future<void> _showReadyToPlanDialog() async {
-    if (_isGenerating || !_isReadyToSubmit) return;
+    if (_isGenerating || !_isReadyToSubmit || _readyDialogOpen) return;
+    _readyDialogOpen = true;
     final action = await showDialog<_ReadyPlanAction>(
       context: context,
       builder: (dialogContext) {
@@ -248,15 +229,15 @@ class _AiPlannerChatScreenState extends State<AiPlannerChatScreen> {
     );
 
     if (!mounted) return;
+    _readyDialogOpen = false;
     switch (action) {
       case _ReadyPlanAction.makePlan:
         await _generatePlan();
       case _ReadyPlanAction.addMore:
         setState(() {
-          _awaitingMoreInfoDecision = false;
           _messages.add(
             const _ChatMessage.ai(
-              'Add anything else I should consider before making the plan.',
+              'Sure. Add anything else I should consider, and I will decide when to ask again.',
             ),
           );
         });
@@ -275,7 +256,7 @@ class _AiPlannerChatScreenState extends State<AiPlannerChatScreen> {
       return;
     }
     if (!_isReadyToSubmit) {
-      _showMessage('Finish the chat prompts first.', isError: true);
+      _showMessage('Describe what you want to plan first.', isError: true);
       return;
     }
 
@@ -289,12 +270,12 @@ class _AiPlannerChatScreenState extends State<AiPlannerChatScreen> {
           .watchCategories()
           .first;
       final settings = AppSettingsStore.instance.settings;
-      final planContext = _buildPlanningContext(settings);
 
-      final plan = await _buildMockPlan(
+      final plan = await AiPlanService.instance.generatePlan(
         tasksInput: _tasksAnswer,
-        contextText: planContext,
         deadlineAnswer: _deadlineAnswer,
+        overridesAnswer: _overridesAnswer,
+        additionalContext: _additionalContextAnswer,
         existingCategories: existingCategories,
         settings: settings,
       );
@@ -302,13 +283,22 @@ class _AiPlannerChatScreenState extends State<AiPlannerChatScreen> {
       if (!mounted) return;
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
-          builder: (_) =>
-              AiPlanDraftScreen(goal: _tasksAnswer, initialDraft: plan),
+          builder: (_) => AiPlanDraftScreen(
+            goal: _tasksAnswer,
+            planNote: plan.planNote,
+            initialDraft: plan.tasks,
+          ),
         ),
       );
+    } on AiPlanGenerationException catch (error) {
+      if (!mounted) return;
+      _showMessage(error.message, isError: true);
     } catch (_) {
       if (!mounted) return;
-      _showMessage('Could not create AI draft plan.', isError: true);
+      _showMessage(
+        'AI planning is temporarily unavailable. Try again in a moment.',
+        isError: true,
+      );
     } finally {
       if (mounted) {
         setState(() {
@@ -334,257 +324,8 @@ class _AiPlannerChatScreenState extends State<AiPlannerChatScreen> {
     }
   }
 
-  String _buildPlanningContext(AppSettings settings) {
-    final preference = settings.defaultAiPlanPersonalPreference.trim();
-    return [
-      if (_deadlineAnswer.trim().isNotEmpty)
-        'Deadlines: ${_deadlineAnswer.trim()}',
-      if (_overridesAnswer.trim().isNotEmpty)
-        'Overrides: ${_overridesAnswer.trim()}',
-      if (_additionalContextAnswer.trim().isNotEmpty)
-        'Extra info: ${_additionalContextAnswer.trim()}',
-      if (preference.isNotEmpty) 'Personal preference: $preference',
-    ].join(' • ');
-  }
-
-  Future<List<AiPlanDraftItem>> _buildMockPlan({
-    required String tasksInput,
-    required String contextText,
-    required String deadlineAnswer,
-    required List<TaskCategory> existingCategories,
-    required AppSettings settings,
-  }) async {
-    final now = DateTime.now();
-    final aligned = DateTime(
-      now.year,
-      now.month,
-      now.day,
-      now.hour,
-      (now.minute ~/ 5) * 5,
-    );
-    final planStart = aligned.add(const Duration(minutes: 5));
-
-    final sessionSeconds = settings.defaultAiPlanSessionSeconds;
-    final breakSeconds = settings.defaultAiPlanBreakSeconds;
-    final baseStepSeconds = max(5 * 60, sessionSeconds);
-
-    final includeContext = contextText.trim().isNotEmpty;
-    final contextSuffix = includeContext ? ' (${contextText.trim()})' : '';
-
-    final tasks = _buildMockDraftTitles(_extractTaskTitles(tasksInput));
-    final steps = tasks
-        .map((title) => '$title$contextSuffix')
-        .toList(growable: false);
-
-    final categoryIdsByNameLower = <String, String>{
-      for (final category in existingCategories)
-        category.name.trim().toLowerCase(): category.id,
-    };
-
-    final items = <AiPlanDraftItem>[];
-    for (var index = 0; index < steps.length; index++) {
-      final stepStart = planStart.add(
-        Duration(seconds: index * (baseStepSeconds + breakSeconds)),
-      );
-      final stepEnd = stepStart.add(Duration(seconds: baseStepSeconds));
-      final deadline = _inferredDeadlineFromTarget(
-        stepEnd: stepEnd,
-        targetAnswer: deadlineAnswer,
-      );
-      final categoryName = _inferCategoryName(
-        goal: tasksInput,
-        stepTitle: steps[index],
-        context: contextText,
-      );
-      final categoryId = await _resolveCategoryIdByName(
-        categoryName: categoryName,
-        categoryIdsByNameLower: categoryIdsByNameLower,
-      );
-      items.add(
-        AiPlanDraftItem(
-          id: 'ai_${DateTime.now().microsecondsSinceEpoch}_$index',
-          title: steps[index],
-          description: _mockDescriptionFor(
-            stepTitle: steps[index],
-            contextText: contextText,
-          ),
-          startAt: stepStart,
-          endAt: stepEnd,
-          workTimeSeconds: baseStepSeconds,
-          categoryId: categoryId,
-          deadlineAt: deadline,
-        ),
-      );
-    }
-    return items;
-  }
-
-  Future<String> _resolveCategoryIdByName({
-    required String categoryName,
-    required Map<String, String> categoryIdsByNameLower,
-  }) async {
-    final key = categoryName.trim().toLowerCase();
-    final existing = categoryIdsByNameLower[key];
-    if (existing != null) return existing;
-    final created = await CategoryService.instance.createCategory(categoryName);
-    categoryIdsByNameLower[key] = created.id;
-    return created.id;
-  }
-
-  String _inferCategoryName({
-    required String goal,
-    required String stepTitle,
-    required String context,
-  }) {
-    final text =
-        '${goal.toLowerCase()} ${stepTitle.toLowerCase()} ${context.toLowerCase()}';
-    if (_containsAny(text, const [
-      'plan',
-      'scope',
-      'roadmap',
-      'prepare',
-      'outline',
-    ])) {
-      return 'Planning';
-    }
-    if (_containsAny(text, const [
-      'exam',
-      'quiz',
-      'course',
-      'study',
-      'assignment',
-      'homework',
-      'lecture',
-    ])) {
-      return 'Study';
-    }
-    if (_containsAny(text, const [
-      'code',
-      'debug',
-      'develop',
-      'build',
-      'implement',
-      'project',
-      'app',
-    ])) {
-      return 'Project';
-    }
-    if (_containsAny(text, const [
-      'email',
-      'meeting',
-      'schedule',
-      'admin',
-      'document',
-      'form',
-    ])) {
-      return 'Admin';
-    }
-    if (_containsAny(text, const [
-      'health',
-      'gym',
-      'workout',
-      'sleep',
-      'rest',
-      'walk',
-    ])) {
-      return 'Health';
-    }
-    if (_containsAny(text, const [
-      'review',
-      'next step',
-      'retro',
-      'reflection',
-      'wrap-up',
-    ])) {
-      return 'Review';
-    }
-    return kDefaultCategoryName;
-  }
-
-  bool _containsAny(String text, List<String> tokens) {
-    for (final token in tokens) {
-      if (text.contains(token)) return true;
-    }
-    return false;
-  }
-
-  DateTime? _inferredDeadlineFromTarget({
-    required DateTime stepEnd,
-    required String targetAnswer,
-  }) {
-    final normalized = targetAnswer.trim().toLowerCase();
-    if (normalized.isEmpty) return null;
-    if (_containsAny(normalized, const ['no', 'none', 'not sure', 'n/a'])) {
-      return null;
-    }
-    // In the current mock planner, we keep a simple fallback deadline near each step.
-    return stepEnd.add(const Duration(hours: 6));
-  }
-
-  List<String> _extractTaskTitles(String raw) {
-    final pieces = raw
-        .split(RegExp(r'[\n;,]+'))
-        .map((entry) => entry.trim())
-        .where((entry) => entry.isNotEmpty)
-        .toList(growable: false);
-    if (pieces.isEmpty) {
-      return const <String>['Untitled Task'];
-    }
-    return pieces;
-  }
-
-  int _estimateTotalSeconds({
-    required int taskCount,
-    required int defaultWorkSeconds,
-  }) {
-    final count = taskCount <= 0 ? 1 : taskCount;
-    return count * max(60, defaultWorkSeconds);
-  }
-
-  List<String> _buildMockDraftTitles(List<String> requested) {
-    if (requested.length >= 3) {
-      return requested.take(8).toList(growable: false);
-    }
-    if (requested.isEmpty) {
-      return const <String>[
-        'Plan today priorities',
-        'Focused execution block',
-        'Admin follow-up',
-        'Review and next steps',
-      ];
-    }
-    if (requested.length == 1) {
-      final base = requested.first;
-      return <String>[
-        'Plan scope for $base',
-        'Focused execution for $base',
-        'Admin follow-up for $base',
-        'Review and next steps for $base',
-      ];
-    }
-    return <String>[
-      requested[0],
-      requested[1],
-      'Admin follow-up for ${requested[0]}',
-      'Review and next steps for ${requested[1]}',
-    ];
-  }
-
-  String _mockDescriptionFor({
-    required String stepTitle,
-    required String contextText,
-  }) {
-    final shortContext = contextText.trim();
-    if (shortContext.isEmpty) {
-      return 'AI draft task. You can edit title, time, category, and deadline before apply.';
-    }
-    return 'AI draft task based on your context: $shortContext';
-  }
-
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
     return AppScaffold(
       title: 'Plan with AI',
       currentRoute: AppRoutes.aiPlanner,
@@ -619,29 +360,17 @@ class _AiPlannerChatScreenState extends State<AiPlannerChatScreen> {
                   child: ListView.builder(
                     controller: _scrollController,
                     padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-                    itemCount: _messages.length,
+                    itemCount: _messages.length + (_isBusy ? 1 : 0),
                     itemBuilder: (context, index) {
+                      if (index >= _messages.length) {
+                        return _TypingBubble(
+                          text: _isGenerating
+                              ? 'Creating your draft plan...'
+                              : 'Reading your details...',
+                        );
+                      }
                       final msg = _messages[index];
-                      return Align(
-                        alignment: msg.isUser
-                            ? Alignment.centerRight
-                            : Alignment.centerLeft,
-                        child: Container(
-                          margin: const EdgeInsets.symmetric(vertical: 5),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 10,
-                          ),
-                          constraints: const BoxConstraints(maxWidth: 320),
-                          decoration: BoxDecoration(
-                            color: msg.isUser
-                                ? theme.colorScheme.primaryContainer
-                                : theme.colorScheme.surfaceContainerHigh,
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                          child: Text(msg.text),
-                        ),
-                      );
+                      return _ChatBubble(message: msg);
                     },
                   ),
                 ),
@@ -655,7 +384,8 @@ class _AiPlannerChatScreenState extends State<AiPlannerChatScreen> {
                           minLines: 1,
                           maxLines: 3,
                           textInputAction: TextInputAction.send,
-                          onSubmitted: (_) => _sendMessage(),
+                          enabled: !_isBusy,
+                          onSubmitted: (_) => unawaited(_sendMessage()),
                           decoration: const InputDecoration(
                             hintText: 'Type your message...',
                             border: OutlineInputBorder(),
@@ -664,13 +394,15 @@ class _AiPlannerChatScreenState extends State<AiPlannerChatScreen> {
                       ),
                       const SizedBox(width: 8),
                       IconButton.filled(
-                        onPressed: () => _sendMessage(),
+                        onPressed: _isBusy
+                            ? null
+                            : () => unawaited(_sendMessage()),
                         icon: const Icon(Icons.send_rounded),
                       ),
                     ],
                   ),
                 ),
-                if (_isGenerating)
+                if (_isBusy)
                   const Padding(
                     padding: EdgeInsets.fromLTRB(12, 0, 12, 12),
                     child: LinearProgressIndicator(),
@@ -682,19 +414,91 @@ class _AiPlannerChatScreenState extends State<AiPlannerChatScreen> {
       ),
     );
   }
-
-  String _formatDuration(int seconds) {
-    final safe = seconds < 0 ? 0 : seconds;
-    final h = safe ~/ 3600;
-    final m = (safe % 3600) ~/ 60;
-    final s = safe % 60;
-    return '${h.toString().padLeft(2, '0')}h '
-        '${m.toString().padLeft(2, '0')}m '
-        '${s.toString().padLeft(2, '0')}s';
-  }
 }
 
 enum _ReadyPlanAction { addMore, makePlan }
+
+class _ChatBubble extends StatelessWidget {
+  const _ChatBubble({required this.message});
+
+  final _ChatMessage message;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Align(
+      alignment: message.isUser ? Alignment.centerRight : Alignment.centerLeft,
+      child: Container(
+        margin: const EdgeInsets.symmetric(vertical: 5),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        constraints: const BoxConstraints(maxWidth: 320),
+        decoration: BoxDecoration(
+          color: message.isUser
+              ? theme.colorScheme.primaryContainer
+              : theme.colorScheme.surfaceContainerHigh,
+          borderRadius: BorderRadius.only(
+            topLeft: const Radius.circular(16),
+            topRight: const Radius.circular(16),
+            bottomLeft: Radius.circular(message.isUser ? 16 : 4),
+            bottomRight: Radius.circular(message.isUser ? 4 : 16),
+          ),
+          border: Border.all(
+            color: message.isUser
+                ? theme.colorScheme.primary.withValues(alpha: 0.20)
+                : theme.colorScheme.outlineVariant.withValues(alpha: 0.45),
+          ),
+        ),
+        child: Text(message.text),
+      ),
+    );
+  }
+}
+
+class _TypingBubble extends StatelessWidget {
+  const _TypingBubble({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Container(
+        margin: const EdgeInsets.symmetric(vertical: 5),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        constraints: const BoxConstraints(maxWidth: 320),
+        decoration: BoxDecoration(
+          color: theme.colorScheme.surfaceContainerHighest,
+          borderRadius: const BorderRadius.only(
+            topLeft: Radius.circular(16),
+            topRight: Radius.circular(16),
+            bottomLeft: Radius.circular(4),
+            bottomRight: Radius.circular(16),
+          ),
+          border: Border.all(
+            color: theme.colorScheme.outlineVariant.withValues(alpha: 0.45),
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: theme.colorScheme.primary,
+              ),
+            ),
+            const SizedBox(width: 10),
+            Flexible(child: Text(text)),
+          ],
+        ),
+      ),
+    );
+  }
+}
 
 class _ChatMessage {
   const _ChatMessage._({required this.isUser, required this.text});
