@@ -17,11 +17,13 @@ import '../models/ai_plan_draft_item.dart';
 class AiPlanDraftScreen extends StatefulWidget {
   const AiPlanDraftScreen({
     required this.goal,
+    required this.planNote,
     required this.initialDraft,
     super.key,
   });
 
   final String goal;
+  final String planNote;
   final List<AiPlanDraftItem> initialDraft;
 
   @override
@@ -249,6 +251,12 @@ class _AiPlanDraftScreenState extends State<AiPlanDraftScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              _DraftPlanHeader(
+                goal: widget.goal,
+                planNote: widget.planNote,
+                taskCount: _items.length,
+              ),
+              const SizedBox(height: 12),
               Expanded(
                 child: StreamBuilder<List<TaskCategory>>(
                   stream: CategoryService.instance.watchCategories(),
@@ -325,3 +333,132 @@ class _AiPlanDraftScreenState extends State<AiPlanDraftScreen> {
 }
 
 enum _DraftTaskAction { edit, delete }
+
+class _DraftPlanHeader extends StatelessWidget {
+  const _DraftPlanHeader({
+    required this.goal,
+    required this.planNote,
+    required this.taskCount,
+  });
+
+  final String goal;
+  final String planNote;
+  final int taskCount;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final cleanedGoal = goal.trim().replaceAll(RegExp(r'\s+'), ' ');
+    final shownGoal = cleanedGoal.length > 96
+        ? '${cleanedGoal.substring(0, 93)}...'
+        : cleanedGoal;
+    final shownNote = planNote.trim().isEmpty
+        ? 'Review the draft before applying it to your tasks.'
+        : planNote.trim();
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: colors.outlineVariant),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                color: colors.primaryContainer,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Icon(
+                Icons.auto_awesome,
+                color: colors.onPrimaryContainer,
+                size: 20,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Draft ready',
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    shownNote,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      _DraftMetaChip(
+                        icon: Icons.checklist_rtl,
+                        label: '$taskCount task${taskCount == 1 ? '' : 's'}',
+                      ),
+                      if (shownGoal.isNotEmpty)
+                        _DraftMetaChip(
+                          icon: Icons.flag_outlined,
+                          label: shownGoal,
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _DraftMetaChip extends StatelessWidget {
+  const _DraftMetaChip({required this.icon, required this.label});
+
+  final IconData icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Container(
+      constraints: const BoxConstraints(maxWidth: 280),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 15, color: colors.onSurfaceVariant),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              label,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.labelMedium?.copyWith(
+                color: colors.onSurfaceVariant,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
