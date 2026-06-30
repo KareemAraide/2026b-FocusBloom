@@ -3,39 +3,39 @@ import 'package:flutter/material.dart';
 import '../../../shared/avatar/avatar_asset_catalog.dart';
 import '../../../shared/avatar/avatar_inventory_service.dart';
 import '../../../shared/avatar/avatar_shop_catalog.dart';
-import '../../../shared/models/avatar_selection_draft.dart';
+import '../../../shared/models/skin_package_selection_draft.dart';
 import '../../../shared/navigation/app_routes.dart';
 import '../../../shared/presentation/widgets/app_scaffold.dart';
 import '../../../shared/presentation/widgets/avatar_square_tile.dart';
-import 'avatar_state_selection_screen.dart';
+import 'skin_package_preview_screen.dart';
 
-class OwnedAvatarsScreen extends StatelessWidget {
-  const OwnedAvatarsScreen({super.key, required this.selection});
+class OwnedSkinsScreen extends StatelessWidget {
+  const OwnedSkinsScreen({super.key, required this.selection});
 
-  final AvatarSelectionDraft selection;
+  final SkinPackageSelectionDraft selection;
 
-  AvatarSelectionDraft _selectionForAvatar({
+  SkinPackageSelectionDraft _selectionForSkinPackage({
     required AvatarInventory inventory,
-    required String avatarId,
+    required String skinPackageId,
   }) {
-    return AvatarSelectionDraft(
-      avatarId: AvatarAssetCatalog.normalizedAvatarId(avatarId),
+    return SkinPackageSelectionDraft(
+      skinPackageId: AvatarAssetCatalog.normalizedSkinPackageId(skinPackageId),
     );
   }
 
-  Future<void> _openAvatarStateEditor(
+  Future<void> _openSkinPackagePreview(
     BuildContext context, {
     required AvatarInventory inventory,
-    required String avatarId,
+    required String skinPackageId,
   }) async {
-    final initial = _selectionForAvatar(
+    final initial = _selectionForSkinPackage(
       inventory: inventory,
-      avatarId: avatarId,
+      skinPackageId: skinPackageId,
     );
-    final result = await Navigator.of(context).push<AvatarSelectionDraft>(
-      MaterialPageRoute<AvatarSelectionDraft>(
-        builder: (_) => AvatarStateSelectionScreen(
-          avatarId: avatarId,
+    final result = await Navigator.of(context).push<SkinPackageSelectionDraft>(
+      MaterialPageRoute<SkinPackageSelectionDraft>(
+        builder: (_) => SkinPackagePreviewScreen(
+          skinPackageId: skinPackageId,
           initialSelection: initial,
           inventory: inventory,
         ),
@@ -50,7 +50,7 @@ class OwnedAvatarsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return AppScaffold(
-      title: 'Owned Avatars',
+      title: 'Owned Skins',
       currentRoute: AppRoutes.settings,
       popToRootOnBack: false,
       body: SafeArea(
@@ -58,7 +58,7 @@ class OwnedAvatarsScreen extends StatelessWidget {
           stream: AvatarInventoryService.instance.watchInventory(),
           builder: (context, snapshot) {
             final inventory = snapshot.data ?? AvatarInventory.defaults;
-            final owned = inventory.ownedAvatarIds.toList(growable: false)
+            final owned = inventory.ownedSkinPackageIds.toList(growable: false)
               ..sort();
 
             return NotificationListener<OverscrollIndicatorNotification>(
@@ -77,7 +77,7 @@ class OwnedAvatarsScreen extends StatelessWidget {
                   const SizedBox(height: 14),
                   if (owned.isEmpty)
                     Text(
-                      'No owned avatars yet.',
+                      'No owned skins yet.',
                       style: theme.textTheme.bodyMedium,
                     )
                   else
@@ -93,18 +93,19 @@ class OwnedAvatarsScreen extends StatelessWidget {
                             childAspectRatio: 0.92,
                           ),
                       itemBuilder: (context, index) {
-                        final avatarId = owned[index];
+                        final skinPackageId = owned[index];
                         return AvatarSquareTile(
-                          title: AvatarShopCatalog.avatarName(avatarId),
-                          avatarId: avatarId,
+                          title: AvatarShopCatalog.skinPackageName(
+                            skinPackageId,
+                          ),
+                          skinPackageId: skinPackageId,
                           state: AvatarVisualState.idle,
-                          variant: AvatarAssetCatalog.defaultVariant,
-                          onTap: () => _openAvatarStateEditor(
+                          onTap: () => _openSkinPackagePreview(
                             context,
                             inventory: inventory,
-                            avatarId: avatarId,
+                            skinPackageId: skinPackageId,
                           ),
-                          selected: avatarId == selection.avatarId,
+                          selected: skinPackageId == selection.skinPackageId,
                         );
                       },
                     ),

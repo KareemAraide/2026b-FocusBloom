@@ -9,10 +9,20 @@ class TimerCompletionScreen extends StatefulWidget {
     super.key,
     required this.earnedGold,
     required this.linkedTaskCompleted,
+    this.title,
+    this.message,
+    this.buttonText = 'OK, reset timer',
+    this.avatarState = AvatarVisualState.celebrating,
+    this.showConfetti = true,
   });
 
   final double earnedGold;
   final bool linkedTaskCompleted;
+  final String? title;
+  final String? message;
+  final String buttonText;
+  final AvatarVisualState avatarState;
+  final bool showConfetti;
 
   @override
   State<TimerCompletionScreen> createState() => _TimerCompletionScreenState();
@@ -26,7 +36,10 @@ class _TimerCompletionScreenState extends State<TimerCompletionScreen> {
     super.initState();
     _confettiController = ConfettiController(
       duration: const Duration(seconds: 3),
-    )..play();
+    );
+    if (widget.showConfetti) {
+      _confettiController.play();
+    }
   }
 
   @override
@@ -53,35 +66,36 @@ class _TimerCompletionScreenState extends State<TimerCompletionScreen> {
               ),
             ),
           ),
-          Align(
-            alignment: Alignment.topCenter,
-            child: ConfettiWidget(
-              confettiController: _confettiController,
-              blastDirectionality: BlastDirectionality.explosive,
-              shouldLoop: false,
-              maxBlastForce: 24,
-              minBlastForce: 10,
-              emissionFrequency: 0.08,
-              numberOfParticles: 20,
-              gravity: 0.18,
+          if (widget.showConfetti)
+            Align(
+              alignment: Alignment.topCenter,
+              child: ConfettiWidget(
+                confettiController: _confettiController,
+                blastDirectionality: BlastDirectionality.explosive,
+                shouldLoop: false,
+                maxBlastForce: 24,
+                minBlastForce: 10,
+                emissionFrequency: 0.08,
+                numberOfParticles: 20,
+                gravity: 0.18,
+              ),
             ),
-          ),
           SafeArea(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(20, 22, 20, 24),
               child: Column(
                 children: [
                   const Spacer(),
-                  const HomeAvatar(
+                  HomeAvatar(
                     size: 250,
                     showFrame: false,
                     animateMotion: false,
                     animateStateSwap: false,
-                    stateOverride: AvatarVisualState.celebrating,
+                    stateOverride: widget.avatarState,
                   ),
                   const SizedBox(height: 20),
                   Text(
-                    'Great job!',
+                    widget.title ?? 'Great job!',
                     textAlign: TextAlign.center,
                     style: theme.textTheme.headlineSmall?.copyWith(
                       fontWeight: FontWeight.w800,
@@ -89,9 +103,10 @@ class _TimerCompletionScreenState extends State<TimerCompletionScreen> {
                   ),
                   const SizedBox(height: 10),
                   Text(
-                    widget.linkedTaskCompleted
-                        ? 'Task completed and ${widget.earnedGold.toStringAsFixed(2)} gold earned.'
-                        : 'You earned ${widget.earnedGold.toStringAsFixed(2)} gold.',
+                    widget.message ??
+                        (widget.linkedTaskCompleted
+                            ? 'Task completed and ${widget.earnedGold.toStringAsFixed(2)} gold earned.'
+                            : 'You earned ${widget.earnedGold.toStringAsFixed(2)} gold.'),
                     textAlign: TextAlign.center,
                     style: theme.textTheme.titleMedium,
                   ),
@@ -100,7 +115,7 @@ class _TimerCompletionScreenState extends State<TimerCompletionScreen> {
                     width: double.infinity,
                     child: FilledButton(
                       onPressed: () => Navigator.of(context).pop(),
-                      child: const Text('OK, reset timer'),
+                      child: Text(widget.buttonText),
                     ),
                   ),
                 ],

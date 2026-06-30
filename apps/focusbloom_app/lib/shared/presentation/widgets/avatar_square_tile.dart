@@ -1,15 +1,13 @@
 import 'package:flutter/material.dart';
 
 import '../../avatar/avatar_asset_catalog.dart';
-import '../../avatar/avatar_shop_catalog.dart';
 
 class AvatarSquareTile extends StatelessWidget {
   const AvatarSquareTile({
     super.key,
     required this.title,
-    required this.avatarId,
+    required this.skinPackageId,
     required this.state,
-    required this.variant,
     required this.onTap,
     this.footerText,
     this.selected = false,
@@ -17,9 +15,8 @@ class AvatarSquareTile extends StatelessWidget {
   });
 
   final String title;
-  final String avatarId;
+  final String skinPackageId;
   final AvatarVisualState state;
-  final String variant;
   final VoidCallback onTap;
   final String? footerText;
   final bool selected;
@@ -29,9 +26,8 @@ class AvatarSquareTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final path = AvatarAssetCatalog.pathFor(
-      avatarId: avatarId,
+      skinPackageId: skinPackageId,
       state: state,
-      variant: variant,
     );
 
     final borderColor = selected
@@ -134,37 +130,19 @@ class AvatarSquareTile extends StatelessWidget {
 }
 
 class AvatarStatePreviewColumn extends StatelessWidget {
-  const AvatarStatePreviewColumn({
-    super.key,
-    required this.avatarId,
-    required this.idleVariant,
-    required this.focusedVariant,
-    required this.celebratingVariant,
-    required this.sadVariant,
-  });
+  const AvatarStatePreviewColumn({super.key, required this.skinPackageId});
 
-  final String avatarId;
-  final String idleVariant;
-  final String focusedVariant;
-  final String celebratingVariant;
-  final String sadVariant;
+  final String skinPackageId;
 
   Widget _statePreview(
     BuildContext context, {
     required String label,
     required AvatarVisualState state,
-    required String variant,
   }) {
     final theme = Theme.of(context);
     final path = AvatarAssetCatalog.pathFor(
-      avatarId: avatarId,
+      skinPackageId: skinPackageId,
       state: state,
-      variant: variant,
-    );
-    final variantLabel = AvatarShopCatalog.variantLabel(
-      avatarId: avatarId,
-      state: state,
-      variant: variant,
     );
 
     return LayoutBuilder(
@@ -188,17 +166,6 @@ class AvatarStatePreviewColumn extends StatelessWidget {
                 textAlign: TextAlign.center,
                 style: theme.textTheme.titleMedium?.copyWith(
                   fontWeight: FontWeight.w800,
-                ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                variantLabel,
-                textAlign: TextAlign.center,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                  fontWeight: FontWeight.w600,
                 ),
               ),
               const SizedBox(height: 12),
@@ -231,28 +198,24 @@ class AvatarStatePreviewColumn extends StatelessWidget {
           context,
           label: AvatarAssetCatalog.stateLabel(AvatarVisualState.idle),
           state: AvatarVisualState.idle,
-          variant: idleVariant,
         ),
         const SizedBox(height: 12),
         _statePreview(
           context,
           label: AvatarAssetCatalog.stateLabel(AvatarVisualState.focused),
           state: AvatarVisualState.focused,
-          variant: focusedVariant,
         ),
         const SizedBox(height: 12),
         _statePreview(
           context,
           label: AvatarAssetCatalog.stateLabel(AvatarVisualState.celebrating),
           state: AvatarVisualState.celebrating,
-          variant: celebratingVariant,
         ),
         const SizedBox(height: 12),
         _statePreview(
           context,
           label: AvatarAssetCatalog.stateLabel(AvatarVisualState.sad),
           state: AvatarVisualState.sad,
-          variant: sadVariant,
         ),
       ],
     );
@@ -260,32 +223,19 @@ class AvatarStatePreviewColumn extends StatelessWidget {
 }
 
 class AvatarStatePreviewStack extends StatelessWidget {
-  const AvatarStatePreviewStack({
-    super.key,
-    required this.avatarId,
-    required this.idleVariant,
-    required this.focusedVariant,
-    required this.celebratingVariant,
-    required this.sadVariant,
-  });
+  const AvatarStatePreviewStack({super.key, required this.skinPackageId});
 
-  final String avatarId;
-  final String idleVariant;
-  final String focusedVariant;
-  final String celebratingVariant;
-  final String sadVariant;
+  final String skinPackageId;
 
   Widget _card(
     BuildContext context, {
     required String label,
     required AvatarVisualState state,
-    required String variant,
   }) {
     final theme = Theme.of(context);
     final previewPath = AvatarAssetCatalog.pathFor(
-      avatarId: avatarId,
+      skinPackageId: skinPackageId,
       state: state,
-      variant: variant,
     );
 
     return Align(
@@ -334,33 +284,17 @@ class AvatarStatePreviewStack extends StatelessWidget {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        _card(
-          context,
-          label: 'Idle',
-          state: AvatarVisualState.idle,
-          variant: idleVariant,
-        ),
+        _card(context, label: 'Idle', state: AvatarVisualState.idle),
         const SizedBox(height: 10),
-        _card(
-          context,
-          label: 'Focused',
-          state: AvatarVisualState.focused,
-          variant: focusedVariant,
-        ),
+        _card(context, label: 'Focused', state: AvatarVisualState.focused),
         const SizedBox(height: 10),
         _card(
           context,
           label: 'Celebrating',
           state: AvatarVisualState.celebrating,
-          variant: celebratingVariant,
         ),
         const SizedBox(height: 10),
-        _card(
-          context,
-          label: 'Sad',
-          state: AvatarVisualState.sad,
-          variant: sadVariant,
-        ),
+        _card(context, label: 'Sad', state: AvatarVisualState.sad),
       ],
     );
   }
