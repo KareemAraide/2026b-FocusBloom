@@ -22,42 +22,51 @@ It is written in English and kept in the repo to stay versioned with the code.
 
 ## 4) Git Workflow
 - Main branches:
-  - `main` (stable/integration baseline)
-  - `dev` (active development integration)
-  - `sprint-1`, `sprint-2` (sprint branches)
-- GitFlow-style branch types:
-  - `feature/<title>` for new functionality
-  - `bugfix/<title>` for non-urgent fixes
-  - `hotfix/<title>` for urgent production/stable fixes
-  - `release/<title>` for release preparation/stabilization
+  - `main` (stable baseline)
+  - `develop` (active development integration)
 - Branch hierarchy for implementation work:
-  - Parent integration branch: `<type>/<title>/main` (created from `dev`)
-  - Issue branch: `<type>/<title>/<issue-number>-<short-slug>` (created from parent branch)
+  - Parent integration branch: `<type>/<feature-area>/main` (created from `develop`)
+  - Issue branch: `<type>/<feature-area>/<issue-number>-<short-slug>` (created from parent branch)
+  - Examples:
+    - `feature/avatar-shop-state-packs/main`
+    - `feature/avatar-shop-state-packs/89-orion-skin-packages`
+    - `bugfix/dismiss-keyboard-focus/main`
+    - `bugfix/dismiss-keyboard-focus/58-dismiss-keyboard-focus`
 - One implementation issue per issue branch. No mixing unrelated changes.
 - Merge path:
-  - `issue branch` -> `parent integration branch` -> `dev`
-- Use direct `issue branch` -> `dev` only for simple standalone work.
+  - `issue branch` -> `parent integration branch` -> `develop`
 - Commit messages must mention the issue number so it links in GitHub.
   Example: `Issue #19: add conventions document`.
-- Merge to `dev` only after the issue is **Done** and approved.
-- If an issue is **Canceled**, close it and do not merge.
+- Merge to `develop` only after the issue is complete and approved.
+- If work is abandoned, close the issue and do not merge.
 - Issue guard enforces that non-User-Story issues have a linked Development branch matching the naming pattern above.
 
 ## 5) Issue Management
+- Every issue must have an issue type.
+
 ### Automated checks (comment-only)
 - Issue guard comments when **Label** or **Milestone** is missing.
-- Issue guard comments when **Project (FocusBloom)** or **Status** is missing.
+- Issue guard comments when **Project (FocusBloom)** or the project planning value is missing.
 - Issue guard comments if an issue is linked to any project other than **FocusBloom**.
 - For **non-User Story** issues, issue guard comments if **Parent** is missing or not a User Story.
 - For **User Story** issues, issue guard comments if extra labels are present.
 - On **User Story close**, issue guard comments if any child issues remain open.
 - On **child reopen**, issue guard comments on both child + parent if the parent User Story is closed.
-- Issue guard comments if **Status** is Done/Canceled while the issue is open, or if the issue is closed while **Status** is not Done/Canceled.
 - Issue guard runs on issue events and once daily (scheduled). It uses a PAT secret `ISSUE_GUARD_PAT` (classic scopes: `repo`, `read:org`, `project`) to read FocusBloom project data.
 
 ### User Story Issues
 - Must be labeled `User Story` **only** (no additional labels).
-- Describe the user value in plain language.
+- Must use issue type **Feature**.
+- The issue title must be the user story itself.
+- Body must use this structure:
+  ```
+  ## Acceptance Criteria
+  - [ ] ...
+  - [ ] ...
+
+  ## Notes
+  ```
+- Include `## Notes` only when there are actual notes.
 - Body must start with `## Acceptance Criteria` and include at least one checkbox item.
   Example:
   ```
@@ -65,49 +74,49 @@ It is written in English and kept in the repo to stay versioned with the code.
   - [ ] When a duplicate task is submitted, the user sees a clear warning.
   - [x] Completing a task updates the daily checklist.
   ```
+- User Story issues should have no comments unless explicitly requested.
 - If the User Story is **open**, at least one Acceptance Criteria checkbox must be **unchecked**.
-- If the User Story is **closed** and Status is **Done**, **all** Acceptance Criteria checkboxes must be **checked**.
+- If the User Story is **closed**, **all** Acceptance Criteria checkboxes must be **checked**.
 - Do **not** set a parent issue (they are the parent).
 - Can have multiple implementation issues linked as sub-issues.
-- Must still include milestone, status, and time-tracked updates.
-- Must be in the **FocusBloom** project with a **Status** value.
+- Must include a milestone and a project planning value.
+- Must be in the **FocusBloom** project with one of the current planning values.
 - Must not have any Development branch linked.
 - If a child issue is reopened, the User Story should be reopened.
-- If **any** child issue is still open, the User Story must remain open (cannot be Done/Closed).
+- If **any** child issue is still open, the User Story must remain open.
 - If **all** child issues are closed, the User Story **may** stay open if more work is expected.
 
 ### Implementation Issues (Non-User Story)
 - Must have a **User Story** parent issue (and that parent must be labeled `User Story`).
-- Title and body must be clear and specific.
+- Must use issue type **Task**.
+- Title must be clear and specific.
+- Body must use this structure:
+  ```
+  ## Summary
+
+  ## Scope
+
+  ## Notes
+  ```
 - Milestone is required.
 - Labels are required.
-- Must be in the **FocusBloom** project with a **Status** value.
+- Must be in the **FocusBloom** project with one of the current planning values.
 - Must have **exactly one** linked Development branch.
 - Linked Development branch must follow:
-  - Parent integration branch: `<type>/<title>/main`
-  - Issue branch: `<type>/<title>/<issue-number>-<short-slug>`
-- Time-tracked updates are required on every progress comment.
+  - Parent integration branch: `<type>/<feature-area>/main`
+  - Issue branch: `<type>/<feature-area>/<issue-number>-<short-slug>`
+- Must have at least one comment before closing.
+- The final/summary comment must end with `Time spent:`.
 
-### Status Usage (Project)
-- **Backlog**: not yet prioritized into Sprint 1, Sprint 2, or Nice to have.
-- **Sprint 1**: planned for Sprint 1 scope.
-- **Sprint 2**: planned for Sprint 2 scope.
-- **Doing**: actively being worked on.
-- **Candidate**: finished, waiting approval.
-- **Done**: finished and approved (merge to `dev`). Non-User Story issues moved to Done must have an assignee.
-- **Canceled**: canceled (close the issue). Assignee not required.
-- **Nice to have**: optional work that is not committed to Sprint 1 or Sprint 2.
-
-### Issue Type Usage (Project)
-- Every issue should have **Issue Type** set in the FocusBloom project.
-- Allowed values:
-  - **Feature**: user-facing capability (default for User Story issues).
-  - **Task**: implementation/engineering work.
-  - **Bug**: defect fix.
-  - **Docs**: documentation-only work.
+### Project Values
+- The project only uses these planning values:
+  - **Sprint 1**
+  - **Sprint 2**
+  - **Nice to have**
 
 ### Updates and Time Tracking
-- Every update comment must include time spent (e.g., `Time spent: ~2 hours`).
+- Implementation issue comments must include time spent at the end of the comment.
+- User Story issues should have no comments unless explicitly requested.
 
 ### Blocking / Blocked
 - If work is blocked, add a **Blocked by:** section in the issue body with links.
@@ -116,7 +125,7 @@ It is written in English and kept in the repo to stay versioned with the code.
 
 ## 6) Approvals
 - Approval is by the team supervisor or by majority of the team.
-- Issues move from Candidate -> Done only after approval.
+- Merge implementation work only after approval.
 
 ## 7) Documentation Standards
 - Keep docs in `docs/`.
