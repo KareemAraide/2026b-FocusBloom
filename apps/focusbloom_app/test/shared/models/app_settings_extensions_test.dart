@@ -125,4 +125,32 @@ void main() {
       expect(HomeFeedFilterX.fromFirestore(null), HomeFeedFilter.today);
     });
   });
+
+  group('AppSettings avatar skins', () {
+    test('serializes selected skin package to Firestore', () {
+      final settings = AppSettings.defaults.copyWith(
+        selectedSkinPackageId: 'project_orion',
+      );
+
+      final map = settings.toFirestoreMap();
+
+      expect(map['skinPackageSelection'], {'skinPackageId': 'project_orion'});
+    });
+
+    test('deserializes selected skin package from Firestore', () {
+      final settings = AppSettings.fromFirestoreMap({
+        'skinPackageSelection': {'skinPackageId': 'project_orion'},
+      });
+
+      expect(settings.selectedSkinPackageId, 'project_orion');
+    });
+
+    test('falls back to Orion for invalid skin package values', () {
+      final settings = AppSettings.fromFirestoreMap({
+        'skinPackageSelection': {'skinPackageId': 'unknown'},
+      });
+
+      expect(settings.selectedSkinPackageId, 'orion');
+    });
+  });
 }

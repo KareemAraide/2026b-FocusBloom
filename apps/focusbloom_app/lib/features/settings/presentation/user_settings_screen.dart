@@ -12,7 +12,7 @@ import '../../../shared/data/history_service.dart';
 import '../../../shared/data/task_notification_service.dart';
 import '../../../shared/data/user_settings_service.dart';
 import '../../../shared/models/app_settings.dart';
-import '../../../shared/models/avatar_selection_draft.dart';
+import '../../../shared/models/skin_package_selection_draft.dart';
 import '../../../shared/models/history_event.dart';
 import '../../../shared/models/task_list_filter.dart';
 import '../../../shared/navigation/app_routes.dart';
@@ -30,7 +30,7 @@ import '../../../shared/state/app_connectivity_store.dart';
 import '../../../shared/state/app_gold_store.dart';
 import '../../../shared/state/app_settings_store.dart';
 import '../../../shared/state/focus_mode_store.dart';
-import 'owned_avatars_screen.dart';
+import 'owned_skins_screen.dart';
 import 'package:flutter_colorpicker/flutter_colorpicker.dart';
 
 class UserSettingsScreen extends StatefulWidget {
@@ -108,10 +108,7 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
   late Set<String> _defaultFocusBlockedApps;
   late HomeFeedFilter _defaultHomeFeedFilter;
   late int _defaultHomeFeedCustomUpcomingDays;
-  late String _selectedAvatarId;
-  late String _selectedIdleVariant;
-  late String _selectedFocusedVariant;
-  late String _selectedCelebratingVariant;
+  late String _selectedSkinPackageId;
 
   late final TextEditingController _standaloneHoursController;
   late final TextEditingController _standaloneMinutesController;
@@ -208,10 +205,7 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
         settings.defaultHomeFeedCustomUpcomingDays;
     _homeFeedUpcomingDaysController.text = _defaultHomeFeedCustomUpcomingDays
         .toString();
-    _selectedAvatarId = settings.selectedAvatarId;
-    _selectedIdleVariant = settings.selectedIdleVariant;
-    _selectedFocusedVariant = settings.selectedFocusedVariant;
-    _selectedCelebratingVariant = settings.selectedCelebratingVariant;
+    _selectedSkinPackageId = settings.selectedSkinPackageId;
     _setDuration(
       Duration(seconds: settings.defaultStandaloneTimerSeconds),
       hoursController: _standaloneHoursController,
@@ -425,9 +419,9 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
     return Color.fromARGB(255, r, g, b).toARGB32();
   }
 
-  String _avatarSelectionSummary({required String avatarId}) {
-    final avatarName = AvatarShopCatalog.avatarName(avatarId);
-    return '$avatarName skin package';
+  String _skinPackageSelectionSummary({required String skinPackageId}) {
+    final skinPackageName = AvatarShopCatalog.skinPackageName(skinPackageId);
+    return '$skinPackageName skin package';
   }
 
   void _removeMessageOverlay() {
@@ -579,10 +573,7 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
               int.parse(_homeFeedUpcomingDaysController.text.trim()),
             )
           : current.defaultHomeFeedCustomUpcomingDays,
-      selectedAvatarId: _selectedAvatarId,
-      selectedIdleVariant: _selectedIdleVariant,
-      selectedFocusedVariant: _selectedFocusedVariant,
-      selectedCelebratingVariant: _selectedCelebratingVariant,
+      selectedSkinPackageId: _selectedSkinPackageId,
     );
   }
 
@@ -593,16 +584,13 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
 
     final requestId = ++_saveRequestId;
     final current = AppSettingsStore.instance.settings;
-    final avatarChanged =
-        current.selectedAvatarId != next.selectedAvatarId ||
-        current.selectedIdleVariant != next.selectedIdleVariant ||
-        current.selectedFocusedVariant != next.selectedFocusedVariant ||
-        current.selectedCelebratingVariant != next.selectedCelebratingVariant;
-    final previousAvatarSummary = _avatarSelectionSummary(
-      avatarId: current.selectedAvatarId,
+    final skinPackageChanged =
+        current.selectedSkinPackageId != next.selectedSkinPackageId;
+    final previousSkinPackageSummary = _skinPackageSelectionSummary(
+      skinPackageId: current.selectedSkinPackageId,
     );
-    final nextAvatarSummary = _avatarSelectionSummary(
-      avatarId: next.selectedAvatarId,
+    final nextSkinPackageSummary = _skinPackageSelectionSummary(
+      skinPackageId: next.selectedSkinPackageId,
     );
 
     setState(() {
@@ -611,18 +599,13 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
     try {
       await UserSettingsService.instance.updateSettings(next);
       await FocusModeStore.instance.applyDefaultsFromUserSettings();
-      if (avatarChanged) {
+      if (skinPackageChanged) {
         await HistoryService.instance.logAvatarCustomization(
           action: 'equip',
-          detail: 'Applied avatar selection from User Settings.',
-          previousValue: previousAvatarSummary,
-          newValue: nextAvatarSummary,
-          extra: <String, dynamic>{
-            'avatarId': next.selectedAvatarId,
-            'idleVariant': next.selectedIdleVariant,
-            'focusedVariant': next.selectedFocusedVariant,
-            'celebratingVariant': next.selectedCelebratingVariant,
-          },
+          detail: 'Applied skin package selection from User Settings.',
+          previousValue: previousSkinPackageSummary,
+          newValue: nextSkinPackageSummary,
+          extra: <String, dynamic>{'skinPackageId': next.selectedSkinPackageId},
         );
       }
       if (!mounted) return;
@@ -815,63 +798,40 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
     );
   }
 
-  List<String> _availableVariantsForState({
-    required AvatarInventory inventory,
-    required String avatarId,
-    required AvatarVisualState state,
-  }) {
-    final variants = inventory
-        .variantsForState(avatarId: avatarId, state: state)
-        .toList(growable: false);
-    variants.sort();
-    return variants;
-  }
+  void _syncSkinPackageSelectionWithInventory(AvatarInventory inventory) {
+    final ownedSkinPackageIds = inventory.ownedSkinPackageIds.toList(
+      growable: false,
+    )..sort();
+    if (ownedSkinPackageIds.isEmpty) return;
+    final preferredSkinPackage =
+        ownedSkinPackageIds.contains(_selectedSkinPackageId)
+        ? _selectedSkinPackageId
+        : ownedSkinPackageIds.first;
 
-  void _syncAvatarSelectionWithInventory(AvatarInventory inventory) {
-    final ownedAvatarIds = inventory.ownedAvatarIds.toList(growable: false)
-      ..sort();
-    if (ownedAvatarIds.isEmpty) return;
-    final preferredAvatar = ownedAvatarIds.contains(_selectedAvatarId)
-        ? _selectedAvatarId
-        : ownedAvatarIds.first;
-
-    const nextIdle = AvatarAssetCatalog.defaultVariant;
-    const nextFocused = AvatarAssetCatalog.defaultVariant;
-    const nextCelebrating = AvatarAssetCatalog.defaultVariant;
-
-    if (preferredAvatar == _selectedAvatarId &&
-        nextIdle == _selectedIdleVariant &&
-        nextFocused == _selectedFocusedVariant &&
-        nextCelebrating == _selectedCelebratingVariant) {
-      return;
-    }
+    if (preferredSkinPackage == _selectedSkinPackageId) return;
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       setState(() {
-        _selectedAvatarId = preferredAvatar;
-        _selectedIdleVariant = nextIdle;
-        _selectedFocusedVariant = nextFocused;
-        _selectedCelebratingVariant = nextCelebrating;
+        _selectedSkinPackageId = preferredSkinPackage;
       });
     });
   }
 
-  Future<void> _openOwnedAvatars(AvatarInventory inventory) async {
-    final selection = AvatarSelectionDraft(avatarId: _selectedAvatarId);
+  Future<void> _openOwnedSkins(AvatarInventory inventory) async {
+    final selection = SkinPackageSelectionDraft(
+      skinPackageId: _selectedSkinPackageId,
+    );
 
-    final result = await Navigator.of(context).push<AvatarSelectionDraft>(
-      MaterialPageRoute<AvatarSelectionDraft>(
-        builder: (_) => OwnedAvatarsScreen(selection: selection),
+    final result = await Navigator.of(context).push<SkinPackageSelectionDraft>(
+      MaterialPageRoute<SkinPackageSelectionDraft>(
+        builder: (_) => OwnedSkinsScreen(selection: selection),
       ),
     );
 
     if (result == null || !mounted) return;
     setState(() {
-      _selectedAvatarId = result.avatarId;
-      _selectedIdleVariant = AvatarAssetCatalog.defaultVariant;
-      _selectedFocusedVariant = AvatarAssetCatalog.defaultVariant;
-      _selectedCelebratingVariant = AvatarAssetCatalog.defaultVariant;
+      _selectedSkinPackageId = result.skinPackageId;
     });
     unawaited(_saveCurrentSettings());
   }
@@ -1332,57 +1292,29 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
                                   inventorySnapshot.data ??
                                   AvatarInventory.defaults;
                               if (hasInventory) {
-                                _syncAvatarSelectionWithInventory(inventory);
+                                _syncSkinPackageSelectionWithInventory(
+                                  inventory,
+                                );
                               }
 
-                              final ownedAvatarIds =
-                                  inventory.ownedAvatarIds.toList(
+                              final ownedSkinPackageIds =
+                                  inventory.ownedSkinPackageIds.toList(
                                     growable: false,
                                   )..sort();
-                              final selectedAvatar =
-                                  ownedAvatarIds.contains(_selectedAvatarId)
-                                  ? _selectedAvatarId
-                                  : (ownedAvatarIds.isNotEmpty
-                                        ? ownedAvatarIds.first
-                                        : AvatarAssetCatalog.defaultAvatarId);
-
-                              final idleVariants = _availableVariantsForState(
-                                inventory: inventory,
-                                avatarId: selectedAvatar,
-                                state: AvatarVisualState.idle,
-                              );
-                              final focusedVariants =
-                                  _availableVariantsForState(
-                                    inventory: inventory,
-                                    avatarId: selectedAvatar,
-                                    state: AvatarVisualState.focused,
-                                  );
-                              final celebratingVariants =
-                                  _availableVariantsForState(
-                                    inventory: inventory,
-                                    avatarId: selectedAvatar,
-                                    state: AvatarVisualState.celebrating,
-                                  );
-
-                              final selectedIdle =
-                                  idleVariants.contains(_selectedIdleVariant)
-                                  ? _selectedIdleVariant
-                                  : AvatarAssetCatalog.defaultVariant;
-                              final selectedFocused =
-                                  focusedVariants.contains(
-                                    _selectedFocusedVariant,
+                              final selectedSkinPackage =
+                                  ownedSkinPackageIds.contains(
+                                    _selectedSkinPackageId,
                                   )
-                                  ? _selectedFocusedVariant
-                                  : AvatarAssetCatalog.defaultVariant;
-                              final selectedCelebrating =
-                                  celebratingVariants.contains(
-                                    _selectedCelebratingVariant,
-                                  )
-                                  ? _selectedCelebratingVariant
-                                  : AvatarAssetCatalog.defaultVariant;
-                              final avatarName = AvatarShopCatalog.avatarName(
-                                selectedAvatar,
-                              );
+                                  ? _selectedSkinPackageId
+                                  : (ownedSkinPackageIds.isNotEmpty
+                                        ? ownedSkinPackageIds.first
+                                        : AvatarAssetCatalog
+                                              .defaultSkinPackageId);
+
+                              final skinPackageName =
+                                  AvatarShopCatalog.skinPackageName(
+                                    selectedSkinPackage,
+                                  );
 
                               return Column(
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1411,7 +1343,7 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
                                         ),
                                         const SizedBox(height: 4),
                                         Text(
-                                          avatarName,
+                                          skinPackageName,
                                           style: theme.textTheme.headlineSmall
                                               ?.copyWith(
                                                 fontWeight: FontWeight.w800,
@@ -1419,22 +1351,16 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
                                         ),
                                         const SizedBox(height: 16),
                                         AvatarStatePreviewColumn(
-                                          avatarId: selectedAvatar,
-                                          idleVariant: selectedIdle,
-                                          focusedVariant: selectedFocused,
-                                          celebratingVariant:
-                                              selectedCelebrating,
-                                          sadVariant:
-                                              AvatarAssetCatalog.defaultVariant,
+                                          skinPackageId: selectedSkinPackage,
                                         ),
                                       ],
                                     ),
                                   ),
                                   const SizedBox(height: 12),
                                   FilledButton.icon(
-                                    onPressed: ownedAvatarIds.isEmpty
+                                    onPressed: ownedSkinPackageIds.isEmpty
                                         ? null
-                                        : () => _openOwnedAvatars(inventory),
+                                        : () => _openOwnedSkins(inventory),
                                     icon: const Icon(
                                       Icons.account_circle_outlined,
                                     ),

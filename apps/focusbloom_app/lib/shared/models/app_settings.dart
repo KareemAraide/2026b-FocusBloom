@@ -132,10 +132,7 @@ class AppSettings {
     required this.defaultAiPlanPersonalPreference,
     required this.defaultHomeFeedFilter,
     required this.defaultHomeFeedCustomUpcomingDays,
-    required this.selectedAvatarId,
-    required this.selectedIdleVariant,
-    required this.selectedFocusedVariant,
-    required this.selectedCelebratingVariant,
+    required this.selectedSkinPackageId,
   });
 
   static const int kDefaultFocusSeconds = 30 * 60;
@@ -162,10 +159,7 @@ class AppSettings {
     defaultAiPlanPersonalPreference: '',
     defaultHomeFeedFilter: HomeFeedFilter.today,
     defaultHomeFeedCustomUpcomingDays: 3,
-    selectedAvatarId: AvatarAssetCatalog.defaultAvatarId,
-    selectedIdleVariant: AvatarAssetCatalog.defaultVariant,
-    selectedFocusedVariant: AvatarAssetCatalog.defaultVariant,
-    selectedCelebratingVariant: AvatarAssetCatalog.defaultVariant,
+    selectedSkinPackageId: AvatarAssetCatalog.defaultSkinPackageId,
   );
 
   final AppThemeSetting theme;
@@ -188,10 +182,7 @@ class AppSettings {
   final String defaultAiPlanPersonalPreference;
   final HomeFeedFilter defaultHomeFeedFilter;
   final int defaultHomeFeedCustomUpcomingDays;
-  final String selectedAvatarId;
-  final String selectedIdleVariant;
-  final String selectedFocusedVariant;
-  final String selectedCelebratingVariant;
+  final String selectedSkinPackageId;
 
   AppSettings copyWith({
     AppThemeSetting? theme,
@@ -215,10 +206,7 @@ class AppSettings {
     String? defaultAiPlanPersonalPreference,
     HomeFeedFilter? defaultHomeFeedFilter,
     int? defaultHomeFeedCustomUpcomingDays,
-    String? selectedAvatarId,
-    String? selectedIdleVariant,
-    String? selectedFocusedVariant,
-    String? selectedCelebratingVariant,
+    String? selectedSkinPackageId,
     bool clearHistoryFrom = false,
     bool clearHistoryTo = false,
   }) {
@@ -268,12 +256,8 @@ class AppSettings {
       defaultHomeFeedCustomUpcomingDays:
           defaultHomeFeedCustomUpcomingDays ??
           this.defaultHomeFeedCustomUpcomingDays,
-      selectedAvatarId: selectedAvatarId ?? this.selectedAvatarId,
-      selectedIdleVariant: selectedIdleVariant ?? this.selectedIdleVariant,
-      selectedFocusedVariant:
-          selectedFocusedVariant ?? this.selectedFocusedVariant,
-      selectedCelebratingVariant:
-          selectedCelebratingVariant ?? this.selectedCelebratingVariant,
+      selectedSkinPackageId:
+          selectedSkinPackageId ?? this.selectedSkinPackageId,
     );
   }
 
@@ -327,11 +311,8 @@ class AppSettings {
         'filter': defaultHomeFeedFilter.firestoreValue,
         'customUpcomingDays': defaultHomeFeedCustomUpcomingDays,
       },
-      'avatarSelection': <String, dynamic>{
-        'avatarId': selectedAvatarId,
-        'idleVariant': selectedIdleVariant,
-        'focusedVariant': selectedFocusedVariant,
-        'celebratingVariant': selectedCelebratingVariant,
+      'skinPackageSelection': <String, dynamic>{
+        'skinPackageId': selectedSkinPackageId,
       },
     };
   }
@@ -344,7 +325,9 @@ class AppSettings {
     final focusModeMap = _asStringKeyedMap(map['defaultFocusMode']);
     final aiPlanMap = _asStringKeyedMap(map['defaultAiPlan']);
     final homeFeedMap = _asStringKeyedMap(map['defaultHomeFeed']);
-    final avatarSelectionMap = _asStringKeyedMap(map['avatarSelection']);
+    final skinPackageSelectionMap = _asStringKeyedMap(
+      map['skinPackageSelection'],
+    );
 
     final standaloneSeconds = _clampStandaloneSeconds(
       _readInt(
@@ -386,34 +369,10 @@ class AppSettings {
       }
     }
 
-    final selectedAvatarId = AvatarAssetCatalog.normalizedAvatarId(
+    final selectedSkinPackageId = AvatarAssetCatalog.normalizedSkinPackageId(
       _readNonEmptyText(
-        avatarSelectionMap?['avatarId'],
-        AvatarAssetCatalog.defaultAvatarId,
-      ),
-    );
-    final selectedIdleVariant = AvatarAssetCatalog.normalizedVariant(
-      avatarId: selectedAvatarId,
-      state: AvatarVisualState.idle,
-      variant: _readNonEmptyText(
-        avatarSelectionMap?['idleVariant'],
-        AvatarAssetCatalog.defaultVariant,
-      ),
-    );
-    final selectedFocusedVariant = AvatarAssetCatalog.normalizedVariant(
-      avatarId: selectedAvatarId,
-      state: AvatarVisualState.focused,
-      variant: _readNonEmptyText(
-        avatarSelectionMap?['focusedVariant'],
-        AvatarAssetCatalog.defaultVariant,
-      ),
-    );
-    final selectedCelebratingVariant = AvatarAssetCatalog.normalizedVariant(
-      avatarId: selectedAvatarId,
-      state: AvatarVisualState.celebrating,
-      variant: _readNonEmptyText(
-        avatarSelectionMap?['celebratingVariant'],
-        AvatarAssetCatalog.defaultVariant,
+        skinPackageSelectionMap?['skinPackageId'],
+        AvatarAssetCatalog.defaultSkinPackageId,
       ),
     );
 
@@ -450,10 +409,7 @@ class AppSettings {
       defaultHomeFeedCustomUpcomingDays: clampHomeFeedCustomUpcomingDays(
         homeFeedMap?['customUpcomingDays'],
       ),
-      selectedAvatarId: selectedAvatarId,
-      selectedIdleVariant: selectedIdleVariant,
-      selectedFocusedVariant: selectedFocusedVariant,
-      selectedCelebratingVariant: selectedCelebratingVariant,
+      selectedSkinPackageId: selectedSkinPackageId,
     );
   }
 

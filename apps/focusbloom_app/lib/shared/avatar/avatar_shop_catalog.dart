@@ -1,7 +1,7 @@
 import 'avatar_asset_catalog.dart';
 
-class AvatarShopAvatarItem {
-  const AvatarShopAvatarItem({
+class AvatarSkinPackage {
+  const AvatarSkinPackage({
     required this.id,
     required this.name,
     required this.description,
@@ -17,35 +17,33 @@ class AvatarShopAvatarItem {
 class AvatarShopCatalog {
   AvatarShopCatalog._();
 
-  static const List<AvatarShopAvatarItem> avatars = <AvatarShopAvatarItem>[
-    AvatarShopAvatarItem(
+  static const List<AvatarSkinPackage> skinPackages = <AvatarSkinPackage>[
+    AvatarSkinPackage(
       id: 'orion',
       name: 'Orion',
       description: 'A brave warrior with a free spirit and steady resolve.',
       price: 0,
     ),
+    AvatarSkinPackage(
+      id: 'project_orion',
+      name: 'Project Orion',
+      description:
+          'A brave warrior with a free spirit and steady resolve, reimagined in dark armor and glowing light.',
+      price: 500,
+    ),
   ];
 
-  static AvatarShopAvatarItem? avatarById(String avatarId) {
-    for (final item in avatars) {
-      if (item.id == avatarId) return item;
+  static AvatarSkinPackage? skinPackageById(String skinPackageId) {
+    for (final item in skinPackages) {
+      if (item.id == skinPackageId) return item;
     }
     return null;
   }
 
-  static String avatarName(String avatarId) {
-    final normalized = AvatarAssetCatalog.normalizedAvatarId(avatarId);
-    return avatarById(normalized)?.name ?? normalized;
-  }
-
-  static String variantLabel({
-    required String avatarId,
-    required AvatarVisualState state,
-    required String variant,
-  }) {
-    if (variant == AvatarAssetCatalog.defaultVariant) {
-      return 'Default';
-    }
-    return variant;
+  static String skinPackageName(String skinPackageId) {
+    final normalized = AvatarAssetCatalog.normalizedSkinPackageId(
+      skinPackageId,
+    );
+    return skinPackageById(normalized)?.name ?? normalized;
   }
 }

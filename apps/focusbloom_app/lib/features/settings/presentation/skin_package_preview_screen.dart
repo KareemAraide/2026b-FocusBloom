@@ -3,31 +3,30 @@ import 'package:flutter/material.dart';
 import '../../../shared/avatar/avatar_asset_catalog.dart';
 import '../../../shared/avatar/avatar_inventory_service.dart';
 import '../../../shared/avatar/avatar_shop_catalog.dart';
-import '../../../shared/models/avatar_selection_draft.dart';
+import '../../../shared/models/skin_package_selection_draft.dart';
 import '../../../shared/navigation/app_routes.dart';
 import '../../../shared/presentation/widgets/app_scaffold.dart';
 import '../../../shared/presentation/widgets/avatar_square_tile.dart';
 
-class AvatarStateSelectionScreen extends StatefulWidget {
-  const AvatarStateSelectionScreen({
+class SkinPackagePreviewScreen extends StatefulWidget {
+  const SkinPackagePreviewScreen({
     super.key,
-    required this.avatarId,
+    required this.skinPackageId,
     required this.initialSelection,
     required this.inventory,
   });
 
-  final String avatarId;
-  final AvatarSelectionDraft initialSelection;
+  final String skinPackageId;
+  final SkinPackageSelectionDraft initialSelection;
   final AvatarInventory inventory;
 
   @override
-  State<AvatarStateSelectionScreen> createState() =>
-      _AvatarStateSelectionScreenState();
+  State<SkinPackagePreviewScreen> createState() =>
+      _SkinPackagePreviewScreenState();
 }
 
-class _AvatarStateSelectionScreenState
-    extends State<AvatarStateSelectionScreen> {
-  late AvatarSelectionDraft _selection;
+class _SkinPackagePreviewScreenState extends State<SkinPackagePreviewScreen> {
+  late SkinPackageSelectionDraft _selection;
 
   @override
   void initState() {
@@ -38,10 +37,12 @@ class _AvatarStateSelectionScreenState
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final avatarId = AvatarAssetCatalog.normalizedAvatarId(widget.avatarId);
-    final avatarItem = AvatarShopCatalog.avatarById(avatarId);
+    final skinPackageId = AvatarAssetCatalog.normalizedSkinPackageId(
+      widget.skinPackageId,
+    );
+    final skinPackage = AvatarShopCatalog.skinPackageById(skinPackageId);
     return AppScaffold(
-      title: AvatarShopCatalog.avatarName(avatarId),
+      title: AvatarShopCatalog.skinPackageName(skinPackageId),
       currentRoute: AppRoutes.settings,
       popToRootOnBack: false,
       body: SafeArea(
@@ -58,19 +59,13 @@ class _AvatarStateSelectionScreenState
                   padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
                   children: [
                     Text(
-                      avatarItem?.description ?? '',
+                      skinPackage?.description ?? '',
                       style: theme.textTheme.bodyMedium?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
                       ),
                     ),
                     const SizedBox(height: 16),
-                    AvatarStatePreviewColumn(
-                      avatarId: avatarId,
-                      idleVariant: AvatarAssetCatalog.defaultVariant,
-                      focusedVariant: AvatarAssetCatalog.defaultVariant,
-                      celebratingVariant: AvatarAssetCatalog.defaultVariant,
-                      sadVariant: AvatarAssetCatalog.defaultVariant,
-                    ),
+                    AvatarStatePreviewColumn(skinPackageId: skinPackageId),
                   ],
                 ),
               ),
@@ -88,7 +83,7 @@ class _AvatarStateSelectionScreenState
                 child: FilledButton.icon(
                   onPressed: () => Navigator.of(
                     context,
-                  ).pop(_selection.copyWith(avatarId: avatarId)),
+                  ).pop(_selection.copyWith(skinPackageId: skinPackageId)),
                   icon: const Icon(Icons.check),
                   label: const Text('Equip Skin'),
                 ),

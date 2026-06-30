@@ -40,6 +40,23 @@ class AppScaffold extends StatelessWidget {
     return isNegative ? '-$grouped' : grouped;
   }
 
+  void _handleSelectedDrawerRouteTap(BuildContext context, String route) {
+    final customHandler = onSelectedDrawerRouteTap;
+    if (customHandler != null) {
+      customHandler(route);
+      return;
+    }
+
+    final isNestedSettingsPage =
+        route == AppRoutes.settings &&
+        currentRoute == AppRoutes.settings &&
+        !popToRootOnBack;
+    if (!isNestedSettingsPage) return;
+
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    Navigator.of(context).pushNamed(AppRoutes.settings);
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -122,7 +139,9 @@ class AppScaffold extends StatelessWidget {
             ? null
             : AppDrawer(
                 currentRoute: currentRoute,
-                onSelectedRouteTap: onSelectedDrawerRouteTap,
+                onSelectedRouteTap: (route) {
+                  _handleSelectedDrawerRouteTap(context, route);
+                },
               ),
         body: body,
       ),

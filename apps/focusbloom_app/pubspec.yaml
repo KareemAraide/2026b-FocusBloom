@@ -71,10 +71,8 @@ flutter:
 
   assets:
     - assets/branding/
-    - assets/avatars/orion/idle/
-    - assets/avatars/orion/focused/
-    - assets/avatars/orion/celebrating/
-    - assets/avatars/orion/sad/
+    - assets/avatars/orion/default/
+    - assets/avatars/orion/project_orion/
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images
