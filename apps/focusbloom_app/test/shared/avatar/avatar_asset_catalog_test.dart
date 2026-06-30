@@ -9,11 +9,12 @@ void main() {
     });
 
     test('lists all available avatars', () {
-      expect(AvatarAssetCatalog.avatarIds, ['orion']);
+      expect(AvatarAssetCatalog.avatarIds, ['orion', 'project_orion']);
     });
 
     test('hasAvatar returns true for valid avatars', () {
       expect(AvatarAssetCatalog.hasAvatar('orion'), true);
+      expect(AvatarAssetCatalog.hasAvatar('project_orion'), true);
     });
 
     test('hasAvatar returns false for invalid avatars', () {
@@ -59,6 +60,10 @@ void main() {
 
     test('normalizedAvatarId trims and returns valid avatar', () {
       expect(AvatarAssetCatalog.normalizedAvatarId('  orion  '), 'orion');
+      expect(
+        AvatarAssetCatalog.normalizedAvatarId('  project_orion  '),
+        'project_orion',
+      );
     });
 
     test('normalizedVariant defaults to "default" for empty', () {
@@ -93,7 +98,7 @@ void main() {
         avatarId: 'orion',
         state: AvatarVisualState.idle,
       );
-      expect(path, 'assets/avatars/orion/idle/default.png');
+      expect(path, 'assets/avatars/orion/default/idle.png');
     });
 
     test('pathFor builds correct asset path for focused state', () {
@@ -101,7 +106,7 @@ void main() {
         avatarId: 'orion',
         state: AvatarVisualState.focused,
       );
-      expect(path, 'assets/avatars/orion/focused/default.png');
+      expect(path, 'assets/avatars/orion/default/focused.png');
     });
 
     test('pathFor builds correct asset path for sad state', () {
@@ -109,7 +114,15 @@ void main() {
         avatarId: 'orion',
         state: AvatarVisualState.sad,
       );
-      expect(path, 'assets/avatars/orion/sad/default.png');
+      expect(path, 'assets/avatars/orion/default/sad.png');
+    });
+
+    test('pathFor builds correct asset path for Project Orion skin', () {
+      final path = AvatarAssetCatalog.pathFor(
+        avatarId: 'project_orion',
+        state: AvatarVisualState.focused,
+      );
+      expect(path, 'assets/avatars/orion/project_orion/focused.png');
     });
 
     test('pathFor normalizes invalid inputs', () {
@@ -117,7 +130,7 @@ void main() {
         avatarId: 'invalid',
         state: AvatarVisualState.idle,
       );
-      expect(path, 'assets/avatars/orion/idle/default.png');
+      expect(path, 'assets/avatars/orion/default/idle.png');
     });
   });
 }

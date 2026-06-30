@@ -24,6 +24,13 @@ class AvatarShopCatalog {
       description: 'A brave warrior with a free spirit and steady resolve.',
       price: 0,
     ),
+    AvatarShopAvatarItem(
+      id: 'project_orion',
+      name: 'Project Orion',
+      description:
+          'A cyberpunk warrior skin with neon armor and steady resolve.',
+      price: 250,
+    ),
   ];
 
   static AvatarShopAvatarItem? avatarById(String avatarId) {

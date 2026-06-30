@@ -5,11 +5,18 @@ class AvatarAssetCatalog {
 
   static const String defaultAvatarId = 'orion';
   static const String defaultVariant = 'default';
-  static const List<String> avatarIds = <String>['orion'];
+  static const List<String> avatarIds = <String>['orion', 'project_orion'];
+  static const String _orionCharacterFolder = 'orion';
 
   static const Map<String, Map<AvatarVisualState, List<String>>>
   _variantsByAvatar = <String, Map<AvatarVisualState, List<String>>>{
     'orion': <AvatarVisualState, List<String>>{
+      AvatarVisualState.idle: <String>['default'],
+      AvatarVisualState.focused: <String>['default'],
+      AvatarVisualState.celebrating: <String>['default'],
+      AvatarVisualState.sad: <String>['default'],
+    },
+    'project_orion': <AvatarVisualState, List<String>>{
       AvatarVisualState.idle: <String>['default'],
       AvatarVisualState.focused: <String>['default'],
       AvatarVisualState.celebrating: <String>['default'],
@@ -55,6 +62,15 @@ class AvatarAssetCatalog {
     };
   }
 
+  static String skinFolder(String avatarId) {
+    final resolvedAvatar = normalizedAvatarId(avatarId);
+    return switch (resolvedAvatar) {
+      defaultAvatarId => defaultVariant,
+      'project_orion' => 'project_orion',
+      _ => defaultVariant,
+    };
+  }
+
   static String normalizedVariant({
     required String avatarId,
     required AvatarVisualState state,
@@ -74,11 +90,6 @@ class AvatarAssetCatalog {
     String variant = defaultVariant,
   }) {
     final resolvedAvatar = normalizedAvatarId(avatarId);
-    final resolvedVariant = normalizedVariant(
-      avatarId: resolvedAvatar,
-      state: state,
-      variant: variant,
-    );
-    return 'assets/avatars/$resolvedAvatar/${stateFolder(state)}/$resolvedVariant.png';
+    return 'assets/avatars/$_orionCharacterFolder/${skinFolder(resolvedAvatar)}/${stateFolder(state)}.png';
   }
 }
