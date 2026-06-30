@@ -340,8 +340,8 @@ class HistoryService {
   }) async {
     final safeItemType = itemType.trim().isEmpty ? 'item' : itemType.trim();
     final safeName = itemName.trim().isEmpty ? 'Item' : itemName.trim();
-    final title = safeItemType == 'state_pack'
-        ? 'Avatar state pack unlocked: $safeName'
+    final title = safeItemType == 'skin_package'
+        ? 'Avatar skin unlocked: $safeName'
         : 'Avatar unlocked: $safeName';
     final detailParts = <String>[
       'Avatar: $avatarId',

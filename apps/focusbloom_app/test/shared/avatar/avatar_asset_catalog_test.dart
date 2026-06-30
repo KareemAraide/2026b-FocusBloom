@@ -4,18 +4,16 @@ import 'package:focusbloom/shared/avatar/avatar_asset_catalog.dart';
 void main() {
   group('AvatarAssetCatalog', () {
     test('has correct default avatar and variant', () {
-      expect(AvatarAssetCatalog.defaultAvatarId, 'luffy');
+      expect(AvatarAssetCatalog.defaultAvatarId, 'orion');
       expect(AvatarAssetCatalog.defaultVariant, 'default');
     });
 
     test('lists all available avatars', () {
-      expect(AvatarAssetCatalog.avatarIds, ['luffy', 'hello_kitty', 'stitch']);
+      expect(AvatarAssetCatalog.avatarIds, ['orion']);
     });
 
     test('hasAvatar returns true for valid avatars', () {
-      expect(AvatarAssetCatalog.hasAvatar('luffy'), true);
-      expect(AvatarAssetCatalog.hasAvatar('hello_kitty'), true);
-      expect(AvatarAssetCatalog.hasAvatar('stitch'), true);
+      expect(AvatarAssetCatalog.hasAvatar('orion'), true);
     });
 
     test('hasAvatar returns false for invalid avatars', () {
@@ -26,16 +24,8 @@ void main() {
     test('hasVariant checks for valid variants', () {
       expect(
         AvatarAssetCatalog.hasVariant(
-          avatarId: 'luffy',
+          avatarId: 'orion',
           state: AvatarVisualState.celebrating,
-          variant: 'gear5_celebration',
-        ),
-        true,
-      );
-      expect(
-        AvatarAssetCatalog.hasVariant(
-          avatarId: 'hello_kitty',
-          state: AvatarVisualState.idle,
           variant: 'default',
         ),
         true,
@@ -45,7 +35,7 @@ void main() {
     test('hasVariant returns false for nonexistent variants', () {
       expect(
         AvatarAssetCatalog.hasVariant(
-          avatarId: 'luffy',
+          avatarId: 'orion',
           state: AvatarVisualState.idle,
           variant: 'nonexistent',
         ),
@@ -62,19 +52,18 @@ void main() {
     });
 
     test('normalizedAvatarId returns default for invalid', () {
-      expect(AvatarAssetCatalog.normalizedAvatarId('invalid'), 'luffy');
-      expect(AvatarAssetCatalog.normalizedAvatarId(''), 'luffy');
-      expect(AvatarAssetCatalog.normalizedAvatarId('   '), 'luffy');
+      expect(AvatarAssetCatalog.normalizedAvatarId('invalid'), 'orion');
+      expect(AvatarAssetCatalog.normalizedAvatarId(''), 'orion');
+      expect(AvatarAssetCatalog.normalizedAvatarId('   '), 'orion');
     });
 
     test('normalizedAvatarId trims and returns valid avatar', () {
-      expect(AvatarAssetCatalog.normalizedAvatarId('  stitch  '), 'stitch');
-      expect(AvatarAssetCatalog.normalizedAvatarId('hello_kitty'), 'hello_kitty');
+      expect(AvatarAssetCatalog.normalizedAvatarId('  orion  '), 'orion');
     });
 
     test('normalizedVariant defaults to "default" for empty', () {
       final variant = AvatarAssetCatalog.normalizedVariant(
-        avatarId: 'luffy',
+        avatarId: 'orion',
         state: AvatarVisualState.idle,
         variant: '',
       );
@@ -83,7 +72,7 @@ void main() {
 
     test('normalizedVariant defaults for nonexistent variants', () {
       final variant = AvatarAssetCatalog.normalizedVariant(
-        avatarId: 'luffy',
+        avatarId: 'orion',
         state: AvatarVisualState.idle,
         variant: 'nonexistent',
       );
@@ -92,36 +81,35 @@ void main() {
 
     test('normalizedVariant returns valid variant', () {
       final variant = AvatarAssetCatalog.normalizedVariant(
-        avatarId: 'luffy',
+        avatarId: 'orion',
         state: AvatarVisualState.celebrating,
-        variant: 'gear5_celebration',
+        variant: 'default',
       );
-      expect(variant, 'gear5_celebration');
+      expect(variant, 'default');
     });
 
     test('pathFor builds correct asset path for idle state', () {
       final path = AvatarAssetCatalog.pathFor(
-        avatarId: 'luffy',
+        avatarId: 'orion',
         state: AvatarVisualState.idle,
       );
-      expect(path, 'assets/avatars/luffy/idle/default.png');
+      expect(path, 'assets/avatars/orion/idle/default.png');
     });
 
     test('pathFor builds correct asset path for focused state', () {
       final path = AvatarAssetCatalog.pathFor(
-        avatarId: 'stitch',
+        avatarId: 'orion',
         state: AvatarVisualState.focused,
       );
-      expect(path, 'assets/avatars/stitch/focused/default.png');
+      expect(path, 'assets/avatars/orion/focused/default.png');
     });
 
-    test('pathFor builds correct asset path with variant', () {
+    test('pathFor builds correct asset path for sad state', () {
       final path = AvatarAssetCatalog.pathFor(
-        avatarId: 'luffy',
-        state: AvatarVisualState.celebrating,
-        variant: 'gear5_celebration',
+        avatarId: 'orion',
+        state: AvatarVisualState.sad,
       );
-      expect(path, 'assets/avatars/luffy/celebrating/gear5_celebration.png');
+      expect(path, 'assets/avatars/orion/sad/default.png');
     });
 
     test('pathFor normalizes invalid inputs', () {
@@ -129,7 +117,7 @@ void main() {
         avatarId: 'invalid',
         state: AvatarVisualState.idle,
       );
-      expect(path, 'assets/avatars/luffy/idle/default.png');
+      expect(path, 'assets/avatars/orion/idle/default.png');
     });
   });
 }

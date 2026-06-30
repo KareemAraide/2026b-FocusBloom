@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
-enum AvatarMood { idle, focused, happy }
+enum AvatarMood { idle, focused, happy, sad }
 
 class AvatarStateStore extends ChangeNotifier {
   AvatarStateStore._();
@@ -20,6 +20,10 @@ class AvatarStateStore extends ChangeNotifier {
 
   void setFocused() {
     _setMood(AvatarMood.focused, resetHappyTimer: true);
+  }
+
+  void setSad() {
+    _setMood(AvatarMood.sad, resetHappyTimer: true);
   }
 
   void celebrate({Duration duration = const Duration(seconds: 3)}) {
