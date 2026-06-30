@@ -140,12 +140,14 @@ class AvatarStatePreviewColumn extends StatelessWidget {
     required this.idleVariant,
     required this.focusedVariant,
     required this.celebratingVariant,
+    required this.sadVariant,
   });
 
   final String avatarId;
   final String idleVariant;
   final String focusedVariant;
   final String celebratingVariant;
+  final String sadVariant;
 
   Widget _statePreview(
     BuildContext context, {
@@ -227,23 +229,30 @@ class AvatarStatePreviewColumn extends StatelessWidget {
       children: [
         _statePreview(
           context,
-          label: 'Idle',
+          label: AvatarAssetCatalog.stateLabel(AvatarVisualState.idle),
           state: AvatarVisualState.idle,
           variant: idleVariant,
         ),
         const SizedBox(height: 12),
         _statePreview(
           context,
-          label: 'Focused',
+          label: AvatarAssetCatalog.stateLabel(AvatarVisualState.focused),
           state: AvatarVisualState.focused,
           variant: focusedVariant,
         ),
         const SizedBox(height: 12),
         _statePreview(
           context,
-          label: 'Celebrating',
+          label: AvatarAssetCatalog.stateLabel(AvatarVisualState.celebrating),
           state: AvatarVisualState.celebrating,
           variant: celebratingVariant,
+        ),
+        const SizedBox(height: 12),
+        _statePreview(
+          context,
+          label: AvatarAssetCatalog.stateLabel(AvatarVisualState.sad),
+          state: AvatarVisualState.sad,
+          variant: sadVariant,
         ),
       ],
     );
@@ -257,12 +266,14 @@ class AvatarStatePreviewStack extends StatelessWidget {
     required this.idleVariant,
     required this.focusedVariant,
     required this.celebratingVariant,
+    required this.sadVariant,
   });
 
   final String avatarId;
   final String idleVariant;
   final String focusedVariant;
   final String celebratingVariant;
+  final String sadVariant;
 
   Widget _card(
     BuildContext context, {
@@ -342,6 +353,13 @@ class AvatarStatePreviewStack extends StatelessWidget {
           label: 'Celebrating',
           state: AvatarVisualState.celebrating,
           variant: celebratingVariant,
+        ),
+        const SizedBox(height: 10),
+        _card(
+          context,
+          label: 'Sad',
+          state: AvatarVisualState.sad,
+          variant: sadVariant,
         ),
       ],
     );

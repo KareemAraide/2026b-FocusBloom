@@ -47,7 +47,6 @@ class _ShopScreenState extends State<ShopScreen> {
       case ShopPurchaseStatus.offline:
       case ShopPurchaseStatus.alreadyOwned:
       case ShopPurchaseStatus.insufficientGold:
-      case ShopPurchaseStatus.requiresBaseAvatar:
       case ShopPurchaseStatus.itemNotFound:
       case ShopPurchaseStatus.error:
         _showMessage(
@@ -74,25 +73,6 @@ class _ShopScreenState extends State<ShopScreen> {
     }
   }
 
-  Future<void> _buyStatePack(AvatarShopStatePackItem item) async {
-    if (_busyItemId != null) return;
-    setState(() {
-      _busyItemId = item.id;
-    });
-    try {
-      final result = await AvatarInventoryService.instance.buyStatePack(
-        item.id,
-      );
-      await _handlePurchaseResult(result);
-    } finally {
-      if (mounted) {
-        setState(() {
-          _busyItemId = null;
-        });
-      }
-    }
-  }
-
   Widget _buildPopupStatePreviewCard(
     BuildContext context, {
     required String avatarId,
@@ -104,11 +84,7 @@ class _ShopScreenState extends State<ShopScreen> {
       state: state,
       variant: variant,
     );
-    final stateLabel = switch (state) {
-      AvatarVisualState.idle => 'Idle',
-      AvatarVisualState.focused => 'Focused',
-      AvatarVisualState.celebrating => 'Celebrating',
-    };
+    final stateLabel = AvatarAssetCatalog.stateLabel(state);
     final theme = Theme.of(context);
 
     return Container(
@@ -186,6 +162,19 @@ class _ShopScreenState extends State<ShopScreen> {
                   state: AvatarVisualState.celebrating,
                   variant: AvatarAssetCatalog.defaultVariant,
                 ),
+                const SizedBox(height: 10),
+                _buildPopupStatePreviewCard(
+                  context,
+                  avatarId: item.id,
+                  state: AvatarVisualState.sad,
+                  variant: AvatarAssetCatalog.defaultVariant,
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  item.description,
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.bodyMedium,
+                ),
                 if (isOffline) ...[
                   const SizedBox(height: 10),
                   const OfflineNotice(
@@ -210,85 +199,6 @@ class _ShopScreenState extends State<ShopScreen> {
                   : null,
               child: owned
                   ? const Text('Owned')
-                  : Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Text('Buy'),
-                        Text(
-                          '${formatGoldShort(item.price)} gold',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            height: 1.1,
-                          ),
-                        ),
-                      ],
-                    ),
-            ),
-          ],
-        );
-      },
-    );
-  }
-
-  Future<void> _openPackDialog({
-    required AvatarShopStatePackItem item,
-    required AvatarInventory inventory,
-    required double currentGold,
-    required bool isOffline,
-  }) async {
-    final ownsPack = inventory.ownsPack(item.id);
-    final ownsBaseAvatar = inventory.ownsAvatar(item.avatarId);
-    final canAfford = currentGold + 1e-9 >= item.price;
-    final canBuy =
-        !isOffline &&
-        !ownsPack &&
-        ownsBaseAvatar &&
-        canAfford &&
-        !_isBusy(item.id);
-
-    await showDialog<void>(
-      context: context,
-      builder: (context) {
-        return AlertDialog(
-          title: Text(item.name, textAlign: TextAlign.center),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _buildPopupStatePreviewCard(
-                  context,
-                  avatarId: item.avatarId,
-                  state: item.state,
-                  variant: item.variant,
-                ),
-                if (isOffline) ...[
-                  const SizedBox(height: 10),
-                  const OfflineNotice(
-                    title: 'Purchase unavailable',
-                    message:
-                        'Avatar state pack purchases require an internet connection.',
-                  ),
-                ],
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: canBuy
-                  ? () async {
-                      Navigator.of(context).pop();
-                      await _buyStatePack(item);
-                    }
-                  : null,
-              child: ownsPack
-                  ? const Text('Owned')
-                  : !ownsBaseAvatar
-                  ? Text('Need ${AvatarShopCatalog.avatarName(item.avatarId)}')
                   : Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
@@ -358,6 +268,8 @@ class _ShopScreenState extends State<ShopScreen> {
             ? 'Owned'
             : isOffline
             ? 'Online only'
+            : item.price <= 0
+            ? 'Free'
             : '${formatGoldShort(item.price)} gold';
         return AvatarSquareTile(
           title: item.name,
@@ -378,57 +290,8 @@ class _ShopScreenState extends State<ShopScreen> {
     );
   }
 
-  Widget _buildPackGrid({
-    required List<AvatarShopStatePackItem> items,
-    required AvatarInventory inventory,
-    required double currentGold,
-    required bool isOffline,
-  }) {
-    return GridView.builder(
-      itemCount: items.length,
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 2,
-        mainAxisSpacing: 10,
-        crossAxisSpacing: 10,
-        childAspectRatio: 0.92,
-      ),
-      itemBuilder: (context, index) {
-        final item = items[index];
-        final owned = inventory.ownsPack(item.id);
-        final hasBase = inventory.ownsAvatar(item.avatarId);
-        final footer = owned
-            ? 'Owned'
-            : isOffline
-            ? 'Online only'
-            : !hasBase
-            ? 'Need ${AvatarShopCatalog.avatarName(item.avatarId)}'
-            : '${formatGoldShort(item.price)} gold';
-
-        return AvatarSquareTile(
-          title: item.name,
-          avatarId: item.avatarId,
-          state: item.state,
-          variant: item.variant,
-          selected: owned,
-          footerText: footer,
-          onTap: () => _openPackDialog(
-            item: item,
-            inventory: inventory,
-            currentGold: currentGold,
-            isOffline: isOffline,
-          ),
-          enabled: !_isBusy(item.id),
-        );
-      },
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
     return AppScaffold(
       title: 'Shop',
       currentRoute: AppRoutes.shop,
@@ -446,17 +309,6 @@ class _ShopScreenState extends State<ShopScreen> {
               builder: (context, _) {
                 final currentGold = AppGoldStore.instance.preciseGold;
                 final isOffline = AppConnectivityStore.instance.isOffline;
-                final idlePacks = AvatarShopCatalog.statePacks
-                    .where((item) => item.state == AvatarVisualState.idle)
-                    .toList(growable: false);
-                final focusedPacks = AvatarShopCatalog.statePacks
-                    .where((item) => item.state == AvatarVisualState.focused)
-                    .toList(growable: false);
-                final celebratingPacks = AvatarShopCatalog.statePacks
-                    .where(
-                      (item) => item.state == AvatarVisualState.celebrating,
-                    )
-                    .toList(growable: false);
 
                 return NotificationListener<OverscrollIndicatorNotification>(
                   onNotification: (notification) {
@@ -477,8 +329,8 @@ class _ShopScreenState extends State<ShopScreen> {
                       ],
                       _buildSectionHeader(
                         context,
-                        'Avatars',
-                        'Base avatar collections',
+                        'Avatar Skins',
+                        'Complete packages with all avatar states',
                       ),
                       const SizedBox(height: 8),
                       _buildAvatarGrid(
@@ -486,60 +338,6 @@ class _ShopScreenState extends State<ShopScreen> {
                         currentGold: currentGold,
                         isOffline: isOffline,
                       ),
-                      const SizedBox(height: 14),
-                      _buildSectionHeader(
-                        context,
-                        'Avatar State Packs',
-                        'Extra states for owned avatars',
-                      ),
-                      const SizedBox(height: 10),
-                      if (idlePacks.isNotEmpty) ...[
-                        Text(
-                          'Idle Packs',
-                          style: theme.textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        _buildPackGrid(
-                          items: idlePacks,
-                          inventory: inventory,
-                          currentGold: currentGold,
-                          isOffline: isOffline,
-                        ),
-                        const SizedBox(height: 12),
-                      ],
-                      if (focusedPacks.isNotEmpty) ...[
-                        Text(
-                          'Focused Packs',
-                          style: theme.textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        _buildPackGrid(
-                          items: focusedPacks,
-                          inventory: inventory,
-                          currentGold: currentGold,
-                          isOffline: isOffline,
-                        ),
-                        const SizedBox(height: 12),
-                      ],
-                      if (celebratingPacks.isNotEmpty) ...[
-                        Text(
-                          'Celebrating Packs',
-                          style: theme.textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        _buildPackGrid(
-                          items: celebratingPacks,
-                          inventory: inventory,
-                          currentGold: currentGold,
-                          isOffline: isOffline,
-                        ),
-                      ],
                     ],
                   ),
                 );

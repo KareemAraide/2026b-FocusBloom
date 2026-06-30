@@ -78,7 +78,7 @@ extension _SettingsSectionX on _SettingsSection {
     _SettingsSection.historyDefaults => 'Default history view filter.',
     _SettingsSection.aiDefaults => 'Preferred AI planning context.',
     _SettingsSection.homeFeedDefaults => 'Home task feed display rules.',
-    _SettingsSection.avatar => 'Equipped avatar and state variants.',
+    _SettingsSection.avatar => 'Equipped avatar skin package.',
   };
 
   IconData get icon => switch (this) {
@@ -425,29 +425,9 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
     return Color.fromARGB(255, r, g, b).toARGB32();
   }
 
-  String _avatarSelectionSummary({
-    required String avatarId,
-    required String idleVariant,
-    required String focusedVariant,
-    required String celebratingVariant,
-  }) {
+  String _avatarSelectionSummary({required String avatarId}) {
     final avatarName = AvatarShopCatalog.avatarName(avatarId);
-    final idleLabel = AvatarShopCatalog.variantLabel(
-      avatarId: avatarId,
-      state: AvatarVisualState.idle,
-      variant: idleVariant,
-    );
-    final focusedLabel = AvatarShopCatalog.variantLabel(
-      avatarId: avatarId,
-      state: AvatarVisualState.focused,
-      variant: focusedVariant,
-    );
-    final celebratingLabel = AvatarShopCatalog.variantLabel(
-      avatarId: avatarId,
-      state: AvatarVisualState.celebrating,
-      variant: celebratingVariant,
-    );
-    return '$avatarName (idle: $idleLabel, focused: $focusedLabel, celebrating: $celebratingLabel)';
+    return '$avatarName skin package';
   }
 
   void _removeMessageOverlay() {
@@ -620,15 +600,9 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
         current.selectedCelebratingVariant != next.selectedCelebratingVariant;
     final previousAvatarSummary = _avatarSelectionSummary(
       avatarId: current.selectedAvatarId,
-      idleVariant: current.selectedIdleVariant,
-      focusedVariant: current.selectedFocusedVariant,
-      celebratingVariant: current.selectedCelebratingVariant,
     );
     final nextAvatarSummary = _avatarSelectionSummary(
       avatarId: next.selectedAvatarId,
-      idleVariant: next.selectedIdleVariant,
-      focusedVariant: next.selectedFocusedVariant,
-      celebratingVariant: next.selectedCelebratingVariant,
     );
 
     setState(() {
@@ -861,32 +835,9 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
         ? _selectedAvatarId
         : ownedAvatarIds.first;
 
-    final idleVariants = _availableVariantsForState(
-      inventory: inventory,
-      avatarId: preferredAvatar,
-      state: AvatarVisualState.idle,
-    );
-    final focusedVariants = _availableVariantsForState(
-      inventory: inventory,
-      avatarId: preferredAvatar,
-      state: AvatarVisualState.focused,
-    );
-    final celebratingVariants = _availableVariantsForState(
-      inventory: inventory,
-      avatarId: preferredAvatar,
-      state: AvatarVisualState.celebrating,
-    );
-
-    final nextIdle = idleVariants.contains(_selectedIdleVariant)
-        ? _selectedIdleVariant
-        : AvatarAssetCatalog.defaultVariant;
-    final nextFocused = focusedVariants.contains(_selectedFocusedVariant)
-        ? _selectedFocusedVariant
-        : AvatarAssetCatalog.defaultVariant;
-    final nextCelebrating =
-        celebratingVariants.contains(_selectedCelebratingVariant)
-        ? _selectedCelebratingVariant
-        : AvatarAssetCatalog.defaultVariant;
+    const nextIdle = AvatarAssetCatalog.defaultVariant;
+    const nextFocused = AvatarAssetCatalog.defaultVariant;
+    const nextCelebrating = AvatarAssetCatalog.defaultVariant;
 
     if (preferredAvatar == _selectedAvatarId &&
         nextIdle == _selectedIdleVariant &&
@@ -907,12 +858,7 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
   }
 
   Future<void> _openOwnedAvatars(AvatarInventory inventory) async {
-    final selection = AvatarSelectionDraft(
-      avatarId: _selectedAvatarId,
-      idleVariant: _selectedIdleVariant,
-      focusedVariant: _selectedFocusedVariant,
-      celebratingVariant: _selectedCelebratingVariant,
-    );
+    final selection = AvatarSelectionDraft(avatarId: _selectedAvatarId);
 
     final result = await Navigator.of(context).push<AvatarSelectionDraft>(
       MaterialPageRoute<AvatarSelectionDraft>(
@@ -923,9 +869,9 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
     if (result == null || !mounted) return;
     setState(() {
       _selectedAvatarId = result.avatarId;
-      _selectedIdleVariant = result.idleVariant;
-      _selectedFocusedVariant = result.focusedVariant;
-      _selectedCelebratingVariant = result.celebratingVariant;
+      _selectedIdleVariant = AvatarAssetCatalog.defaultVariant;
+      _selectedFocusedVariant = AvatarAssetCatalog.defaultVariant;
+      _selectedCelebratingVariant = AvatarAssetCatalog.defaultVariant;
     });
     unawaited(_saveCurrentSettings());
   }
@@ -1455,7 +1401,7 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
                                           CrossAxisAlignment.stretch,
                                       children: [
                                         Text(
-                                          'Equipped Avatar',
+                                          'Equipped Skin',
                                           style: theme.textTheme.labelLarge
                                               ?.copyWith(
                                                 color: theme
@@ -1478,6 +1424,8 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
                                           focusedVariant: selectedFocused,
                                           celebratingVariant:
                                               selectedCelebrating,
+                                          sadVariant:
+                                              AvatarAssetCatalog.defaultVariant,
                                         ),
                                       ],
                                     ),
@@ -1490,7 +1438,7 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
                                     icon: const Icon(
                                       Icons.account_circle_outlined,
                                     ),
-                                    label: const Text('Change Avatar'),
+                                    label: const Text('Change Skin'),
                                   ),
                                 ],
                               );

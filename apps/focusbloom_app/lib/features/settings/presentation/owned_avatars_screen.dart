@@ -18,29 +18,8 @@ class OwnedAvatarsScreen extends StatelessWidget {
     required AvatarInventory inventory,
     required String avatarId,
   }) {
-    final idle = inventory
-        .variantsForState(avatarId: avatarId, state: AvatarVisualState.idle)
-        .toList(growable: false);
-    final focused = inventory
-        .variantsForState(avatarId: avatarId, state: AvatarVisualState.focused)
-        .toList(growable: false);
-    final celebrating = inventory
-        .variantsForState(
-          avatarId: avatarId,
-          state: AvatarVisualState.celebrating,
-        )
-        .toList(growable: false);
-
-    String pick(List<String> values, String preferred) {
-      if (values.contains(preferred)) return preferred;
-      return AvatarAssetCatalog.defaultVariant;
-    }
-
     return AvatarSelectionDraft(
-      avatarId: avatarId,
-      idleVariant: pick(idle, selection.idleVariant),
-      focusedVariant: pick(focused, selection.focusedVariant),
-      celebratingVariant: pick(celebrating, selection.celebratingVariant),
+      avatarId: AvatarAssetCatalog.normalizedAvatarId(avatarId),
     );
   }
 
@@ -92,7 +71,7 @@ class OwnedAvatarsScreen extends StatelessWidget {
                 padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
                 children: [
                   Text(
-                    'Choose an avatar to customize its Idle, Focused, and Celebrating states.',
+                    'Choose a complete avatar skin package.',
                     style: theme.textTheme.bodyMedium,
                   ),
                   const SizedBox(height: 14),
