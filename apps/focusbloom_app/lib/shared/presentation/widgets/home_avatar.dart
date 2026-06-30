@@ -108,6 +108,7 @@ class _HomeAvatarState extends State<HomeAvatar>
                 AvatarVisualState.idle => math.sin(phase) * 2.2,
                 AvatarVisualState.focused => math.sin(phase) * 1.6,
                 AvatarVisualState.celebrating => math.sin(phase) * 5.2,
+                AvatarVisualState.sad => math.sin(phase) * 1.2,
               };
 
         final scale = !widget.animateMotion
@@ -117,6 +118,7 @@ class _HomeAvatarState extends State<HomeAvatar>
                 AvatarVisualState.focused => 1.01 + (math.sin(phase) * 0.008),
                 AvatarVisualState.celebrating =>
                   1.05 + (math.sin(phase) * 0.02),
+                AvatarVisualState.sad => 0.98 + (math.sin(phase) * 0.004),
               };
 
         final assetPath = AvatarAssetCatalog.pathFor(
@@ -192,6 +194,7 @@ class _HomeAvatarState extends State<HomeAvatar>
       AvatarMood.idle => AvatarVisualState.idle,
       AvatarMood.focused => AvatarVisualState.focused,
       AvatarMood.happy => AvatarVisualState.celebrating,
+      AvatarMood.sad => AvatarVisualState.sad,
     };
   }
 
@@ -207,6 +210,7 @@ class _HomeAvatarState extends State<HomeAvatar>
       AvatarVisualState.idle => settings.selectedIdleVariant,
       AvatarVisualState.focused => settings.selectedFocusedVariant,
       AvatarVisualState.celebrating => settings.selectedCelebratingVariant,
+      AvatarVisualState.sad => AvatarAssetCatalog.defaultVariant,
     };
   }
 }
