@@ -9,53 +9,19 @@ import 'avatar_asset_catalog.dart';
 import 'avatar_shop_catalog.dart';
 
 class AvatarInventory {
-  AvatarInventory({
-    required this.ownedAvatarIds,
-    required this.ownedVariantsByAvatar,
-  });
+  AvatarInventory({required this.ownedSkinPackageIds});
 
   static AvatarInventory get defaults => AvatarInventory(
-    ownedAvatarIds: <String>{AvatarAssetCatalog.defaultAvatarId},
-    ownedVariantsByAvatar: <String, Map<AvatarVisualState, Set<String>>>{
-      AvatarAssetCatalog.defaultAvatarId: _defaultStateVariants(),
-    },
+    ownedSkinPackageIds: <String>{AvatarAssetCatalog.defaultSkinPackageId},
   );
 
-  final Set<String> ownedAvatarIds;
-  final Map<String, Map<AvatarVisualState, Set<String>>> ownedVariantsByAvatar;
+  final Set<String> ownedSkinPackageIds;
 
-  static Map<AvatarVisualState, Set<String>> _defaultStateVariants() {
-    return <AvatarVisualState, Set<String>>{
-      AvatarVisualState.idle: <String>{AvatarAssetCatalog.defaultVariant},
-      AvatarVisualState.focused: <String>{AvatarAssetCatalog.defaultVariant},
-      AvatarVisualState.celebrating: <String>{
-        AvatarAssetCatalog.defaultVariant,
-      },
-      AvatarVisualState.sad: <String>{AvatarAssetCatalog.defaultVariant},
-    };
-  }
-
-  bool ownsAvatar(String avatarId) => ownedAvatarIds.contains(avatarId);
-
-  Set<String> variantsForState({
-    required String avatarId,
-    required AvatarVisualState state,
-  }) {
-    final stateMap = ownedVariantsByAvatar[avatarId];
-    if (stateMap == null) return <String>{AvatarAssetCatalog.defaultVariant};
-    final variants = stateMap[state];
-    if (variants == null || variants.isEmpty) {
-      return <String>{AvatarAssetCatalog.defaultVariant};
-    }
-    return variants;
-  }
-
-  bool ownsVariant({
-    required String avatarId,
-    required AvatarVisualState state,
-    required String variant,
-  }) {
-    return variantsForState(avatarId: avatarId, state: state).contains(variant);
+  bool ownsSkinPackage(String skinPackageId) {
+    final normalized = AvatarAssetCatalog.normalizedSkinPackageId(
+      skinPackageId,
+    );
+    return ownedSkinPackageIds.contains(normalized);
   }
 }
 
@@ -97,121 +63,24 @@ class AvatarInventoryService {
 
   String? get _uid => FirebaseAuth.instance.currentUser?.uid;
 
-  CollectionReference<Map<String, dynamic>> _avatarsCol(String uid) {
-    return _users.doc(uid).collection('avatars');
-  }
-
-  DocumentReference<Map<String, dynamic>> _avatarDoc(
-    String uid,
-    String avatarId,
-  ) {
-    return _avatarsCol(uid).doc(avatarId);
-  }
-
-  String _stateKey(AvatarVisualState state) {
-    return switch (state) {
-      AvatarVisualState.idle => 'idle',
-      AvatarVisualState.focused => 'focused',
-      AvatarVisualState.celebrating => 'celebrating',
-      AvatarVisualState.sad => 'sad',
-    };
-  }
-
-  AvatarVisualState? _stateFromKey(String key) {
-    switch (key) {
-      case 'idle':
-        return AvatarVisualState.idle;
-      case 'focused':
-        return AvatarVisualState.focused;
-      case 'celebrating':
-        return AvatarVisualState.celebrating;
-      case 'sad':
-        return AvatarVisualState.sad;
-      default:
-        return null;
+  Set<String> _ownedSkinPackageIdsFromData(Map<String, dynamic>? data) {
+    final ownedSkinPackageIds = <String>{};
+    final rawIds = data?['ownedSkinPackageIds'];
+    if (rawIds is List) {
+      for (final raw in rawIds) {
+        final id = raw is String ? raw.trim() : '';
+        if (id.isEmpty || !AvatarAssetCatalog.hasSkinPackage(id)) continue;
+        ownedSkinPackageIds.add(AvatarAssetCatalog.normalizedSkinPackageId(id));
+      }
     }
+    ownedSkinPackageIds.add(AvatarAssetCatalog.defaultSkinPackageId);
+    return ownedSkinPackageIds;
   }
 
-  Map<String, List<String>> _serializeVariantsForFirestore(
-    Map<AvatarVisualState, Set<String>> variants,
-  ) {
-    final idle =
-        variants[AvatarVisualState.idle]?.toList(growable: false) ??
-        <String>[AvatarAssetCatalog.defaultVariant];
-    final focused =
-        variants[AvatarVisualState.focused]?.toList(growable: false) ??
-        <String>[AvatarAssetCatalog.defaultVariant];
-    final celebrating =
-        variants[AvatarVisualState.celebrating]?.toList(growable: false) ??
-        <String>[AvatarAssetCatalog.defaultVariant];
-    final sad =
-        variants[AvatarVisualState.sad]?.toList(growable: false) ??
-        <String>[AvatarAssetCatalog.defaultVariant];
-    idle.sort();
-    focused.sort();
-    celebrating.sort();
-    sad.sort();
-    return <String, List<String>>{
-      'idle': idle,
-      'focused': focused,
-      'celebrating': celebrating,
-      'sad': sad,
-    };
-  }
-
-  Map<AvatarVisualState, Set<String>> _withDefaults(
-    Map<AvatarVisualState, Set<String>> variants,
-  ) {
-    final result = <AvatarVisualState, Set<String>>{
-      AvatarVisualState.idle: Set<String>.from(
-        variants[AvatarVisualState.idle] ?? const <String>[],
-      ),
-      AvatarVisualState.focused: Set<String>.from(
-        variants[AvatarVisualState.focused] ?? const <String>[],
-      ),
-      AvatarVisualState.celebrating: Set<String>.from(
-        variants[AvatarVisualState.celebrating] ?? const <String>[],
-      ),
-      AvatarVisualState.sad: Set<String>.from(
-        variants[AvatarVisualState.sad] ?? const <String>[],
-      ),
-    };
-    result[AvatarVisualState.idle]!.add(AvatarAssetCatalog.defaultVariant);
-    result[AvatarVisualState.focused]!.add(AvatarAssetCatalog.defaultVariant);
-    result[AvatarVisualState.celebrating]!.add(
-      AvatarAssetCatalog.defaultVariant,
+  AvatarInventory _inventoryFromUserData(Map<String, dynamic>? data) {
+    return AvatarInventory(
+      ownedSkinPackageIds: _ownedSkinPackageIdsFromData(data),
     );
-    result[AvatarVisualState.sad]!.add(AvatarAssetCatalog.defaultVariant);
-    return result;
-  }
-
-  Future<void> _upsertAvatarDocWithMergedVariants({
-    required String uid,
-    required String avatarId,
-  }) async {
-    final docRef = _avatarDoc(uid, avatarId);
-    final existing = await docRef.get();
-    final current = existing.data() ?? <String, dynamic>{};
-    final merged = _withDefaults(_parseVariantsMapFromDoc(current));
-
-    final payload = <String, dynamic>{
-      'owned': true,
-      'updatedAt': FieldValue.serverTimestamp(),
-      if (!existing.exists) 'createdAt': FieldValue.serverTimestamp(),
-      'variants': _serializeVariantsForFirestore(merged),
-    };
-
-    await docRef.set(payload, SetOptions(merge: true));
-  }
-
-  Future<void> _grantAvatarOwnership(String uid, String avatarId) async {
-    await _upsertAvatarDocWithMergedVariants(uid: uid, avatarId: avatarId);
-  }
-
-  bool _isOwnedAvatarDoc(Map<String, dynamic>? data) {
-    if (data == null) return false;
-    final ownedFlag = data['owned'];
-    return ownedFlag is bool ? ownedFlag : true;
   }
 
   double _goldFromUserDoc(DocumentSnapshot<Map<String, dynamic>> snapshot) {
@@ -219,89 +88,19 @@ class AvatarInventoryService {
     return rawGold is num ? rawGold.toDouble() : 0.0;
   }
 
-  Map<AvatarVisualState, Set<String>> _parseVariantsMapFromDoc(
-    Map<String, dynamic> rawDoc,
-  ) {
-    final parsed = <AvatarVisualState, Set<String>>{
-      AvatarVisualState.idle: <String>{AvatarAssetCatalog.defaultVariant},
-      AvatarVisualState.focused: <String>{AvatarAssetCatalog.defaultVariant},
-      AvatarVisualState.celebrating: <String>{
-        AvatarAssetCatalog.defaultVariant,
-      },
-      AvatarVisualState.sad: <String>{AvatarAssetCatalog.defaultVariant},
-    };
-
-    final rawVariants = rawDoc['variants'];
-
-    if (rawVariants is Map) {
-      for (final entry in rawVariants.entries) {
-        final key = entry.key is String ? entry.key as String : '';
-        final state = _stateFromKey(key);
-        if (state == null) continue;
-        final rawList = entry.value;
-        if (rawList is! List) continue;
-        final variants = <String>{AvatarAssetCatalog.defaultVariant};
-        for (final raw in rawList) {
-          final variant = raw is String ? raw.trim() : '';
-          if (variant.isEmpty) continue;
-          variants.add(variant);
-        }
-        parsed[state] = variants;
-      }
-    }
-
-    // Backward compatibility for docs written with flat dotted keys.
-    for (final state in AvatarVisualState.values) {
-      final rawList = rawDoc['variants.${_stateKey(state)}'];
-      if (rawList is! List) continue;
-      final variants = <String>{AvatarAssetCatalog.defaultVariant};
-      for (final raw in rawList) {
-        final variant = raw is String ? raw.trim() : '';
-        if (variant.isEmpty) continue;
-        variants.add(variant);
-      }
-      parsed[state] = variants;
-    }
-
-    return parsed;
-  }
-
-  AvatarInventory _inventoryFromAvatarDocs(
-    List<QueryDocumentSnapshot<Map<String, dynamic>>> docs,
-  ) {
-    final ownedAvatarIds = <String>{};
-    final ownedVariantsByAvatar =
-        <String, Map<AvatarVisualState, Set<String>>>{};
-
-    for (final doc in docs) {
-      final rawAvatarId = doc.id.trim();
-      if (rawAvatarId.isEmpty || !AvatarAssetCatalog.hasAvatar(rawAvatarId)) {
-        continue;
-      }
-      final avatarId = AvatarAssetCatalog.normalizedAvatarId(rawAvatarId);
-
-      final data = doc.data();
-      final ownedFlag = data['owned'];
-      final isOwned = ownedFlag is bool ? ownedFlag : true;
-      if (!isOwned) continue;
-
-      ownedAvatarIds.add(avatarId);
-      ownedVariantsByAvatar[avatarId] = _parseVariantsMapFromDoc(data);
-    }
-
-    if (ownedAvatarIds.isEmpty) return AvatarInventory.defaults;
-
-    return AvatarInventory(
-      ownedAvatarIds: ownedAvatarIds,
-      ownedVariantsByAvatar: ownedVariantsByAvatar,
-    );
-  }
-
   Future<void> ensureDefaultsForCurrentUser() async {
     final uid = _uid;
     if (uid == null || uid.isEmpty) return;
 
-    await _grantAvatarOwnership(uid, AvatarAssetCatalog.defaultAvatarId);
+    final currentEmail = FirebaseAuth.instance.currentUser?.email;
+    await _users.doc(uid).set({
+      'uid': uid,
+      'email': ?currentEmail,
+      'ownedSkinPackageIds': FieldValue.arrayUnion([
+        AvatarAssetCatalog.defaultSkinPackageId,
+      ]),
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
   }
 
   Stream<AvatarInventory> watchInventory() {
@@ -310,8 +109,8 @@ class AvatarInventoryService {
       return Stream<AvatarInventory>.value(AvatarInventory.defaults);
     }
 
-    return _avatarsCol(uid).snapshots().map((snapshot) {
-      return _inventoryFromAvatarDocs(snapshot.docs);
+    return _users.doc(uid).snapshots().map((snapshot) {
+      return _inventoryFromUserData(snapshot.data());
     });
   }
 
@@ -320,11 +119,11 @@ class AvatarInventoryService {
     final uid = _uid;
     if (uid == null || uid.isEmpty) return AvatarInventory.defaults;
 
-    final query = await _avatarsCol(uid).get();
-    return _inventoryFromAvatarDocs(query.docs);
+    final snapshot = await _users.doc(uid).get();
+    return _inventoryFromUserData(snapshot.data());
   }
 
-  Future<ShopPurchaseResult> buyAvatar(String avatarId) async {
+  Future<ShopPurchaseResult> buySkinPackage(String skinPackageId) async {
     final uid = _uid;
     if (uid == null || uid.isEmpty) {
       return const ShopPurchaseResult(
@@ -333,11 +132,12 @@ class AvatarInventoryService {
       );
     }
 
-    final avatarItem = AvatarShopCatalog.avatarById(avatarId);
-    if (avatarItem == null) {
+    final packageId = AvatarAssetCatalog.normalizedSkinPackageId(skinPackageId);
+    final skinPackage = AvatarShopCatalog.skinPackageById(packageId);
+    if (skinPackage == null) {
       return const ShopPurchaseResult(
         ShopPurchaseStatus.itemNotFound,
-        message: 'Avatar was not found.',
+        message: 'Skin package was not found.',
       );
     }
 
@@ -354,20 +154,19 @@ class AvatarInventoryService {
       final transactionResult = await FirebaseFirestore.instance
           .runTransaction<_PurchaseTransactionResult>((transaction) async {
             final userRef = _users.doc(uid);
-            final avatarRef = _avatarDoc(uid, avatarId);
             final userSnapshot = await transaction.get(userRef);
-            final avatarSnapshot = await transaction.get(avatarRef);
-            final avatarData = avatarSnapshot.data();
+            final userData = userSnapshot.data();
+            final ownedSkinPackageIds = _ownedSkinPackageIdsFromData(userData);
             final previousBalance = _goldFromUserDoc(userSnapshot);
 
-            if (_isOwnedAvatarDoc(avatarData)) {
+            if (ownedSkinPackageIds.contains(packageId)) {
               return _PurchaseTransactionResult(
                 status: ShopPurchaseStatus.alreadyOwned,
                 previousBalance: previousBalance,
                 newBalance: previousBalance,
               );
             }
-            if (previousBalance + 1e-9 < avatarItem.price) {
+            if (previousBalance + 1e-9 < skinPackage.price) {
               return _PurchaseTransactionResult(
                 status: ShopPurchaseStatus.insufficientGold,
                 previousBalance: previousBalance,
@@ -375,21 +174,17 @@ class AvatarInventoryService {
               );
             }
 
-            final nextBalance = previousBalance - avatarItem.price;
+            final nextBalance = previousBalance - skinPackage.price;
+            final nextOwnedSkinPackageIds = ownedSkinPackageIds.toList()
+              ..add(packageId)
+              ..sort();
+
             transaction.set(userRef, {
               'uid': uid,
               'email': currentEmail,
               'gold': nextBalance,
+              'ownedSkinPackageIds': nextOwnedSkinPackageIds,
               'updatedAt': FieldValue.serverTimestamp(),
-            }, SetOptions(merge: true));
-            transaction.set(avatarRef, {
-              'owned': true,
-              'updatedAt': FieldValue.serverTimestamp(),
-              if (!avatarSnapshot.exists)
-                'createdAt': FieldValue.serverTimestamp(),
-              'variants': _serializeVariantsForFirestore(
-                AvatarInventory._defaultStateVariants(),
-              ),
             }, SetOptions(merge: true));
 
             return _PurchaseTransactionResult(
@@ -403,22 +198,22 @@ class AvatarInventoryService {
         return ShopPurchaseResult(
           transactionResult.status,
           message: transactionResult.status == ShopPurchaseStatus.alreadyOwned
-              ? 'You already own this avatar.'
+              ? 'You already own this skin package.'
               : 'Not enough gold.',
         );
       }
 
       AppGoldStore.instance.setGold(transactionResult.newBalance);
       await UserGoldService.instance.refreshCurrentUserGold();
-      if (avatarItem.price > 0) {
+      if (skinPackage.price > 0) {
         await HistoryService.instance.logShopPurchase(
-          itemName: avatarItem.name,
-          amountSpent: avatarItem.price,
+          itemName: skinPackage.name,
+          amountSpent: skinPackage.price,
           previousBalance: transactionResult.previousBalance,
           newBalance: transactionResult.newBalance,
           extra: <String, dynamic>{
-            'itemType': 'avatar',
-            'avatarId': avatarItem.id,
+            'itemType': 'skin_package',
+            'skinPackageId': skinPackage.id,
           },
         );
       }
@@ -427,21 +222,21 @@ class AvatarInventoryService {
         ShopPurchaseStatus.error,
         message: _friendlyPurchaseError(
           e,
-          fallback: 'Could not complete avatar purchase.',
+          fallback: 'Could not complete skin package purchase.',
         ),
       );
     } catch (_) {
       return const ShopPurchaseResult(
         ShopPurchaseStatus.error,
-        message: 'Could not complete avatar purchase.',
+        message: 'Could not complete skin package purchase.',
       );
     }
 
     return ShopPurchaseResult(
       ShopPurchaseStatus.success,
-      message: avatarItem.price <= 0
-          ? 'Avatar unlocked.'
-          : 'Purchased ${avatarItem.name} for ${avatarItem.price.toStringAsFixed(0)} gold.',
+      message: skinPackage.price <= 0
+          ? 'Skin package unlocked.'
+          : 'Purchased ${skinPackage.name} for ${skinPackage.price.toStringAsFixed(0)} gold.',
     );
   }
 

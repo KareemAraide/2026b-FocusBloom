@@ -56,13 +56,15 @@ class _ShopScreenState extends State<ShopScreen> {
     }
   }
 
-  Future<void> _buyAvatar(AvatarShopAvatarItem item) async {
+  Future<void> _buySkinPackage(AvatarSkinPackage item) async {
     if (_busyItemId != null) return;
     setState(() {
       _busyItemId = item.id;
     });
     try {
-      final result = await AvatarInventoryService.instance.buyAvatar(item.id);
+      final result = await AvatarInventoryService.instance.buySkinPackage(
+        item.id,
+      );
       await _handlePurchaseResult(result);
     } finally {
       if (mounted) {
@@ -75,14 +77,12 @@ class _ShopScreenState extends State<ShopScreen> {
 
   Widget _buildPopupStatePreviewCard(
     BuildContext context, {
-    required String avatarId,
+    required String skinPackageId,
     required AvatarVisualState state,
-    required String variant,
   }) {
     final previewPath = AvatarAssetCatalog.pathFor(
-      avatarId: avatarId,
+      skinPackageId: skinPackageId,
       state: state,
-      variant: variant,
     );
     final stateLabel = AvatarAssetCatalog.stateLabel(state);
     final theme = Theme.of(context);
@@ -124,12 +124,12 @@ class _ShopScreenState extends State<ShopScreen> {
   }
 
   Future<void> _openAvatarDialog({
-    required AvatarShopAvatarItem item,
+    required AvatarSkinPackage item,
     required AvatarInventory inventory,
     required double currentGold,
     required bool isOffline,
   }) async {
-    final owned = inventory.ownsAvatar(item.id);
+    final owned = inventory.ownsSkinPackage(item.id);
     final canAfford = currentGold + 1e-9 >= item.price;
     final canBuy = !isOffline && !owned && canAfford && !_isBusy(item.id);
 
@@ -150,36 +150,33 @@ class _ShopScreenState extends State<ShopScreen> {
                 const SizedBox(height: 12),
                 _buildPopupStatePreviewCard(
                   context,
-                  avatarId: item.id,
+                  skinPackageId: item.id,
                   state: AvatarVisualState.idle,
-                  variant: AvatarAssetCatalog.defaultVariant,
                 ),
                 const SizedBox(height: 10),
                 _buildPopupStatePreviewCard(
                   context,
-                  avatarId: item.id,
+                  skinPackageId: item.id,
                   state: AvatarVisualState.focused,
-                  variant: AvatarAssetCatalog.defaultVariant,
                 ),
                 const SizedBox(height: 10),
                 _buildPopupStatePreviewCard(
                   context,
-                  avatarId: item.id,
+                  skinPackageId: item.id,
                   state: AvatarVisualState.celebrating,
-                  variant: AvatarAssetCatalog.defaultVariant,
                 ),
                 const SizedBox(height: 10),
                 _buildPopupStatePreviewCard(
                   context,
-                  avatarId: item.id,
+                  skinPackageId: item.id,
                   state: AvatarVisualState.sad,
-                  variant: AvatarAssetCatalog.defaultVariant,
                 ),
                 if (isOffline) ...[
                   const SizedBox(height: 10),
                   const OfflineNotice(
                     title: 'Purchase unavailable',
-                    message: 'Avatar purchases require an internet connection.',
+                    message:
+                        'Skin package purchases require an internet connection.',
                   ),
                 ],
               ],
@@ -194,7 +191,7 @@ class _ShopScreenState extends State<ShopScreen> {
               onPressed: canBuy
                   ? () async {
                       Navigator.of(context).pop();
-                      await _buyAvatar(item);
+                      await _buySkinPackage(item);
                     }
                   : null,
               child: owned
@@ -252,7 +249,7 @@ class _ShopScreenState extends State<ShopScreen> {
     required bool isOffline,
   }) {
     return GridView.builder(
-      itemCount: AvatarShopCatalog.avatars.length,
+      itemCount: AvatarShopCatalog.skinPackages.length,
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
       gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
@@ -262,8 +259,8 @@ class _ShopScreenState extends State<ShopScreen> {
         childAspectRatio: 0.92,
       ),
       itemBuilder: (context, index) {
-        final item = AvatarShopCatalog.avatars[index];
-        final owned = inventory.ownsAvatar(item.id);
+        final item = AvatarShopCatalog.skinPackages[index];
+        final owned = inventory.ownsSkinPackage(item.id);
         final footer = owned
             ? 'Owned'
             : isOffline
@@ -273,9 +270,8 @@ class _ShopScreenState extends State<ShopScreen> {
             : '${formatGoldShort(item.price)} gold';
         return AvatarSquareTile(
           title: item.name,
-          avatarId: item.id,
+          skinPackageId: item.id,
           state: AvatarVisualState.idle,
-          variant: AvatarAssetCatalog.defaultVariant,
           selected: owned,
           footerText: footer,
           onTap: () => _openAvatarDialog(

@@ -330,24 +330,19 @@ class HistoryService {
     );
   }
 
-  Future<void> logAvatarItemUnlocked({
+  Future<void> logAvatarSkinPackageUnlocked({
     required String itemType,
     required String itemName,
-    required String avatarId,
-    String? state,
-    String? variant,
+    required String skinPackageId,
     double? amountSpent,
   }) async {
     final safeItemType = itemType.trim().isEmpty ? 'item' : itemType.trim();
     final safeName = itemName.trim().isEmpty ? 'Item' : itemName.trim();
     final title = safeItemType == 'skin_package'
         ? 'Avatar skin unlocked: $safeName'
-        : 'Avatar unlocked: $safeName';
+        : 'Avatar item unlocked: $safeName';
     final detailParts = <String>[
-      'Avatar: $avatarId',
-      if (state != null && state.trim().isNotEmpty) 'State: ${state.trim()}',
-      if (variant != null && variant.trim().isNotEmpty)
-        'Variant: ${variant.trim()}',
+      'Skin package: $skinPackageId',
       if (amountSpent != null) 'Cost: ${amountSpent.toStringAsFixed(2)} gold',
     ];
     await logEvent(
@@ -359,9 +354,7 @@ class HistoryService {
         'action': 'unlock',
         'itemType': safeItemType,
         'itemName': safeName,
-        'avatarId': avatarId,
-        'state': state,
-        'variant': variant,
+        'skinPackageId': skinPackageId,
         'amountSpent': amountSpent,
       },
     );
