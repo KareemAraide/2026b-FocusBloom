@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -31,7 +32,7 @@ class HomeAvatar extends StatefulWidget {
 class _HomeAvatarState extends State<HomeAvatar>
     with SingleTickerProviderStateMixin {
   late final AnimationController _motionController;
-  bool _didPrecache = false;
+  String? _lastDeferredPrecacheKey;
 
   @override
   void initState() {
@@ -40,28 +41,6 @@ class _HomeAvatarState extends State<HomeAvatar>
       vsync: this,
       duration: const Duration(milliseconds: 1800),
     )..repeat();
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (_didPrecache) return;
-    _didPrecache = true;
-    final settings = AppSettingsStore.instance.settings;
-    final selectedSkinPackageId = AvatarAssetCatalog.normalizedSkinPackageId(
-      (widget.skinPackageId ?? settings.selectedSkinPackageId).trim(),
-    );
-    for (final state in AvatarVisualState.values) {
-      precacheImage(
-        AssetImage(
-          AvatarAssetCatalog.pathFor(
-            skinPackageId: selectedSkinPackageId,
-            state: state,
-          ),
-        ),
-        context,
-      );
-    }
   }
 
   @override
@@ -88,6 +67,10 @@ class _HomeAvatarState extends State<HomeAvatar>
             AvatarAssetCatalog.normalizedSkinPackageId(
               (widget.skinPackageId ?? settings.selectedSkinPackageId).trim(),
             );
+        _scheduleDeferredPrecache(
+          skinPackageId: selectedSkinPackageId,
+          primaryState: visualState,
+        );
 
         final yOffset = !widget.animateMotion
             ? 0.0
@@ -182,5 +165,46 @@ class _HomeAvatarState extends State<HomeAvatar>
       AvatarMood.happy => AvatarVisualState.celebrating,
       AvatarMood.sad => AvatarVisualState.sad,
     };
+  }
+
+  void _scheduleDeferredPrecache({
+    required String skinPackageId,
+    required AvatarVisualState primaryState,
+  }) {
+    final precacheKey = '$skinPackageId:${primaryState.name}';
+    if (_lastDeferredPrecacheKey == precacheKey) return;
+    _lastDeferredPrecacheKey = precacheKey;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _lastDeferredPrecacheKey != precacheKey) return;
+      unawaited(
+        _precacheRemainingStates(
+          skinPackageId: skinPackageId,
+          primaryState: primaryState,
+          expectedKey: precacheKey,
+        ),
+      );
+    });
+  }
+
+  Future<void> _precacheRemainingStates({
+    required String skinPackageId,
+    required AvatarVisualState primaryState,
+    required String expectedKey,
+  }) async {
+    for (final state in AvatarVisualState.values) {
+      if (state == primaryState) continue;
+      if (!mounted || _lastDeferredPrecacheKey != expectedKey) return;
+      await Future<void>.delayed(const Duration(milliseconds: 32));
+      if (!mounted || _lastDeferredPrecacheKey != expectedKey) return;
+      await precacheImage(
+        AssetImage(
+          AvatarAssetCatalog.pathFor(
+            skinPackageId: skinPackageId,
+            state: state,
+          ),
+        ),
+        context,
+      );
+    }
   }
 }

@@ -31,6 +31,7 @@ void main() {
         stopTaskNotifications: () async {},
         startTaskNotificationsForUser: (_) async {},
         applyFocusDefaults: () async {},
+        preloadSelectedAvatarSkinPackage: (_) async {},
         shouldResumeStrictTimerSession: () async => false,
       ),
     );
@@ -59,6 +60,7 @@ void main() {
         stopTaskNotifications: () async {},
         startTaskNotificationsForUser: (_) async {},
         applyFocusDefaults: () async {},
+        preloadSelectedAvatarSkinPackage: (_) async {},
         shouldResumeStrictTimerSession: () async => false,
       ),
     );
@@ -102,6 +104,7 @@ void main() {
         stopTaskNotifications: () async {},
         startTaskNotificationsForUser: (_) async {},
         applyFocusDefaults: () async {},
+        preloadSelectedAvatarSkinPackage: (_) async {},
         shouldResumeStrictTimerSession: () async => false,
       ),
     );
@@ -139,6 +142,7 @@ void main() {
         stopTaskNotifications: () async {},
         startTaskNotificationsForUser: (_) async {},
         applyFocusDefaults: () async {},
+        preloadSelectedAvatarSkinPackage: (_) async {},
         shouldResumeStrictTimerSession: () async => false,
       );
 
@@ -178,6 +182,7 @@ void main() {
         stopTaskNotifications: () async {},
         startTaskNotificationsForUser: (_) async {},
         applyFocusDefaults: () async {},
+        preloadSelectedAvatarSkinPackage: (_) async {},
         shouldResumeStrictTimerSession: () async => false,
       ),
     );
