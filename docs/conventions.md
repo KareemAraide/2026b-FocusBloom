@@ -24,6 +24,7 @@ It is written in English and kept in the repo to stay versioned with the code.
 - Main branches:
   - `main` (stable baseline)
   - `develop` (active development integration)
+  - `release/1.0` (Sprint 1 release branch)
 - Branch hierarchy for implementation work:
   - Parent integration branch: `<type>/<feature-area>/main` (created from `develop`)
   - Issue branch: `<type>/<feature-area>/<issue-number>-<short-slug>` (created from parent branch)
