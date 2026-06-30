@@ -142,6 +142,12 @@ class _ShopScreenState extends State<ShopScreen> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
+                Text(
+                  item.description,
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.bodyMedium,
+                ),
+                const SizedBox(height: 12),
                 _buildPopupStatePreviewCard(
                   context,
                   avatarId: item.id,
@@ -168,12 +174,6 @@ class _ShopScreenState extends State<ShopScreen> {
                   avatarId: item.id,
                   state: AvatarVisualState.sad,
                   variant: AvatarAssetCatalog.defaultVariant,
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  item.description,
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.bodyMedium,
                 ),
                 if (isOffline) ...[
                   const SizedBox(height: 10),

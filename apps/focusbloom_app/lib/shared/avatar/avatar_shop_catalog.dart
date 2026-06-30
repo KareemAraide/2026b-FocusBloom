@@ -28,8 +28,8 @@ class AvatarShopCatalog {
       id: 'project_orion',
       name: 'Project Orion',
       description:
-          'A cyberpunk warrior skin with neon armor and steady resolve.',
-      price: 250,
+          'A brave warrior with a free spirit and steady resolve, reimagined in dark armor and glowing light.',
+      price: 500,
     ),
   ];
 

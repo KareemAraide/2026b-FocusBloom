@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../../shared/avatar/avatar_asset_catalog.dart';
 import '../../../shared/data/focus_timer_session_store.dart';
 import '../../../shared/data/task_service.dart';
 import '../../../shared/data/user_gold_service.dart';
@@ -442,15 +443,10 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
     if (!mounted) return;
     await _clearFocusSessionSideEffects();
     _resetTimerState();
-    if (hasLinkedTask) {
-      _showMessage(
-        'Session stopped. Task kept open. You earned ${earnedGold.toStringAsFixed(2)} gold.',
-      );
-    } else {
-      _showMessage(
-        'Session stopped. You earned ${earnedGold.toStringAsFixed(2)} gold.',
-      );
-    }
+    await _showStoppedSessionNotice(
+      earnedGold: earnedGold,
+      linkedTaskKeptOpen: hasLinkedTask,
+    );
   }
 
   Future<void> _stopAndCompleteTask(double elapsedSeconds) async {
@@ -567,6 +563,28 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
         builder: (_) => TimerCompletionScreen(
           earnedGold: earnedGold,
           linkedTaskCompleted: linkedTaskCompleted,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showStoppedSessionNotice({
+    required double earnedGold,
+    required bool linkedTaskKeptOpen,
+  }) async {
+    if (!mounted) return;
+    _switchToStandaloneTimer();
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => TimerCompletionScreen(
+          earnedGold: earnedGold,
+          linkedTaskCompleted: false,
+          title: 'Session stopped',
+          message: linkedTaskKeptOpen
+              ? 'The task is still open. You earned ${earnedGold.toStringAsFixed(2)} gold for the focus time you completed.'
+              : 'You earned ${earnedGold.toStringAsFixed(2)} gold for the focus time you completed. Take a breath and try again.',
+          avatarState: AvatarVisualState.sad,
+          showConfetti: false,
         ),
       ),
     );
