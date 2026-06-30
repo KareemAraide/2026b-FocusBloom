@@ -14,6 +14,7 @@ import '../features/profile/presentation/profile_screen.dart';
 import '../features/settings/presentation/user_settings_screen.dart';
 import '../features/shop/presentation/shop_screen.dart';
 import '../features/timer/presentation/timer_screen.dart';
+import '../shared/avatar/avatar_asset_preloader.dart';
 import '../shared/data/focus_timer_session_store.dart';
 import '../shared/data/task_notification_service.dart';
 import '../shared/data/user_gold_service.dart';
@@ -45,6 +46,7 @@ class FocusBloomApp extends StatelessWidget {
     this.startTaskNotificationsForUser,
     this.stopTaskNotifications,
     this.applyFocusDefaults,
+    this.preloadSelectedAvatarSkinPackage,
     this.shouldResumeStrictTimerSession,
   });
 
@@ -62,6 +64,8 @@ class FocusBloomApp extends StatelessWidget {
   final Future<void> Function(String? uid)? startTaskNotificationsForUser;
   final Future<void> Function()? stopTaskNotifications;
   final Future<void> Function()? applyFocusDefaults;
+  final Future<void> Function(BuildContext context)?
+  preloadSelectedAvatarSkinPackage;
   final Future<bool> Function()? shouldResumeStrictTimerSession;
 
   @override
@@ -138,6 +142,9 @@ class FocusBloomApp extends StatelessWidget {
             applyFocusDefaults:
                 applyFocusDefaults ??
                 FocusModeStore.instance.applyDefaultsFromUserSettings,
+            preloadSelectedAvatarSkinPackage:
+                preloadSelectedAvatarSkinPackage ??
+                AvatarAssetPreloader.instance.preloadSelectedSkinPackage,
             shouldResumeStrictTimerSession: shouldResumeStrictTimerSession,
           ),
         );
@@ -163,6 +170,7 @@ class AuthSessionGate extends StatefulWidget {
     required this.startTaskNotificationsForUser,
     required this.stopTaskNotifications,
     required this.applyFocusDefaults,
+    required this.preloadSelectedAvatarSkinPackage,
     this.shouldResumeStrictTimerSession,
   });
 
@@ -180,6 +188,8 @@ class AuthSessionGate extends StatefulWidget {
   final Future<void> Function(String? uid) startTaskNotificationsForUser;
   final Future<void> Function() stopTaskNotifications;
   final Future<void> Function() applyFocusDefaults;
+  final Future<void> Function(BuildContext context)
+  preloadSelectedAvatarSkinPackage;
   final Future<bool> Function()? shouldResumeStrictTimerSession;
 
   @override
@@ -233,10 +243,7 @@ class _AuthSessionGateState extends State<AuthSessionGate> {
       } else {
         final refreshedUser = widget.currentUserGetter();
         if (refreshedUser?.emailVerified == true) {
-          await widget.loadGoldForUser(refreshedUser!.uid);
-          await widget.loadSettingsForUser(refreshedUser.uid);
-          await widget.applyFocusDefaults();
-          await widget.startTaskNotificationsForUser(refreshedUser.uid);
+          await _prepareSignedInUser(refreshedUser!.uid);
         } else {
           _clearLocalSignedInState();
         }
@@ -270,6 +277,8 @@ class _AuthSessionGateState extends State<AuthSessionGate> {
   Future<void> _prepareSignedInUser(String uid) async {
     await widget.loadGoldForUser(uid);
     await widget.loadSettingsForUser(uid);
+    if (!mounted) return;
+    await widget.preloadSelectedAvatarSkinPackage(context);
     await widget.applyFocusDefaults();
     await widget.startTaskNotificationsForUser(uid);
   }

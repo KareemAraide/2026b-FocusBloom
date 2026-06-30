@@ -4,6 +4,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../../shared/avatar/avatar_asset_preloader.dart';
 import '../../../shared/avatar/avatar_asset_catalog.dart';
 import '../../../shared/avatar/avatar_inventory_service.dart';
 import '../../../shared/avatar/avatar_shop_catalog.dart';
@@ -833,6 +834,15 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
     setState(() {
       _selectedSkinPackageId = result.skinPackageId;
     });
+    unawaited(
+      AvatarAssetPreloader.instance
+          .preloadSkinPackage(
+            context,
+            skinPackageId: result.skinPackageId,
+            minimumDuration: Duration.zero,
+          )
+          .catchError((_) {}),
+    );
     unawaited(_saveCurrentSettings());
   }
 
