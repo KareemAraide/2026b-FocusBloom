@@ -26,13 +26,14 @@ It is written in English and kept in the repo to stay versioned with the code.
   - `develop` (active development integration)
   - `release/1.0` (Sprint 1 release branch)
 - Branch hierarchy for implementation work:
-  - Parent integration branch: `<type>/<feature-area>/main` (created from `develop`)
-  - Issue branch: `<type>/<feature-area>/<issue-number>-<short-slug>` (created from parent branch)
+  - Parent integration branch: `feature/<feature-area>/main` (created from `develop`)
+  - Issue branch: `feature/<feature-area>/<issue-number>-<short-slug>` (created from parent branch)
   - Examples:
     - `feature/avatar-shop-state-packs/main`
     - `feature/avatar-shop-state-packs/89-orion-skin-packages`
-    - `bugfix/dismiss-keyboard-focus/main`
-    - `bugfix/dismiss-keyboard-focus/58-dismiss-keyboard-focus`
+- Release branch hierarchy:
+  - Release branch: `release/<version-or-sprint>`
+  - Example: `release/1.0`
 - One implementation issue per issue branch. No mixing unrelated changes.
 - Merge path:
   - `issue branch` -> `parent integration branch` -> `develop`
@@ -104,8 +105,8 @@ It is written in English and kept in the repo to stay versioned with the code.
 - Must be in the **FocusBloom** project with one of the current planning values.
 - Must have **exactly one** linked Development branch.
 - Linked Development branch must follow:
-  - Parent integration branch: `<type>/<feature-area>/main`
-  - Issue branch: `<type>/<feature-area>/<issue-number>-<short-slug>`
+  - Parent integration branch: `feature/<feature-area>/main`
+  - Issue branch: `feature/<feature-area>/<issue-number>-<short-slug>`
 - Must have at least one comment before closing.
 - The final/summary comment must end with `Time spent:`.
 
