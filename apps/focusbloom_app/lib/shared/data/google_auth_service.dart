@@ -38,6 +38,33 @@ class GoogleAuthService {
     return user.providerData.any((info) => info.providerId == 'google.com');
   }
 
+  static bool hasEmailSignIn(User? user) {
+    if (user == null) return false;
+    return user.providerData.any((info) => info.providerId == 'password');
+  }
+
+  static bool isGoogleOnly(User? user) {
+    return isGoogleLinked(user) && !hasEmailSignIn(user);
+  }
+
+  static bool canDisconnectGoogle(User? user) {
+    return isGoogleLinked(user) &&
+        hasEmailSignIn(user) &&
+        user?.emailVerified == true;
+  }
+
+  static String? connectedGoogleEmail(User? user) {
+    if (user == null) return null;
+    for (final info in user.providerData) {
+      if (info.providerId != 'google.com') continue;
+      final email = info.email?.trim();
+      if (email != null && email.isNotEmpty) {
+        return email;
+      }
+    }
+    return null;
+  }
+
   Future<GoogleAuthCredentialDraft?> requestGoogleCredential() async {
     final injectedProvider = _credentialProvider;
     if (injectedProvider != null) {
@@ -92,6 +119,46 @@ class GoogleAuthService {
     await _historyService.logUserSettingsUpdated(
       changedFields: const ['Google account connected'],
       data: <String, dynamic>{'googleEmail': draft.email},
+    );
+  }
+
+  Future<void> reauthenticateCurrentUserWithGoogle() async {
+    final user = _auth.currentUser;
+    if (user == null) {
+      throw StateError('User is not authenticated.');
+    }
+    if (!isGoogleLinked(user)) {
+      throw StateError('Google is not connected to this account.');
+    }
+
+    final draft = await requestGoogleCredential();
+    if (draft == null) {
+      throw const GoogleAuthCancelledException();
+    }
+    await user.reauthenticateWithCredential(draft.credential);
+  }
+
+  Future<void> disconnectGoogleFromCurrentUser() async {
+    final user = _auth.currentUser;
+    if (user == null) {
+      throw StateError('User is not authenticated.');
+    }
+    if (!isGoogleLinked(user)) {
+      throw StateError('Google is not connected to this account.');
+    }
+    if (!hasEmailSignIn(user)) {
+      throw StateError('Add email sign-in before disconnecting Google.');
+    }
+    if (!user.emailVerified) {
+      throw StateError('Verify your email before disconnecting Google.');
+    }
+
+    final googleEmail = connectedGoogleEmail(user);
+    await user.unlink('google.com');
+    await user.reload();
+    await _historyService.logUserSettingsUpdated(
+      changedFields: const ['Google account disconnected'],
+      data: <String, dynamic>{'googleEmail': googleEmail},
     );
   }
 
