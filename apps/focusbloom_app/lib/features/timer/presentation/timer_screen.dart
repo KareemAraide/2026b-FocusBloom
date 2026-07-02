@@ -672,10 +672,10 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
 
   String _formatLifeDeltaSentence(double amount) {
     if (amount > 0) {
-      return 'Life rose by ${amount.toStringAsFixed(0)}.';
+      return 'Life rose by ${amount.toStringAsFixed(2)}.';
     }
     if (amount < 0) {
-      return 'Life dropped by ${amount.abs().toStringAsFixed(0)}.';
+      return 'Life dropped by ${amount.abs().toStringAsFixed(2)}.';
     }
     return 'Life stayed steady.';
   }

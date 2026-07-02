@@ -144,8 +144,8 @@ class _TimerCompletionScreenState extends State<TimerCompletionScreen> {
       return 'Life stayed steady.';
     }
     if (amount > 0) {
-      return 'Life +${amount.toStringAsFixed(0)}.';
+      return 'Life +${amount.toStringAsFixed(2)}.';
     }
-    return 'Life -${amount.abs().toStringAsFixed(0)}.';
+    return 'Life -${amount.abs().toStringAsFixed(2)}.';
   }
 }

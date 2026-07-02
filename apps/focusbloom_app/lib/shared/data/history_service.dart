@@ -250,7 +250,7 @@ class HistoryService {
         ? ' • Balance: ${previousBalance.toStringAsFixed(2)} -> ${newBalance.toStringAsFixed(2)}'
         : '';
     final lifeText = previousLife != null && newLife != null
-        ? ' • Life: ${previousLife.toStringAsFixed(0)} -> ${newLife.toStringAsFixed(0)}'
+        ? ' • Life: ${previousLife.toStringAsFixed(2)} -> ${newLife.toStringAsFixed(2)}'
         : '';
     final goldText = goldEarned >= 0
         ? '+${goldEarned.toStringAsFixed(2)}'
