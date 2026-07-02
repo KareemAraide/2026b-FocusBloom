@@ -1044,88 +1044,73 @@ class _StopActionButtons extends StatelessWidget {
         : 'Stop and complete session';
 
     return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        Expanded(
-          child: Tooltip(
-            message: keepOpenTooltip,
-            child: FilledButton(
-              style: FilledButton.styleFrom(
-                backgroundColor: colorScheme.errorContainer,
-                foregroundColor: colorScheme.onErrorContainer,
-                padding: const EdgeInsets.symmetric(
-                  vertical: 12,
-                  horizontal: 12,
-                ),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                ),
-              ),
-              onPressed: onStopKeepOpen,
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(6),
-
-                    child: const Icon(Icons.stop_rounded, size: 16),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    'Stop',
-                    style: theme.textTheme.labelLarge?.copyWith(
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 0.2,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
+        _TimerStopIconButton(
+          tooltip: keepOpenTooltip,
+          semanticLabel: keepOpenTooltip,
+          icon: Icons.stop_rounded,
+          backgroundColor: colorScheme.errorContainer,
+          foregroundColor: colorScheme.onErrorContainer,
+          borderColor: colorScheme.error.withValues(alpha: 0.36),
+          onPressed: onStopKeepOpen,
         ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Tooltip(
-            message: completeTooltip,
-            child: FilledButton(
-              style: FilledButton.styleFrom(
-                backgroundColor: colorScheme.primaryContainer,
-                foregroundColor: colorScheme.onPrimaryContainer,
-                padding: const EdgeInsets.symmetric(
-                  vertical: 12,
-                  horizontal: 12,
-                ),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                ),
-              ),
-              onPressed: onStopComplete,
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(6),
-                    decoration: BoxDecoration(
-                      color: colorScheme.onPrimaryContainer.withValues(
-                        alpha: 0.12,
-                      ),
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Icon(Icons.task_alt_rounded, size: 16),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    'Complete',
-                    style: theme.textTheme.labelLarge?.copyWith(
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 0.2,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
+        const SizedBox(width: 28),
+        _TimerStopIconButton(
+          tooltip: completeTooltip,
+          semanticLabel: completeTooltip,
+          icon: Icons.task_alt_rounded,
+          backgroundColor: colorScheme.primaryContainer,
+          foregroundColor: colorScheme.onPrimaryContainer,
+          borderColor: colorScheme.primary.withValues(alpha: 0.36),
+          onPressed: onStopComplete,
         ),
       ],
+    );
+  }
+}
+
+class _TimerStopIconButton extends StatelessWidget {
+  const _TimerStopIconButton({
+    required this.tooltip,
+    required this.semanticLabel,
+    required this.icon,
+    required this.backgroundColor,
+    required this.foregroundColor,
+    required this.borderColor,
+    required this.onPressed,
+  });
+
+  final String tooltip;
+  final String semanticLabel;
+  final IconData icon;
+  final Color backgroundColor;
+  final Color foregroundColor;
+  final Color borderColor;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: Semantics(
+        button: true,
+        label: semanticLabel,
+        child: SizedBox.square(
+          dimension: 66,
+          child: FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: backgroundColor,
+              foregroundColor: foregroundColor,
+              padding: EdgeInsets.zero,
+              elevation: 0,
+              shape: CircleBorder(side: BorderSide(color: borderColor)),
+            ),
+            onPressed: onPressed,
+            child: Icon(icon, size: 30),
+          ),
+        ),
+      ),
     );
   }
 }
