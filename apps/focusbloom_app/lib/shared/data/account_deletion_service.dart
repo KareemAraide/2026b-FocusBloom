@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 import '../state/app_connectivity_store.dart';
+import 'google_auth_service.dart';
 
 class AccountDeletionService {
   AccountDeletionService._();
@@ -12,6 +13,33 @@ class AccountDeletionService {
       FirebaseFirestore.instance.collection('users');
 
   Future<void> deleteCurrentAccount({required String currentPassword}) async {
+    final refreshedUser = await _reloadCurrentUserForDeletion();
+
+    final email = refreshedUser.email?.trim();
+    if (email == null || email.isEmpty) {
+      throw StateError('No email found for current account.');
+    }
+
+    final credential = EmailAuthProvider.credential(
+      email: email,
+      password: currentPassword,
+    );
+
+    await refreshedUser.reauthenticateWithCredential(credential);
+    await _deleteAuthenticatedUser(refreshedUser);
+  }
+
+  Future<void> deleteCurrentGoogleAccount() async {
+    final refreshedUser = await _reloadCurrentUserForDeletion();
+    if (!GoogleAuthService.isGoogleOnly(refreshedUser)) {
+      throw StateError('Google is not the only sign-in method.');
+    }
+
+    await GoogleAuthService.instance.reauthenticateCurrentUserWithGoogle();
+    await _deleteAuthenticatedUser(refreshedUser);
+  }
+
+  Future<User> _reloadCurrentUserForDeletion() async {
     final online = await AppConnectivityStore.instance.refreshNow();
     if (!online) {
       throw StateError(
@@ -30,21 +58,17 @@ class AccountDeletionService {
       throw StateError('User is not authenticated.');
     }
 
+    if (refreshedUser.uid.trim().isEmpty) {
+      throw StateError('User is not authenticated.');
+    }
+    return refreshedUser;
+  }
+
+  Future<void> _deleteAuthenticatedUser(User refreshedUser) async {
     final uid = refreshedUser.uid.trim();
-    final email = refreshedUser.email?.trim();
     if (uid.isEmpty) {
       throw StateError('User is not authenticated.');
     }
-    if (email == null || email.isEmpty) {
-      throw StateError('No email found for current account.');
-    }
-
-    final credential = EmailAuthProvider.credential(
-      email: email,
-      password: currentPassword,
-    );
-
-    await refreshedUser.reauthenticateWithCredential(credential);
     await _deleteUserFirestoreData(uid);
     await refreshedUser.delete();
   }

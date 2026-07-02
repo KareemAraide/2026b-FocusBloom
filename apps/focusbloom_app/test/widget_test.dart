@@ -40,6 +40,7 @@ void main() {
     expect(find.byKey(const Key('login_email_field')), findsOneWidget);
     expect(find.byKey(const Key('login_password_field')), findsOneWidget);
     expect(find.byKey(const Key('login_button')), findsOneWidget);
+    expect(find.byKey(const Key('google_sign_in_button')), findsOneWidget);
     expect(find.byKey(const Key('sign_up_button')), findsOneWidget);
   });
 
