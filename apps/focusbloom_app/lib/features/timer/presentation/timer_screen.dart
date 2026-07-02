@@ -1097,7 +1097,7 @@ class _TimerStopIconButton extends StatelessWidget {
         button: true,
         label: semanticLabel,
         child: SizedBox.square(
-          dimension: 66,
+          dimension: 82,
           child: FilledButton(
             style: FilledButton.styleFrom(
               backgroundColor: backgroundColor,
@@ -1107,7 +1107,7 @@ class _TimerStopIconButton extends StatelessWidget {
               shape: CircleBorder(side: BorderSide(color: borderColor)),
             ),
             onPressed: onPressed,
-            child: Icon(icon, size: 30),
+            child: Icon(icon, size: 38),
           ),
         ),
       ),
