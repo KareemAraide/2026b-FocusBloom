@@ -1114,7 +1114,7 @@ class _StopActionButtons extends StatelessWidget {
                   ),
                   const SizedBox(width: 8),
                   Text(
-                    '80%',
+                    'Complete',
                     style: theme.textTheme.labelLarge?.copyWith(
                       fontWeight: FontWeight.w800,
                       letterSpacing: 0.2,
