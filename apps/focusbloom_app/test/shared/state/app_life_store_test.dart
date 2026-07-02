@@ -12,7 +12,15 @@ void main() {
 
     test('starts at default life after reset', () {
       expect(store.life, AppLifeStore.defaultLife);
-      expect(store.displayLife, AppLifeStore.defaultLife.round());
+      expect(store.displayLife, AppLifeStore.defaultLife.floor());
+    });
+
+    test('displayLife floors precise life', () {
+      store.setLife(42.99);
+      expect(store.displayLife, 42);
+
+      store.setLife(42.01);
+      expect(store.displayLife, 42);
     });
 
     test('setLife clamps to bounds', () {

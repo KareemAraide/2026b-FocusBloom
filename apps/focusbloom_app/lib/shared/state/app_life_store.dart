@@ -12,7 +12,7 @@ class AppLifeStore extends ChangeNotifier {
   double _life = defaultLife;
 
   double get life => _life;
-  int get displayLife => _life.round();
+  int get displayLife => _life.floor();
 
   void setLife(double amount) {
     _life = amount.clamp(minLife, maxLife).toDouble();
