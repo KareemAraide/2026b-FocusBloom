@@ -54,8 +54,8 @@ class _TimerCompletionScreenState extends State<TimerCompletionScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final defaultMessage = widget.linkedTaskCompleted
-        ? 'Task completed. ${_formatGoldDelta(widget.earnedGold)} ${_formatLifeDelta(widget.lifeDelta)}'
-        : '${_formatGoldDelta(widget.earnedGold)} ${_formatLifeDelta(widget.lifeDelta)}';
+        ? 'Task completed.\n${_formatGoldDelta(widget.earnedGold)}\n${_formatLifeDelta(widget.lifeDelta)}'
+        : '${_formatGoldDelta(widget.earnedGold)}\n${_formatLifeDelta(widget.lifeDelta)}';
     return Scaffold(
       body: Stack(
         children: [
@@ -141,11 +141,11 @@ class _TimerCompletionScreenState extends State<TimerCompletionScreen> {
 
   String _formatLifeDelta(double? amount) {
     if (amount == null || amount.abs() < 0.01) {
-      return 'Life stayed steady.';
+      return 'Your Life stayed steady.';
     }
     if (amount > 0) {
-      return 'Life +${amount.toStringAsFixed(2)}.';
+      return 'Your Life increased by ${amount.toStringAsFixed(2)}.';
     }
-    return 'Life -${amount.abs().toStringAsFixed(2)}.';
+    return 'Your Life decreased by ${amount.abs().toStringAsFixed(2)}.';
   }
 }

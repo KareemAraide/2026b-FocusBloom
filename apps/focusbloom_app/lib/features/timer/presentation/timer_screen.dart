@@ -606,7 +606,7 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
           lifeDelta: economy.actualLifeDelta,
           title: 'Session stopped',
           message:
-              '${linkedTaskKeptOpen ? 'The task is still open.' : 'The session ended early.'} $goldText $lifeText',
+              '${linkedTaskKeptOpen ? 'The task is still open.' : 'The session ended early.'}\n$goldText\n$lifeText',
           avatarState: AvatarVisualState.sad,
           showConfetti: false,
         ),
@@ -672,12 +672,12 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
 
   String _formatLifeDeltaSentence(double amount) {
     if (amount > 0) {
-      return 'Life rose by ${amount.toStringAsFixed(2)}.';
+      return 'Your Life increased by ${amount.toStringAsFixed(2)}.';
     }
     if (amount < 0) {
-      return 'Life dropped by ${amount.abs().toStringAsFixed(2)}.';
+      return 'Your Life decreased by ${amount.abs().toStringAsFixed(2)}.';
     }
-    return 'Life stayed steady.';
+    return 'Your Life stayed steady.';
   }
 
   void _setEnteredFromDuration(Duration duration) {
