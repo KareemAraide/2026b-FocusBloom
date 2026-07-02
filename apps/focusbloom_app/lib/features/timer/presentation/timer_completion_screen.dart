@@ -9,6 +9,7 @@ class TimerCompletionScreen extends StatefulWidget {
     super.key,
     required this.earnedGold,
     required this.linkedTaskCompleted,
+    this.lifeDelta,
     this.title,
     this.message,
     this.buttonText = 'OK, reset timer',
@@ -18,6 +19,7 @@ class TimerCompletionScreen extends StatefulWidget {
 
   final double earnedGold;
   final bool linkedTaskCompleted;
+  final double? lifeDelta;
   final String? title;
   final String? message;
   final String buttonText;
@@ -51,6 +53,9 @@ class _TimerCompletionScreenState extends State<TimerCompletionScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final defaultMessage = widget.linkedTaskCompleted
+        ? 'Task completed. ${_formatGoldDelta(widget.earnedGold)} ${_formatLifeDelta(widget.lifeDelta)}'
+        : '${_formatGoldDelta(widget.earnedGold)} ${_formatLifeDelta(widget.lifeDelta)}';
     return Scaffold(
       body: Stack(
         children: [
@@ -103,10 +108,7 @@ class _TimerCompletionScreenState extends State<TimerCompletionScreen> {
                   ),
                   const SizedBox(height: 10),
                   Text(
-                    widget.message ??
-                        (widget.linkedTaskCompleted
-                            ? 'Task completed and ${widget.earnedGold.toStringAsFixed(2)} gold earned.'
-                            : 'You earned ${widget.earnedGold.toStringAsFixed(2)} gold.'),
+                    widget.message ?? defaultMessage,
                     textAlign: TextAlign.center,
                     style: theme.textTheme.titleMedium,
                   ),
@@ -125,5 +127,25 @@ class _TimerCompletionScreenState extends State<TimerCompletionScreen> {
         ],
       ),
     );
+  }
+
+  String _formatGoldDelta(double amount) {
+    if (amount > 0) {
+      return 'You earned ${amount.toStringAsFixed(2)} gold.';
+    }
+    if (amount < 0) {
+      return 'You lost ${amount.abs().toStringAsFixed(2)} gold.';
+    }
+    return 'Gold stayed the same.';
+  }
+
+  String _formatLifeDelta(double? amount) {
+    if (amount == null || amount.abs() < 0.01) {
+      return 'Life stayed steady.';
+    }
+    if (amount > 0) {
+      return 'Life +${amount.toStringAsFixed(0)}.';
+    }
+    return 'Life -${amount.abs().toStringAsFixed(0)}.';
   }
 }

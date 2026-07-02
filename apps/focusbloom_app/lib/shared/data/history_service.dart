@@ -235,6 +235,9 @@ class HistoryService {
     required double goldEarned,
     double? previousBalance,
     double? newBalance,
+    double? lifeDelta,
+    double? previousLife,
+    double? newLife,
     String? taskId,
     String? taskTitle,
   }) async {
@@ -246,6 +249,12 @@ class HistoryService {
     final balanceText = hasBalanceDelta
         ? ' • Balance: ${previousBalance.toStringAsFixed(2)} -> ${newBalance.toStringAsFixed(2)}'
         : '';
+    final lifeText = previousLife != null && newLife != null
+        ? ' • Life: ${previousLife.toStringAsFixed(0)} -> ${newLife.toStringAsFixed(0)}'
+        : '';
+    final goldText = goldEarned >= 0
+        ? '+${goldEarned.toStringAsFixed(2)}'
+        : goldEarned.toStringAsFixed(2);
     await logEvent(
       category: HistoryEventCategory.tasks,
       additionalCategories: const <HistoryEventCategory>[
@@ -254,7 +263,7 @@ class HistoryService {
       type: 'timer_reward',
       title: timerTitle,
       description:
-          'Elapsed: ${_fmtWork(elapsedSeconds)} • Stop mode: ${_labelStopMode(stopMode)} • Gold: +${goldEarned.toStringAsFixed(2)}$balanceText',
+          'Elapsed: ${_fmtWork(elapsedSeconds)} • Stop mode: ${_labelStopMode(stopMode)} • Gold: $goldText$balanceText$lifeText',
       data: <String, dynamic>{
         'timerSource': timerSource,
         'stopMode': stopMode,
@@ -262,6 +271,9 @@ class HistoryService {
         'goldEarned': goldEarned,
         'previousBalance': previousBalance,
         'newBalance': newBalance,
+        'lifeDelta': lifeDelta,
+        'previousLife': previousLife,
+        'newLife': newLife,
         'taskId': taskId,
         'taskTitle': taskTitle,
       },

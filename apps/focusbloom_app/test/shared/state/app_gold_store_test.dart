@@ -62,6 +62,15 @@ void main() {
       expect(store.preciseGold, greaterThan(0.0));
     });
 
+    test('applyGoldDelta returns actual bounded delta', () {
+      store.setGold(5);
+      expect(store.applyGoldDelta(3), 3);
+      expect(store.preciseGold, 8);
+
+      expect(store.applyGoldDelta(-20), -8);
+      expect(store.preciseGold, 0);
+    });
+
     test('spendGold clamps result to zero when near-zero', () {
       store.setGold(0.5);
       store.spendGold(0.5);
