@@ -31,6 +31,12 @@ class AvatarShopCatalog {
           'A brave warrior with a free spirit and steady resolve, reimagined in dark armor and glowing light.',
       price: 500,
     ),
+    AvatarSkinPackage(
+      id: 'moon_bunny',
+      name: 'Moon Bunny',
+      description: 'A soft celestial bunny wrapped in a starry cloak.',
+      price: 500,
+    ),
   ];
 
   static AvatarSkinPackage? skinPackageById(String skinPackageId) {
