@@ -14,7 +14,8 @@ import '../../../shared/presentation/widgets/app_scaffold.dart';
 import '../../../shared/presentation/widgets/focus_mode_bar.dart';
 import '../../../shared/presentation/widgets/focus_mode_settings_dialog.dart';
 import '../../../shared/presentation/widgets/home_avatar.dart';
-import '../../../shared/state/app_gold_store.dart';
+import '../../../shared/rewards/life_momentum_calculator.dart';
+import '../../../shared/state/app_life_store.dart';
 import '../../../shared/state/app_settings_store.dart';
 import '../../../shared/state/avatar_state_store.dart';
 import '../../../shared/state/focus_mode_store.dart';
@@ -49,10 +50,10 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
   late final FixedExtentScrollController _hoursController;
   late final FixedExtentScrollController _minutesController;
   late final FixedExtentScrollController _secondsController;
+  final LifeMomentumCalculator _lifeMomentumCalculator =
+      const LifeMomentumCalculator();
 
-  static const double _stopKeepOpenMultiplier = 0.6;
-  static const double _stopCompleteMultiplier = 0.8;
-  static const double _fullCompleteMultiplier = 1.0;
+  static const double _manualCompletionFraction = 0.8;
 
   bool get _hasLinkedTask => _linkedTaskId != null && _linkedTaskId!.isNotEmpty;
 
@@ -428,14 +429,14 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
       );
     }
 
-    final earnedGold = await UserGoldService.instance.awardGoldForFocusSeconds(
-      elapsedSeconds,
-      multiplier: _stopKeepOpenMultiplier,
+    final economy = await _applyTimerEconomy(
+      mode: TimerRewardMode.stoppedOpen,
+      elapsedSeconds: elapsedSeconds,
     );
     unawaited(
       _logTimerRewardAndGold(
         elapsedSeconds: elapsedSeconds,
-        earnedGold: earnedGold,
+        economy: economy,
         stopMode: 'stopped_open',
       ),
     );
@@ -444,7 +445,7 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
     await _clearFocusSessionSideEffects();
     _resetTimerState();
     await _showStoppedSessionNotice(
-      earnedGold: earnedGold,
+      economy: economy,
       linkedTaskKeptOpen: hasLinkedTask,
     );
   }
@@ -464,14 +465,14 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
       );
     }
 
-    final earnedGold = await UserGoldService.instance.awardGoldForFocusSeconds(
-      elapsedSeconds,
-      multiplier: _stopCompleteMultiplier,
+    final economy = await _applyTimerEconomy(
+      mode: TimerRewardMode.stoppedComplete,
+      elapsedSeconds: elapsedSeconds,
     );
     unawaited(
       _logTimerRewardAndGold(
         elapsedSeconds: elapsedSeconds,
-        earnedGold: earnedGold,
+        economy: economy,
         stopMode: 'stopped_complete',
       ),
     );
@@ -480,8 +481,9 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
     await _clearFocusSessionSideEffects();
     _resetTimerState();
     await _showCompletionCelebration(
-      earnedGold: earnedGold,
+      economy: economy,
       linkedTaskCompleted: hasLinkedTask,
+      title: 'Session completed early',
     );
   }
 
@@ -516,14 +518,14 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _completeTimer({required double elapsedSeconds}) async {
-    final earnedGold = await UserGoldService.instance.awardGoldForFocusSeconds(
-      elapsedSeconds,
-      multiplier: _fullCompleteMultiplier,
+    final economy = await _applyTimerEconomy(
+      mode: TimerRewardMode.completed,
+      elapsedSeconds: elapsedSeconds,
     );
     unawaited(
       _logTimerRewardAndGold(
         elapsedSeconds: elapsedSeconds,
-        earnedGold: earnedGold,
+        economy: economy,
         stopMode: 'completed',
       ),
     );
@@ -547,42 +549,64 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
     _resetTimerState();
 
     await _showCompletionCelebration(
-      earnedGold: earnedGold,
+      economy: economy,
       linkedTaskCompleted: linkedTaskId != null,
     );
   }
 
+  Future<AppliedTimerEconomyResult> _applyTimerEconomy({
+    required TimerRewardMode mode,
+    required double elapsedSeconds,
+  }) {
+    final totalSeconds = _initialDuration.inMilliseconds <= 0
+        ? elapsedSeconds
+        : _initialDuration.inMilliseconds / 1000.0;
+    final result = _lifeMomentumCalculator.calculate(
+      mode: mode,
+      totalSeconds: totalSeconds,
+      elapsedSeconds: elapsedSeconds,
+      lifeBefore: AppLifeStore.instance.life,
+      manualCompletionFraction: _manualCompletionFraction,
+    );
+    return UserGoldService.instance.applyTimerEconomyResult(result);
+  }
+
   Future<void> _showCompletionCelebration({
-    required double earnedGold,
+    required AppliedTimerEconomyResult economy,
     required bool linkedTaskCompleted,
+    String? title,
   }) async {
     if (!mounted) return;
     _switchToStandaloneTimer();
     await Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
         builder: (_) => TimerCompletionScreen(
-          earnedGold: earnedGold,
+          earnedGold: economy.actualGoldDelta,
           linkedTaskCompleted: linkedTaskCompleted,
+          lifeDelta: economy.actualLifeDelta,
+          title: title,
         ),
       ),
     );
   }
 
   Future<void> _showStoppedSessionNotice({
-    required double earnedGold,
+    required AppliedTimerEconomyResult economy,
     required bool linkedTaskKeptOpen,
   }) async {
     if (!mounted) return;
+    final goldText = _formatGoldDeltaSentence(economy.actualGoldDelta);
+    final lifeText = _formatLifeDeltaSentence(economy.actualLifeDelta);
     _switchToStandaloneTimer();
     await Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
         builder: (_) => TimerCompletionScreen(
-          earnedGold: earnedGold,
+          earnedGold: economy.actualGoldDelta,
           linkedTaskCompleted: false,
+          lifeDelta: economy.actualLifeDelta,
           title: 'Session stopped',
-          message: linkedTaskKeptOpen
-              ? 'The task is still open. You earned ${earnedGold.toStringAsFixed(2)} gold for the focus time you completed.'
-              : 'You earned ${earnedGold.toStringAsFixed(2)} gold for the focus time you completed. Take a breath and try again.',
+          message:
+              '${linkedTaskKeptOpen ? 'The task is still open.' : 'The session ended early.'}\n$goldText\n$lifeText',
           avatarState: AvatarVisualState.sad,
           showConfetti: false,
         ),
@@ -616,25 +640,44 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
 
   Future<void> _logTimerRewardAndGold({
     required double elapsedSeconds,
-    required double earnedGold,
+    required AppliedTimerEconomyResult economy,
     required String stopMode,
   }) async {
     final linkedTaskId = _linkedTaskId;
     final hasTask = linkedTaskId != null && linkedTaskId.isNotEmpty;
-    final newBalance = AppGoldStore.instance.preciseGold;
-    final previousBalance = (newBalance - earnedGold)
-        .clamp(0, double.infinity)
-        .toDouble();
     await HistoryService.instance.logTimerReward(
       timerSource: hasTask ? 'task' : 'standalone',
       stopMode: stopMode,
       elapsedSeconds: elapsedSeconds.round(),
-      goldEarned: earnedGold,
-      previousBalance: previousBalance,
-      newBalance: newBalance,
+      goldEarned: economy.actualGoldDelta,
+      previousBalance: economy.previousGold,
+      newBalance: economy.newGold,
+      lifeDelta: economy.actualLifeDelta,
+      previousLife: economy.previousLife,
+      newLife: economy.newLife,
       taskId: linkedTaskId,
       taskTitle: _linkedTaskTitle,
     );
+  }
+
+  String _formatGoldDeltaSentence(double amount) {
+    if (amount > 0) {
+      return 'You earned ${amount.toStringAsFixed(2)} gold.';
+    }
+    if (amount < 0) {
+      return 'You lost ${amount.abs().toStringAsFixed(2)} gold.';
+    }
+    return 'Gold stayed the same.';
+  }
+
+  String _formatLifeDeltaSentence(double amount) {
+    if (amount > 0) {
+      return 'Your Life increased by ${amount.toStringAsFixed(2)}.';
+    }
+    if (amount < 0) {
+      return 'Your Life decreased by ${amount.abs().toStringAsFixed(2)}.';
+    }
+    return 'Your Life stayed steady.';
   }
 
   void _setEnteredFromDuration(Duration duration) {
@@ -1001,88 +1044,73 @@ class _StopActionButtons extends StatelessWidget {
         : 'Stop and complete session';
 
     return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        Expanded(
-          child: Tooltip(
-            message: keepOpenTooltip,
-            child: FilledButton(
-              style: FilledButton.styleFrom(
-                backgroundColor: colorScheme.errorContainer,
-                foregroundColor: colorScheme.onErrorContainer,
-                padding: const EdgeInsets.symmetric(
-                  vertical: 12,
-                  horizontal: 12,
-                ),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                ),
-              ),
-              onPressed: onStopKeepOpen,
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(6),
-
-                    child: const Icon(Icons.stop_rounded, size: 16),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    '60%',
-                    style: theme.textTheme.labelLarge?.copyWith(
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 0.2,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
+        _TimerStopIconButton(
+          tooltip: keepOpenTooltip,
+          semanticLabel: keepOpenTooltip,
+          icon: Icons.stop_rounded,
+          backgroundColor: colorScheme.errorContainer,
+          foregroundColor: colorScheme.onErrorContainer,
+          borderColor: colorScheme.error.withValues(alpha: 0.36),
+          onPressed: onStopKeepOpen,
         ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Tooltip(
-            message: completeTooltip,
-            child: FilledButton(
-              style: FilledButton.styleFrom(
-                backgroundColor: colorScheme.primaryContainer,
-                foregroundColor: colorScheme.onPrimaryContainer,
-                padding: const EdgeInsets.symmetric(
-                  vertical: 12,
-                  horizontal: 12,
-                ),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                ),
-              ),
-              onPressed: onStopComplete,
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(6),
-                    decoration: BoxDecoration(
-                      color: colorScheme.onPrimaryContainer.withValues(
-                        alpha: 0.12,
-                      ),
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Icon(Icons.task_alt_rounded, size: 16),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    '80%',
-                    style: theme.textTheme.labelLarge?.copyWith(
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 0.2,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
+        const SizedBox(width: 28),
+        _TimerStopIconButton(
+          tooltip: completeTooltip,
+          semanticLabel: completeTooltip,
+          icon: Icons.task_alt_rounded,
+          backgroundColor: colorScheme.primaryContainer,
+          foregroundColor: colorScheme.onPrimaryContainer,
+          borderColor: colorScheme.primary.withValues(alpha: 0.36),
+          onPressed: onStopComplete,
         ),
       ],
+    );
+  }
+}
+
+class _TimerStopIconButton extends StatelessWidget {
+  const _TimerStopIconButton({
+    required this.tooltip,
+    required this.semanticLabel,
+    required this.icon,
+    required this.backgroundColor,
+    required this.foregroundColor,
+    required this.borderColor,
+    required this.onPressed,
+  });
+
+  final String tooltip;
+  final String semanticLabel;
+  final IconData icon;
+  final Color backgroundColor;
+  final Color foregroundColor;
+  final Color borderColor;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: Semantics(
+        button: true,
+        label: semanticLabel,
+        child: SizedBox.square(
+          dimension: 96,
+          child: FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: backgroundColor,
+              foregroundColor: foregroundColor,
+              padding: EdgeInsets.zero,
+              elevation: 0,
+              shape: CircleBorder(side: BorderSide(color: borderColor)),
+            ),
+            onPressed: onPressed,
+            child: Icon(icon, size: 44),
+          ),
+        ),
+      ),
     );
   }
 }

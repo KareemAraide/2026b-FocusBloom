@@ -32,6 +32,7 @@ import '../../../shared/presentation/widgets/offline_logout_confirmation_dialog.
 import '../../../shared/presentation/widgets/offline_notice.dart';
 import '../../../shared/state/app_connectivity_store.dart';
 import '../../../shared/state/app_gold_store.dart';
+import '../../../shared/state/app_life_store.dart';
 import '../../../shared/state/app_settings_store.dart';
 import '../../../shared/state/focus_mode_store.dart';
 import 'owned_skins_screen.dart';
@@ -951,6 +952,7 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
     UserGoldService.instance.stopGoldSync();
     UserSettingsService.instance.stopSync();
     AppGoldStore.instance.reset();
+    AppLifeStore.instance.reset();
     AppSettingsStore.instance.reset();
     if (!mounted) return;
     Navigator.of(context).popUntil((route) => route.isFirst);
@@ -976,6 +978,7 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
     UserGoldService.instance.stopGoldSync();
     UserSettingsService.instance.stopSync();
     AppGoldStore.instance.reset();
+    AppLifeStore.instance.reset();
     AppSettingsStore.instance.reset();
     if (!mounted) return;
     Navigator.of(context).popUntil((route) => route.isFirst);

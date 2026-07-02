@@ -1,9 +1,32 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'dart:async';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+
+import '../rewards/life_momentum_calculator.dart';
 import '../state/app_connectivity_store.dart';
 import '../state/app_gold_store.dart';
+import '../state/app_life_store.dart';
+
+class AppliedTimerEconomyResult {
+  const AppliedTimerEconomyResult({
+    required this.calculated,
+    required this.previousGold,
+    required this.newGold,
+    required this.actualGoldDelta,
+    required this.previousLife,
+    required this.newLife,
+    required this.actualLifeDelta,
+  });
+
+  final TimerEconomyResult calculated;
+  final double previousGold;
+  final double newGold;
+  final double actualGoldDelta;
+  final double previousLife;
+  final double newLife;
+  final double actualLifeDelta;
+}
 
 class UserGoldService {
   UserGoldService._();
@@ -18,6 +41,7 @@ class UserGoldService {
     if (uid == null || uid.isEmpty) {
       stopGoldSync();
       AppGoldStore.instance.reset();
+      AppLifeStore.instance.reset();
       return;
     }
 
@@ -32,29 +56,42 @@ class UserGoldService {
           'uid': uid,
           'email': currentEmail,
           'gold': 0,
+          'life': AppLifeStore.defaultLife,
           'createdAt': FieldValue.serverTimestamp(),
           'updatedAt': FieldValue.serverTimestamp(),
         });
         AppGoldStore.instance.setGold(0);
+        AppLifeStore.instance.reset();
+        startGoldSync(uid);
         return;
       }
 
       final data = snapshot.data();
       final rawGold = data?['gold'];
+      final rawLife = data?['life'];
       final double gold = rawGold is num ? rawGold.toDouble() : 0;
+      final double life = rawLife is num
+          ? rawLife.toDouble()
+          : AppLifeStore.defaultLife;
       AppGoldStore.instance.setGold(gold);
+      AppLifeStore.instance.setLife(life);
 
       final storedUid = data?['uid'];
       final storedEmail = data?['email'];
 
       final shouldPatchGold = rawGold is! num;
+      final shouldPatchLife = rawLife is! num;
       final shouldPatchUid = storedUid != uid;
       final shouldPatchEmail =
           currentEmail != null && storedEmail != currentEmail;
 
-      if (shouldPatchGold || shouldPatchUid || shouldPatchEmail) {
+      if (shouldPatchGold ||
+          shouldPatchLife ||
+          shouldPatchUid ||
+          shouldPatchEmail) {
         final patch = <String, dynamic>{
           if (shouldPatchGold) 'gold': gold,
+          if (shouldPatchLife) 'life': life,
           if (shouldPatchUid) 'uid': uid,
           if (shouldPatchEmail) 'email': currentEmail,
           'updatedAt': FieldValue.serverTimestamp(),
@@ -65,6 +102,7 @@ class UserGoldService {
     } catch (_) {
       if (AppConnectivityStore.instance.isOnline) {
         AppGoldStore.instance.setGold(0);
+        AppLifeStore.instance.reset();
       }
     }
   }
@@ -74,13 +112,19 @@ class UserGoldService {
     _goldSub = null;
     if (uid == null || uid.isEmpty) {
       AppGoldStore.instance.reset();
+      AppLifeStore.instance.reset();
       return;
     }
 
     _goldSub = _users.doc(uid).snapshots().listen((snapshot) {
       final rawGold = snapshot.data()?['gold'];
+      final rawLife = snapshot.data()?['life'];
       final double gold = rawGold is num ? rawGold.toDouble() : 0;
+      final double life = rawLife is num
+          ? rawLife.toDouble()
+          : AppLifeStore.defaultLife;
       AppGoldStore.instance.setGold(gold);
+      AppLifeStore.instance.setLife(life);
     });
   }
 
@@ -107,6 +151,30 @@ class UserGoldService {
     AppGoldStore.instance.addGold(amount);
     unawaited(incrementCurrentUserGold(amount));
     return amount;
+  }
+
+  Future<AppliedTimerEconomyResult> applyTimerEconomyResult(
+    TimerEconomyResult calculated,
+  ) async {
+    final previousGold = AppGoldStore.instance.preciseGold;
+    final previousLife = AppLifeStore.instance.life;
+    final actualGoldDelta = AppGoldStore.instance.applyGoldDelta(
+      calculated.goldDelta,
+    );
+    final actualLifeDelta = AppLifeStore.instance.applyLifeDelta(
+      calculated.lifeDelta,
+    );
+    final result = AppliedTimerEconomyResult(
+      calculated: calculated,
+      previousGold: previousGold,
+      newGold: AppGoldStore.instance.preciseGold,
+      actualGoldDelta: actualGoldDelta,
+      previousLife: previousLife,
+      newLife: AppLifeStore.instance.life,
+      actualLifeDelta: actualLifeDelta,
+    );
+    unawaited(_persistCurrentUserEconomy());
+    return result;
   }
 
   Future<bool> spendGold(double amount) async {
@@ -152,6 +220,7 @@ class UserGoldService {
         'uid': uid,
         'email': currentEmail,
         'gold': AppGoldStore.instance.preciseGold,
+        'life': AppLifeStore.instance.life,
         'updatedAt': FieldValue.serverTimestamp(),
       }, SetOptions(merge: true));
     } catch (_) {
@@ -170,6 +239,7 @@ class UserGoldService {
         'uid': uid,
         'email': currentEmail,
         'gold': FieldValue.increment(amount),
+        'life': AppLifeStore.instance.life,
         'updatedAt': FieldValue.serverTimestamp(),
       }, SetOptions(merge: true));
     } catch (_) {
@@ -183,10 +253,33 @@ class UserGoldService {
     try {
       final snapshot = await _users.doc(uid).get();
       final rawGold = snapshot.data()?['gold'];
+      final rawLife = snapshot.data()?['life'];
       final gold = rawGold is num ? rawGold.toDouble() : 0.0;
+      final life = rawLife is num
+          ? rawLife.toDouble()
+          : AppLifeStore.defaultLife;
       AppGoldStore.instance.setGold(gold);
+      AppLifeStore.instance.setLife(life);
     } catch (_) {
       // Keep the current local value when refresh is unavailable.
+    }
+  }
+
+  Future<void> _persistCurrentUserEconomy() async {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null || uid.isEmpty) return;
+    final currentEmail = FirebaseAuth.instance.currentUser?.email;
+
+    try {
+      await _users.doc(uid).set({
+        'uid': uid,
+        'email': currentEmail,
+        'gold': AppGoldStore.instance.preciseGold,
+        'life': AppLifeStore.instance.life,
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+    } catch (_) {
+      // Keep local economy state even when persistence fails temporarily.
     }
   }
 }
