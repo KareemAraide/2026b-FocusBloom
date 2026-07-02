@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 import '../../../shared/auth/password_validation.dart';
+import '../../../shared/data/google_auth_service.dart';
 import '../../../shared/data/history_service.dart';
 import '../../../shared/data/user_gold_service.dart';
 import '../../../shared/data/user_settings_service.dart';
@@ -29,6 +30,7 @@ class _LoginScreenState extends State<LoginScreen> {
   final _passwordController = TextEditingController();
 
   bool _isSubmitting = false;
+  bool _isGoogleSubmitting = false;
   String? _authMessage;
 
   @override
@@ -96,6 +98,77 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
+  Future<void> _onGoogleLoginPressed() async {
+    FocusScope.of(context).unfocus();
+    final isOnline = await AppConnectivityStore.instance.refreshNow();
+    if (!isOnline) {
+      if (!mounted) return;
+      setState(() {
+        _authMessage = 'Google sign-in requires an internet connection.';
+      });
+      return;
+    }
+
+    setState(() {
+      _isGoogleSubmitting = true;
+      _authMessage = null;
+    });
+
+    try {
+      final credential = await GoogleAuthService.instance.signInWithGoogle();
+      final email = credential.user?.email?.trim();
+      await UserGoldService.instance.ensureAndLoadForUser(credential.user?.uid);
+      await UserSettingsService.instance.ensureAndLoadForUser(
+        credential.user?.uid,
+      );
+      await HistoryService.instance.logSessionEvent(
+        action: 'login',
+        email: email,
+      );
+      if (!mounted) return;
+      setState(() {
+        _isGoogleSubmitting = false;
+        _authMessage = 'Google sign-in successful.';
+      });
+    } on GoogleAuthCancelledException {
+      if (!mounted) return;
+      setState(() {
+        _isGoogleSubmitting = false;
+      });
+    } on FirebaseAuthException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _isGoogleSubmitting = false;
+        _authMessage = _googleAuthErrorMessage(error);
+      });
+    } on StateError catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _isGoogleSubmitting = false;
+        _authMessage = error.message;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _isGoogleSubmitting = false;
+        _authMessage = 'Could not sign in with Google.';
+      });
+    }
+  }
+
+  String _googleAuthErrorMessage(FirebaseAuthException error) {
+    return switch (error.code) {
+      'account-exists-with-different-credential' =>
+        'An account already exists with this email. Log in with email first, then connect Google in User Settings.',
+      'network-request-failed' =>
+        'Google sign-in needs an internet connection.',
+      _ =>
+        error.message?.trim().isNotEmpty == true
+            ? error.message!.trim()
+            : 'Could not sign in with Google (${error.code}).',
+    };
+  }
+
   void _openSignUp() {
     Navigator.of(context).pushNamed(
       AppRoutes.signUp,
@@ -128,6 +201,7 @@ class _LoginScreenState extends State<LoginScreen> {
       animation: AppConnectivityStore.instance,
       builder: (context, _) {
         final isOffline = AppConnectivityStore.instance.isOffline;
+        final isBusy = _isSubmitting || _isGoogleSubmitting;
         return AuthScreenShell(
           child: Form(
             key: _formKey,
@@ -160,25 +234,34 @@ class _LoginScreenState extends State<LoginScreen> {
                   alignment: Alignment.centerRight,
                   child: TextButton(
                     key: const Key('forgot_password_button'),
-                    onPressed: _isSubmitting || isOffline
-                        ? null
-                        : _openForgotPassword,
+                    onPressed: isBusy || isOffline ? null : _openForgotPassword,
                     child: const Text('Forgot password?'),
                   ),
                 ),
                 const SizedBox(height: 12),
                 AuthSubmitButton(
                   buttonKey: const Key('login_button'),
-                  onPressed: _isSubmitting || isOffline
-                      ? null
-                      : _onLoginPressed,
+                  onPressed: isBusy || isOffline ? null : _onLoginPressed,
                   isLoading: _isSubmitting,
                   label: 'Login',
                 ),
                 const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  key: const Key('google_sign_in_button'),
+                  onPressed: isBusy || isOffline ? null : _onGoogleLoginPressed,
+                  icon: _isGoogleSubmitting
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.g_mobiledata_rounded),
+                  label: const Text('Continue with Google'),
+                ),
+                const SizedBox(height: 10),
                 AuthSubmitButton(
                   buttonKey: const Key('sign_up_button'),
-                  onPressed: _isSubmitting || isOffline ? null : _openSignUp,
+                  onPressed: isBusy || isOffline ? null : _openSignUp,
                   isLoading: false,
                   outlined: true,
                   label: 'Sign Up',
@@ -188,7 +271,9 @@ class _LoginScreenState extends State<LoginScreen> {
                   AuthMessageText(
                     key: const Key('auth_message'),
                     message: _authMessage!,
-                    isSuccess: _authMessage == 'Login successful.',
+                    isSuccess:
+                        _authMessage == 'Login successful.' ||
+                        _authMessage == 'Google sign-in successful.',
                   ),
                 ],
               ],
