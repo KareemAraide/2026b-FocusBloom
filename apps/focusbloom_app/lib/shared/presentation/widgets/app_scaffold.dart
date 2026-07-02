@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../navigation/app_routes.dart';
 import '../../state/app_connectivity_store.dart';
 import '../../state/app_gold_store.dart';
+import '../../state/app_life_store.dart';
 import 'app_drawer.dart';
 
 class AppScaffold extends StatelessWidget {
@@ -62,13 +63,69 @@ class AppScaffold extends StatelessWidget {
     final theme = Theme.of(context);
     final isHome = currentRoute == AppRoutes.home;
 
-    Widget goldChip(int amount) {
+    Widget economyChip({required int life, required int gold}) {
+      final colorScheme = theme.colorScheme;
       return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8),
-        child: Chip(
-          avatar: const Icon(Icons.monetization_on_outlined, size: 18),
-          label: Text(_formatGold(amount)),
-          backgroundColor: theme.colorScheme.surfaceContainer,
+        padding: const EdgeInsets.only(right: 8),
+        child: Tooltip(
+          message: 'Life and gold',
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: MediaQuery.sizeOf(context).width * 0.48,
+            ),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
+              decoration: BoxDecoration(
+                color: colorScheme.surfaceContainer,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: colorScheme.outlineVariant),
+              ),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerRight,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.favorite_rounded,
+                      size: 16,
+                      color: colorScheme.error,
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      life.toString(),
+                      style: theme.textTheme.labelLarge?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 7),
+                      child: SizedBox(
+                        height: 18,
+                        child: VerticalDivider(
+                          width: 1,
+                          thickness: 1,
+                          color: colorScheme.outlineVariant,
+                        ),
+                      ),
+                    ),
+                    Icon(
+                      Icons.monetization_on_outlined,
+                      size: 16,
+                      color: colorScheme.primary,
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      _formatGold(gold),
+                      style: theme.textTheme.labelLarge?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
         ),
       );
     }
@@ -124,15 +181,18 @@ class AppScaffold extends StatelessWidget {
                 return offlineChip();
               },
             ),
-            if (goldAmount != null)
-              goldChip(goldAmount!)
-            else
-              AnimatedBuilder(
-                animation: AppGoldStore.instance,
-                builder: (context, child) {
-                  return goldChip(AppGoldStore.instance.displayGold);
-                },
-              ),
+            AnimatedBuilder(
+              animation: Listenable.merge([
+                AppGoldStore.instance,
+                AppLifeStore.instance,
+              ]),
+              builder: (context, child) {
+                return economyChip(
+                  life: AppLifeStore.instance.displayLife,
+                  gold: goldAmount ?? AppGoldStore.instance.displayGold,
+                );
+              },
+            ),
           ],
         ),
         drawer: lockNavigation
