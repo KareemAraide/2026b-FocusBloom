@@ -4,8 +4,10 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../avatar/avatar_asset_catalog.dart';
+import '../../rewards/life_momentum_calculator.dart';
 import '../../state/app_settings_store.dart';
 import '../../state/avatar_state_store.dart';
+import '../../state/app_life_store.dart';
 
 class HomeAvatar extends StatefulWidget {
   const HomeAvatar({
@@ -57,6 +59,7 @@ class _HomeAvatarState extends State<HomeAvatar>
         _motionController,
         AvatarStateStore.instance,
         AppSettingsStore.instance,
+        AppLifeStore.instance,
       ]),
       builder: (context, child) {
         final settings = AppSettingsStore.instance.settings;
@@ -159,6 +162,11 @@ class _HomeAvatarState extends State<HomeAvatar>
   }
 
   AvatarVisualState _stateFromMood(AvatarMood mood) {
+    if (mood == AvatarMood.idle &&
+        AppLifeStore.instance.life <
+            LifeMomentumCalculator.sadAvatarLifeThreshold) {
+      return AvatarVisualState.sad;
+    }
     return switch (mood) {
       AvatarMood.idle => AvatarVisualState.idle,
       AvatarMood.focused => AvatarVisualState.focused,
