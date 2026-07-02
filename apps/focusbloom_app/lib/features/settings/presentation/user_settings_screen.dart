@@ -8,6 +8,8 @@ import '../../../shared/avatar/avatar_asset_preloader.dart';
 import '../../../shared/avatar/avatar_asset_catalog.dart';
 import '../../../shared/avatar/avatar_inventory_service.dart';
 import '../../../shared/avatar/avatar_shop_catalog.dart';
+import '../../../shared/data/auth_password_service.dart';
+import '../../../shared/data/google_auth_service.dart';
 import '../../../shared/data/user_gold_service.dart';
 import '../../../shared/data/history_service.dart';
 import '../../../shared/data/task_notification_service.dart';
@@ -25,6 +27,7 @@ import '../../../shared/presentation/widgets/delete_account_dialog.dart';
 import '../../../shared/presentation/widgets/filter_dropdowns.dart';
 import '../../../shared/presentation/widgets/focus_mode_settings_dialog.dart';
 import '../../../shared/presentation/widgets/home_feed_filter_selector.dart';
+import '../../../shared/presentation/widgets/add_email_sign_in_dialog.dart';
 import '../../../shared/presentation/widgets/offline_logout_confirmation_dialog.dart';
 import '../../../shared/presentation/widgets/offline_notice.dart';
 import '../../../shared/state/app_connectivity_store.dart';
@@ -131,6 +134,8 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
   Color _selectedCustomColor = Colors.black;
 
   bool _isSaving = false;
+  bool _isConnectingGoogle = false;
+  bool _isDisconnectingGoogle = false;
   int _saveRequestId = 0;
   Timer? _autoSaveTimer;
   OverlayEntry? _messageOverlayEntry;
@@ -658,11 +663,280 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
     _showMessage('Password changed successfully.');
   }
 
+  Future<void> _addEmailSignIn() async {
+    final updated = await showDialog<bool>(
+      context: context,
+      builder: (_) => const AddEmailSignInDialog(),
+    );
+    if (updated != true || !mounted) return;
+    setState(() {});
+    _showMessage('Email sign-in added successfully.');
+  }
+
   Future<void> _changeEmail() async {
     await showDialog<void>(
       context: context,
       builder: (_) => const ChangeEmailDialog(),
     );
+  }
+
+  Future<void> _sendVerificationEmailForGoogleDisconnect() async {
+    final isOnline = await AppConnectivityStore.instance.refreshNow();
+    if (!isOnline) {
+      if (!mounted) return;
+      _showMessage(
+        'Sending verification email requires an internet connection.',
+        isError: true,
+      );
+      return;
+    }
+
+    try {
+      await AuthPasswordService.instance.sendVerificationEmail();
+      if (!mounted) return;
+      _showMessage('Verification email sent.');
+    } on FirebaseAuthException catch (error) {
+      if (!mounted) return;
+      _showMessage(
+        error.message?.trim().isNotEmpty == true
+            ? error.message!.trim()
+            : 'Could not send verification email (${error.code}).',
+        isError: true,
+      );
+    } catch (_) {
+      if (!mounted) return;
+      _showMessage('Could not send verification email.', isError: true);
+    }
+  }
+
+  Future<void> _connectGoogleAccount() async {
+    final isOnline = await AppConnectivityStore.instance.refreshNow();
+    if (!isOnline) {
+      if (!mounted) return;
+      _showMessage(
+        'Connecting Google requires an internet connection.',
+        isError: true,
+      );
+      return;
+    }
+
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) {
+      _showMessage('No signed-in account found.', isError: true);
+      return;
+    }
+    if (GoogleAuthService.isGoogleLinked(user)) {
+      _showMessage('Google is already connected.');
+      return;
+    }
+
+    setState(() {
+      _isConnectingGoogle = true;
+    });
+
+    try {
+      final draft = await GoogleAuthService.instance.requestGoogleCredential();
+      if (draft == null) {
+        return;
+      }
+
+      final currentEmail = user.email?.trim();
+      final googleEmail = draft.email?.trim();
+      final emailsDiffer =
+          currentEmail?.isNotEmpty == true &&
+          googleEmail?.isNotEmpty == true &&
+          currentEmail!.toLowerCase() != googleEmail!.toLowerCase();
+      if (emailsDiffer && mounted) {
+        final confirmed = await _confirmDifferentGoogleEmail(
+          currentEmail: currentEmail,
+          googleEmail: googleEmail,
+        );
+        if (!confirmed) return;
+      }
+
+      await GoogleAuthService.instance.linkCurrentUserWithGoogle(draft);
+      if (!mounted) return;
+      setState(() {});
+      _showMessage('Google connected to this account.');
+    } on FirebaseAuthException catch (error) {
+      if (!mounted) return;
+      _showMessage(_googleLinkErrorMessage(error), isError: true);
+    } on StateError catch (error) {
+      if (!mounted) return;
+      _showMessage(error.message, isError: true);
+    } catch (_) {
+      if (!mounted) return;
+      _showMessage('Could not connect Google.', isError: true);
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isConnectingGoogle = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _disconnectGoogleAccount() async {
+    final isOnline = await AppConnectivityStore.instance.refreshNow();
+    if (!isOnline) {
+      if (!mounted) return;
+      _showMessage(
+        'Disconnecting Google requires an internet connection.',
+        isError: true,
+      );
+      return;
+    }
+
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) {
+      _showMessage('No signed-in account found.', isError: true);
+      return;
+    }
+    if (!GoogleAuthService.canDisconnectGoogle(user)) {
+      final message = GoogleAuthService.hasEmailSignIn(user)
+          ? 'Verify your email before disconnecting Google.'
+          : 'Add email sign-in before disconnecting Google.';
+      _showMessage(message);
+      return;
+    }
+
+    final confirmed = await _confirmDisconnectGoogle();
+    if (!confirmed || !mounted) return;
+
+    setState(() {
+      _isDisconnectingGoogle = true;
+    });
+
+    try {
+      await GoogleAuthService.instance.disconnectGoogleFromCurrentUser();
+      if (!mounted) return;
+      setState(() {});
+      _showMessage('Google disconnected from this account.');
+    } on FirebaseAuthException catch (error) {
+      if (!mounted) return;
+      _showMessage(_googleDisconnectErrorMessage(error), isError: true);
+    } on StateError catch (error) {
+      if (!mounted) return;
+      _showMessage(error.message, isError: true);
+    } catch (_) {
+      if (!mounted) return;
+      _showMessage('Could not disconnect Google.', isError: true);
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isDisconnectingGoogle = false;
+        });
+      }
+    }
+  }
+
+  Future<bool> _confirmDifferentGoogleEmail({
+    required String currentEmail,
+    required String googleEmail,
+  }) async {
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (context) {
+        return AlertDialog(
+          title: const Text('Connect different email?'),
+          content: Text(
+            'This account uses $currentEmail, but the selected Google account is $googleEmail.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('Connect'),
+            ),
+          ],
+        );
+      },
+    );
+    return result == true;
+  }
+
+  Future<bool> _confirmDisconnectGoogle() async {
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (context) {
+        return AlertDialog(
+          title: const Text('Disconnect Google?'),
+          content: const Text(
+            'Verified email sign-in will still work for this account.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('Disconnect'),
+            ),
+          ],
+        );
+      },
+    );
+    return result == true;
+  }
+
+  String _googleLinkErrorMessage(FirebaseAuthException error) {
+    return switch (error.code) {
+      'credential-already-in-use' =>
+        'That Google account is already connected to another FocusBloom account.',
+      'provider-already-linked' => 'Google is already connected.',
+      'account-exists-with-different-credential' =>
+        'A different sign-in method already exists for that Google email.',
+      'network-request-failed' =>
+        'Connecting Google needs an internet connection.',
+      _ =>
+        error.message?.trim().isNotEmpty == true
+            ? error.message!.trim()
+            : 'Could not connect Google (${error.code}).',
+    };
+  }
+
+  String _googleDisconnectErrorMessage(FirebaseAuthException error) {
+    return switch (error.code) {
+      'no-such-provider' => 'Google is already disconnected.',
+      'requires-recent-login' => 'Sign in again before disconnecting Google.',
+      'network-request-failed' =>
+        'Disconnecting Google needs an internet connection.',
+      _ =>
+        error.message?.trim().isNotEmpty == true
+            ? error.message!.trim()
+            : 'Could not disconnect Google (${error.code}).',
+    };
+  }
+
+  String _googleConnectionSubtitle({
+    required bool isOffline,
+    required bool isConnected,
+    required bool canDisconnect,
+    required String? googleEmail,
+  }) {
+    if (isConnected) {
+      if (_isDisconnectingGoogle) {
+        return 'Disconnecting Google...';
+      }
+      if (!canDisconnect) {
+        return googleEmail?.isNotEmpty == true
+            ? 'Connected as $googleEmail.'
+            : 'Google is the sign-in method for this account.';
+      }
+      return googleEmail?.isNotEmpty == true
+          ? 'Connected as $googleEmail.'
+          : 'Google is connected to this account.';
+    }
+    if (_isConnectingGoogle) {
+      return 'Connecting Google...';
+    }
+    return isOffline
+        ? 'Requires an internet connection.'
+        : 'Connect Google as another way to sign in.';
   }
 
   Future<void> _deleteAccount() async {
@@ -928,6 +1202,17 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
                             builder: (context, _) {
                               final isOffline =
                                   AppConnectivityStore.instance.isOffline;
+                              final user = FirebaseAuth.instance.currentUser;
+                              final hasEmailSignIn =
+                                  GoogleAuthService.hasEmailSignIn(user);
+                              final hasVerifiedEmail =
+                                  user?.emailVerified == true;
+                              final googleConnected =
+                                  GoogleAuthService.isGoogleLinked(user);
+                              final canDisconnectGoogle =
+                                  GoogleAuthService.canDisconnectGoogle(user);
+                              final googleEmail =
+                                  GoogleAuthService.connectedGoogleEmail(user);
                               return Column(
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
@@ -935,7 +1220,7 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
                                     const OfflineNotice(
                                       title: 'Account changes unavailable',
                                       message:
-                                          'Changing your password, email, or deleting your account requires an internet connection.',
+                                          'Changing your password, email, Google connection, or deleting your account requires an internet connection.',
                                     ),
                                     const SizedBox(height: 8),
                                   ],
@@ -944,8 +1229,12 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
                                     title: 'Change Password',
                                     subtitle: isOffline
                                         ? 'Requires an internet connection.'
-                                        : 'Update the password for this account.',
-                                    onTap: isOffline ? null : _changePassword,
+                                        : hasEmailSignIn
+                                        ? 'Update the password for this account.'
+                                        : 'Add email sign-in before changing it.',
+                                    onTap: isOffline || !hasEmailSignIn
+                                        ? null
+                                        : _changePassword,
                                   ),
                                   const SizedBox(height: 8),
                                   _settingsListCard(
@@ -953,9 +1242,71 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
                                     title: 'Change Email',
                                     subtitle: isOffline
                                         ? 'Requires an internet connection.'
-                                        : 'Send a verification link for a new email.',
-                                    onTap: isOffline ? null : _changeEmail,
+                                        : hasEmailSignIn
+                                        ? 'Send a verification link for a new email.'
+                                        : 'Add email sign-in before changing email.',
+                                    onTap: isOffline || !hasEmailSignIn
+                                        ? null
+                                        : _changeEmail,
                                   ),
+                                  const SizedBox(height: 8),
+                                  _settingsListCard(
+                                    key: const Key('connect_google_button'),
+                                    icon: googleConnected && canDisconnectGoogle
+                                        ? Icons.link_off_outlined
+                                        : googleConnected
+                                        ? Icons.verified_user_outlined
+                                        : Icons.g_mobiledata_rounded,
+                                    title:
+                                        googleConnected && canDisconnectGoogle
+                                        ? 'Disconnect Google'
+                                        : googleConnected
+                                        ? 'Google Connected'
+                                        : 'Connect Google',
+                                    subtitle: _googleConnectionSubtitle(
+                                      isOffline: isOffline,
+                                      isConnected: googleConnected,
+                                      canDisconnect: canDisconnectGoogle,
+                                      googleEmail: googleEmail,
+                                    ),
+                                    onTap: isOffline
+                                        ? null
+                                        : googleConnected
+                                        ? canDisconnectGoogle &&
+                                                  !_isDisconnectingGoogle
+                                              ? _disconnectGoogleAccount
+                                              : null
+                                        : _isConnectingGoogle
+                                        ? null
+                                        : _connectGoogleAccount,
+                                  ),
+                                  if (googleConnected &&
+                                      !canDisconnectGoogle) ...[
+                                    const SizedBox(height: 8),
+                                    _settingsListCard(
+                                      key: const Key(
+                                        'add_email_sign_in_button',
+                                      ),
+                                      icon: hasEmailSignIn
+                                          ? Icons.mark_email_read_outlined
+                                          : Icons.alternate_email_outlined,
+                                      title: hasEmailSignIn
+                                          ? 'Verify Email'
+                                          : 'Add Email Sign-In',
+                                      subtitle: isOffline
+                                          ? 'Requires an internet connection.'
+                                          : hasEmailSignIn && !hasVerifiedEmail
+                                          ? 'Verify your email before disconnecting Google.'
+                                          : 'Add verified email sign-in before disconnecting Google.',
+                                      onTap: isOffline
+                                          ? null
+                                          : hasEmailSignIn && !hasVerifiedEmail
+                                          ? _sendVerificationEmailForGoogleDisconnect
+                                          : hasEmailSignIn
+                                          ? null
+                                          : _addEmailSignIn,
+                                    ),
+                                  ],
                                   const SizedBox(height: 8),
                                   _settingsListCard(
                                     key: const Key('logout_button'),

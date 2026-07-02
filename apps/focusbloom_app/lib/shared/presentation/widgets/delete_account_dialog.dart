@@ -3,13 +3,16 @@ import 'package:flutter/material.dart';
 
 import '../../auth/password_validation.dart';
 import '../../data/account_deletion_service.dart';
+import '../../data/google_auth_service.dart';
 import '../../state/app_connectivity_store.dart';
 import 'auth_dialog_shell.dart';
 import 'auth_message_text.dart';
 import 'auth_password_field.dart';
 
 class DeleteAccountDialog extends StatefulWidget {
-  const DeleteAccountDialog({super.key});
+  const DeleteAccountDialog({super.key, this.user});
+
+  final User? user;
 
   @override
   State<DeleteAccountDialog> createState() => _DeleteAccountDialogState();
@@ -50,11 +53,20 @@ class _DeleteAccountDialogState extends State<DeleteAccountDialog> {
     });
 
     try {
-      await AccountDeletionService.instance.deleteCurrentAccount(
-        currentPassword: _passwordController.text,
-      );
+      if (_isGoogleOnly) {
+        await AccountDeletionService.instance.deleteCurrentGoogleAccount();
+      } else {
+        await AccountDeletionService.instance.deleteCurrentAccount(
+          currentPassword: _passwordController.text,
+        );
+      }
       if (!mounted) return;
       Navigator.of(context).pop(true);
+    } on GoogleAuthCancelledException {
+      if (!mounted) return;
+      setState(() {
+        _errorMessage = 'Google confirmation was cancelled.';
+      });
     } on StateError catch (error) {
       if (!mounted) return;
       setState(() {
@@ -95,6 +107,18 @@ class _DeleteAccountDialogState extends State<DeleteAccountDialog> {
     }
   }
 
+  User? get _currentUser {
+    final injectedUser = widget.user;
+    if (injectedUser != null) return injectedUser;
+    try {
+      return FirebaseAuth.instance.currentUser;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  bool get _isGoogleOnly => GoogleAuthService.isGoogleOnly(_currentUser);
+
   @override
   Widget build(BuildContext context) {
     return AuthDialogShell(
@@ -105,18 +129,22 @@ class _DeleteAccountDialogState extends State<DeleteAccountDialog> {
       onSubmit: _submit,
       children: [
         Text(
-          'This permanently deletes your account and saved FocusBloom data.',
+          _isGoogleOnly
+              ? 'This permanently deletes your account and saved FocusBloom data. You will confirm with Google before deletion.'
+              : 'This permanently deletes your account and saved FocusBloom data.',
           style: Theme.of(context).textTheme.bodyMedium,
         ),
-        const SizedBox(height: 12),
-        AuthPasswordField(
-          fieldKey: const Key('delete_account_password_field'),
-          controller: _passwordController,
-          labelText: 'Current Password',
-          textInputAction: TextInputAction.next,
-          validator: (value) =>
-              validatePassword(value, requireMinLength: false),
-        ),
+        if (!_isGoogleOnly) ...[
+          const SizedBox(height: 12),
+          AuthPasswordField(
+            fieldKey: const Key('delete_account_password_field'),
+            controller: _passwordController,
+            labelText: 'Current Password',
+            textInputAction: TextInputAction.next,
+            validator: (value) =>
+                validatePassword(value, requireMinLength: false),
+          ),
+        ],
         const SizedBox(height: 12),
         TextFormField(
           key: const Key('delete_account_confirmation_field'),

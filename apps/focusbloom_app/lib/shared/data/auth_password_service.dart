@@ -87,6 +87,42 @@ class AuthPasswordService {
     await HistoryService.instance.logPasswordChanged();
   }
 
+  Future<void> addEmailSignInToCurrentUser({
+    required String email,
+    required String newPassword,
+  }) async {
+    final user = await _reloadCurrentUser();
+
+    final normalizedEmail = email.trim();
+    if (normalizedEmail.isEmpty) {
+      throw StateError('Email is required.');
+    }
+    final hasEmailSignIn = user.providerData.any(
+      (info) => info.providerId == 'password',
+    );
+    if (hasEmailSignIn) {
+      throw StateError('Email sign-in is already enabled for this account.');
+    }
+
+    final credential = EmailAuthProvider.credential(
+      email: normalizedEmail,
+      password: newPassword,
+    );
+    await user.linkWithCredential(credential);
+    await user.reload();
+    final refreshedUser = FirebaseAuth.instance.currentUser;
+    if (refreshedUser != null) {
+      await _syncCurrentUserEmailMetadata(refreshedUser);
+      if (!refreshedUser.emailVerified) {
+        await refreshedUser.sendEmailVerification();
+      }
+    }
+    await HistoryService.instance.logUserSettingsUpdated(
+      changedFields: const ['email sign-in added'],
+      data: <String, dynamic>{'email': normalizedEmail},
+    );
+  }
+
   Future<void> requestEmailChange({
     required String currentPassword,
     required String newEmail,
