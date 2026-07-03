@@ -1,0 +1,185 @@
+import 'package:flutter/material.dart';
+
+import '../../../../shared/models/focus_task.dart';
+import '../../../../shared/utils/task_title_formatter.dart';
+
+class HomeTaskCard extends StatelessWidget {
+  const HomeTaskCard({
+    required this.task,
+    required this.onTap,
+    required this.onToggleComplete,
+    this.categoryName,
+    super.key,
+  });
+
+  final FocusTask task;
+  final VoidCallback onTap;
+  final ValueChanged<bool> onToggleComplete;
+  final String? categoryName;
+
+  String _formatTime(DateTime value) {
+    final hour = value.hour % 12 == 0 ? 12 : value.hour % 12;
+    final minute = value.minute.toString().padLeft(2, '0');
+    final suffix = value.hour >= 12 ? 'PM' : 'AM';
+    return '$hour:$minute $suffix';
+  }
+
+  String _formatDuration(int seconds) {
+    final safe = seconds < 0 ? 0 : seconds;
+    final hours = safe ~/ 3600;
+    final minutes = ((safe % 3600) / 60).round();
+    if (hours > 0 && minutes > 0) return '${hours}h ${minutes}m';
+    if (hours > 0) return '${hours}h';
+    return '${minutes.clamp(1, 59)} min';
+  }
+
+  String _dueText() {
+    final due = task.deadlineAt;
+    if (due == null) return 'Due ${_formatTime(task.endAt)}';
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final dueDay = DateTime(due.year, due.month, due.day);
+    if (dueDay == today) return 'Due ${_formatTime(due)}';
+    if (dueDay == today.add(const Duration(days: 1))) return 'Due tomorrow';
+    return 'Due ${due.month}/${due.day}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final completed = task.completed;
+    final effectiveCategory = categoryName?.trim() ?? '';
+    final showCategory =
+        effectiveCategory.isNotEmpty && effectiveCategory != 'General';
+    final titleColor = completed
+        ? const Color(0xFF7B827E)
+        : const Color(0xFF202522);
+    final metaColor = completed
+        ? const Color(0xFF676F6B)
+        : const Color(0xFF4F5753);
+
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 1),
+                child: _TaskCheckButton(
+                  completed: completed,
+                  onPressed: () => onToggleComplete(!completed),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      formatTaskTitle(task.title),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        color: titleColor,
+                        fontWeight: FontWeight.w800,
+                        decoration: completed
+                            ? TextDecoration.lineThrough
+                            : TextDecoration.none,
+                        decorationThickness: 1.5,
+                        height: 1.1,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Wrap(
+                      spacing: 7,
+                      runSpacing: 5,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          completed
+                              ? 'Done - ${_formatTime(task.completedAt ?? task.endAt)}'
+                              : '${_formatDuration(task.workTimeSeconds)} - ${_dueText()}',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: metaColor,
+                            fontWeight: FontWeight.w700,
+                            height: 1.1,
+                          ),
+                        ),
+                        if (showCategory)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFE2DDF4),
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              effectiveCategory,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: const Color(0xFF4A3F82),
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TaskCheckButton extends StatelessWidget {
+  const _TaskCheckButton({required this.completed, required this.onPressed});
+
+  final bool completed;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      checked: completed,
+      child: InkResponse(
+        radius: 22,
+        onTap: onPressed,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          width: 24,
+          height: 24,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            gradient: completed
+                ? const LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [Color(0xFF6B5DE4), Color(0xFF3555A7)],
+                  )
+                : null,
+            border: Border.all(
+              color: completed ? Colors.transparent : const Color(0xFFD9DED5),
+              width: 1.5,
+            ),
+          ),
+          child: completed
+              ? const Icon(Icons.check_rounded, color: Colors.white, size: 15)
+              : null,
+        ),
+      ),
+    );
+  }
+}
