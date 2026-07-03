@@ -4,12 +4,17 @@ class AvatarAssetCatalog {
   AvatarAssetCatalog._();
 
   static const String defaultSkinPackageId = 'orion';
-  static const List<String> skinPackageIds = <String>['orion', 'project_orion'];
+  static const List<String> skinPackageIds = <String>[
+    'orion',
+    'project_orion',
+    'moon_bunny',
+  ];
   static const String _orionCharacterFolder = 'orion';
 
   static const Map<String, String> _skinFoldersByPackage = <String, String>{
     'orion': 'default',
     'project_orion': 'project_orion',
+    'moon_bunny': 'moon_bunny',
   };
 
   static bool hasSkinPackage(String skinPackageId) {
