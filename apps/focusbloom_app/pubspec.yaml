@@ -74,6 +74,7 @@ flutter:
     - assets/branding/
     - assets/avatars/orion/default/
     - assets/avatars/orion/project_orion/
+    - assets/avatars/orion/moon_bunny/
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images
