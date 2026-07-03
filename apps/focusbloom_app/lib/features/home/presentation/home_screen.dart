@@ -21,6 +21,7 @@ import '../../../shared/state/app_settings_store.dart';
 import '../../../shared/state/avatar_state_store.dart';
 import '../../../shared/state/focus_mode_store.dart';
 import '../../calendar/presentation/task_editor_dialog.dart';
+import '../data/daily_focus_streak_service.dart';
 import 'widgets/home_action_card.dart';
 import 'widgets/home_create_task_sheet.dart';
 import 'widgets/home_task_card.dart';
@@ -37,6 +38,7 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
       TextEditingController();
   PageRoute<dynamic>? _subscribedRoute;
   late final Stream<List<FocusTask>> _allTasksStream;
+  late final Stream<int> _dailyFocusStreakStream;
 
   late HomeFeedFilter _selectedFilter;
   late int _customUpcomingDays;
@@ -47,6 +49,8 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
   void initState() {
     super.initState();
     _allTasksStream = TaskService.instance.watchAllTasksOrdered();
+    _dailyFocusStreakStream = DailyFocusStreakService.instance
+        .watchCurrentStreak();
     _loadHomeFeedDefaults();
     CategoryService.instance.ensureDefaultCategory();
   }
@@ -346,7 +350,14 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
                   children: [
                     const _HomeHeader(),
                     const SizedBox(height: 28),
-                    const _HomeAvatarSpot(),
+                    StreamBuilder<int>(
+                      stream: _dailyFocusStreakStream,
+                      builder: (context, streakSnapshot) {
+                        return _HomeAvatarSpot(
+                          streakCount: streakSnapshot.data ?? 0,
+                        );
+                      },
+                    ),
                     const SizedBox(height: 16),
                     _WelcomeSummary(
                       name: _firstNameOrNull(),
@@ -672,16 +683,84 @@ class _HeaderIconButton extends StatelessWidget {
 }
 
 class _HomeAvatarSpot extends StatelessWidget {
-  const _HomeAvatarSpot();
+  const _HomeAvatarSpot({required this.streakCount});
+
+  final int streakCount;
 
   @override
   Widget build(BuildContext context) {
     return Center(
-      child: SizedBox.square(
-        dimension: 126,
-        child: Center(child: HomeAvatar(size: 96, showFrame: false)),
+      child: SizedBox(
+        width: 126,
+        height: 118,
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            const Center(child: HomeAvatar(size: 96, showFrame: false)),
+            Positioned(
+              right: 17,
+              bottom: 7,
+              child: _FocusStreakBadge(streakCount: streakCount),
+            ),
+          ],
+        ),
       ),
     );
+  }
+}
+
+class _FocusStreakBadge extends StatelessWidget {
+  const _FocusStreakBadge({required this.streakCount});
+
+  final int streakCount;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      key: const Key('home_streak_badge'),
+      constraints: const BoxConstraints(minWidth: 38, minHeight: 28),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.9),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.96)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.08),
+            blurRadius: 14,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          const Icon(
+            Icons.local_fire_department_rounded,
+            color: Color(0xFFC97932),
+            size: 15,
+          ),
+          const SizedBox(width: 3),
+          Text(
+            _formatStreakCount(streakCount),
+            key: const Key('home_streak_count'),
+            style: const TextStyle(
+              color: Color(0xFF2D332F),
+              fontWeight: FontWeight.w900,
+              fontSize: 12,
+              height: 1,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _formatStreakCount(int count) {
+    final safeCount = count < 0 ? 0 : count;
+    if (safeCount > 999) return '999+';
+    return safeCount.toString();
   }
 }
 
