@@ -1,10 +1,20 @@
+import 'dart:async';
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import '../../../shared/avatar/avatar_asset_preloader.dart';
 import '../../../shared/navigation/app_routes.dart';
 import '../../../shared/presentation/widgets/app_scaffold.dart';
 import '../../../shared/presentation/widgets/home_avatar.dart';
 import '../../../shared/avatar/avatar_asset_catalog.dart';
+import '../../../shared/avatar/avatar_inventory_service.dart';
+import '../../../shared/avatar/avatar_shop_catalog.dart';
+import '../../../shared/data/history_service.dart';
+import '../../../shared/data/user_settings_service.dart';
+import '../../../shared/models/skin_package_selection_draft.dart';
+import '../../../shared/state/app_settings_store.dart';
+import '../../settings/presentation/owned_skins_screen.dart';
 import '../data/profile_stats_service.dart';
 
 class ProfileScreen extends StatefulWidget {
@@ -17,6 +27,71 @@ class ProfileScreen extends StatefulWidget {
 class _ProfileScreenState extends State<ProfileScreen> {
   late final Future<ProfileStats> _statsFuture = ProfileStatsService.instance
       .fetchStats();
+
+  @override
+  void initState() {
+    super.initState();
+    AvatarInventoryService.instance.ensureDefaultsForCurrentUser();
+  }
+
+  Future<void> _openOwnedSkins(AvatarInventory inventory) async {
+    final current = AppSettingsStore.instance.settings;
+    final selection = SkinPackageSelectionDraft(
+      skinPackageId: current.selectedSkinPackageId,
+    );
+
+    final result = await Navigator.of(context).push<SkinPackageSelectionDraft>(
+      MaterialPageRoute<SkinPackageSelectionDraft>(
+        builder: (_) => OwnedSkinsScreen(selection: selection),
+      ),
+    );
+
+    if (result == null || !mounted) return;
+
+    final previousSkinPackageId = current.selectedSkinPackageId;
+    final nextSkinPackageId = AvatarAssetCatalog.normalizedSkinPackageId(
+      result.skinPackageId,
+    );
+    if (previousSkinPackageId == nextSkinPackageId) return;
+
+    final nextSettings = current.copyWith(
+      selectedSkinPackageId: nextSkinPackageId,
+    );
+
+    try {
+      await UserSettingsService.instance.updateSettings(nextSettings);
+      await HistoryService.instance.logAvatarCustomization(
+        action: 'equip',
+        detail: 'Applied skin package selection from Profile.',
+        previousValue: AvatarShopCatalog.skinPackageName(previousSkinPackageId),
+        newValue: AvatarShopCatalog.skinPackageName(nextSkinPackageId),
+        extra: <String, dynamic>{'skinPackageId': nextSkinPackageId},
+      );
+      if (!mounted) return;
+      setState(() {});
+      unawaited(
+        AvatarAssetPreloader.instance
+            .preloadSkinPackage(
+              context,
+              skinPackageId: nextSkinPackageId,
+              minimumDuration: Duration.zero,
+            )
+            .catchError((_) {}),
+      );
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Equipped ${AvatarShopCatalog.skinPackageName(nextSkinPackageId)}.',
+          ),
+        ),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Could not update avatar.')));
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -58,6 +133,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     ),
                     const SizedBox(height: 12),
                     _FocusTimeCard(value: focusTime),
+                    const SizedBox(height: 12),
+                    _OwnedSkinsCard(onOpen: _openOwnedSkins),
                   ],
                 );
               },
@@ -164,6 +241,46 @@ class _GameProfileCard extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _OwnedSkinsCard extends StatelessWidget {
+  const _OwnedSkinsCard({required this.onOpen});
+
+  final ValueChanged<AvatarInventory> onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return StreamBuilder<AvatarInventory>(
+      stream: AvatarInventoryService.instance.watchInventory(),
+      builder: (context, snapshot) {
+        final inventory = snapshot.data ?? AvatarInventory.defaults;
+        final selectedSkinPackageId =
+            AppSettingsStore.instance.settings.selectedSkinPackageId;
+        final selectedName = AvatarShopCatalog.skinPackageName(
+          selectedSkinPackageId,
+        );
+        final ownedCount = inventory.ownedSkinPackageIds.length;
+
+        return Card(
+          child: ListTile(
+            leading: const Icon(Icons.account_circle_outlined),
+            title: const Text('Owned Skins'),
+            subtitle: Text(
+              '$selectedName equipped - $ownedCount owned',
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: inventory.ownedSkinPackageIds.isEmpty
+                ? null
+                : () => onOpen(inventory),
+          ),
+        );
+      },
     );
   }
 }
