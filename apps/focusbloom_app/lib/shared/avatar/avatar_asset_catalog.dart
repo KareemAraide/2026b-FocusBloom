@@ -8,6 +8,7 @@ class AvatarAssetCatalog {
     'orion',
     'project_orion',
     'moon_bunny',
+    'kairo',
   ];
   static const String _orionCharacterFolder = 'orion';
 
@@ -15,6 +16,7 @@ class AvatarAssetCatalog {
     'orion': 'default',
     'project_orion': 'project_orion',
     'moon_bunny': 'moon_bunny',
+    'kairo': 'kairo',
   };
 
   static bool hasSkinPackage(String skinPackageId) {
@@ -53,7 +55,8 @@ class AvatarAssetCatalog {
         _skinFoldersByPackage[defaultSkinPackageId]!;
   }
 
-  static String pathFor({
+  static String pathFor(
+    {
     String skinPackageId = defaultSkinPackageId,
     AvatarVisualState state = AvatarVisualState.idle,
   }) {
