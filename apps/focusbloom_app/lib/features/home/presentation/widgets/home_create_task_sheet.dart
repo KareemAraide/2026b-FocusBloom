@@ -5,10 +5,11 @@ enum HomeCreateTaskAction { generateWithAi, addManually }
 Future<HomeCreateTaskAction?> showHomeCreateTaskSheet({
   required BuildContext context,
 }) {
+  final theme = Theme.of(context);
   return showModalBottomSheet<HomeCreateTaskAction>(
     context: context,
     showDragHandle: true,
-    backgroundColor: const Color(0xFFFAFCF3),
+    backgroundColor: theme.colorScheme.surface,
     barrierColor: Colors.black.withValues(alpha: 0.34),
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
@@ -26,7 +27,7 @@ Future<HomeCreateTaskAction?> showHomeCreateTaskSheet({
               Text(
                 'Create a task',
                 style: theme.textTheme.titleLarge?.copyWith(
-                  color: const Color(0xFF171B1A),
+                  color: theme.colorScheme.onSurface,
                   fontWeight: FontWeight.w800,
                 ),
               ),
@@ -34,7 +35,7 @@ Future<HomeCreateTaskAction?> showHomeCreateTaskSheet({
               Text(
                 'Let AI plan it, or add the details yourself.',
                 style: theme.textTheme.bodyMedium?.copyWith(
-                  color: const Color(0xFF535B58),
+                  color: theme.colorScheme.onSurfaceVariant,
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -88,9 +89,10 @@ class _CreateTaskChoice extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
 
     return Material(
-      color: Colors.white.withValues(alpha: 0.48),
+      color: colorScheme.surfaceContainerLow,
       borderRadius: BorderRadius.circular(20),
       child: InkWell(
         borderRadius: BorderRadius.circular(20),
@@ -99,7 +101,7 @@ class _CreateTaskChoice extends StatelessWidget {
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: const Color(0xFFE1E5DB)),
+            border: Border.all(color: colorScheme.outlineVariant),
           ),
           child: Row(
             children: [
@@ -122,7 +124,7 @@ class _CreateTaskChoice extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.titleSmall?.copyWith(
-                        color: const Color(0xFF202422),
+                        color: colorScheme.onSurface,
                         fontWeight: FontWeight.w800,
                       ),
                     ),
@@ -132,7 +134,7 @@ class _CreateTaskChoice extends StatelessWidget {
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.bodySmall?.copyWith(
-                        color: const Color(0xFF59615E),
+                        color: colorScheme.onSurfaceVariant,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
