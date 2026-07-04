@@ -12,11 +12,10 @@ import '../../../shared/models/task_category.dart';
 import '../../../shared/models/timer_launch_request.dart';
 import '../../../shared/navigation/app_route_observer.dart';
 import '../../../shared/navigation/app_routes.dart';
-import '../../../shared/presentation/widgets/app_drawer.dart';
+import '../../../shared/presentation/widgets/app_scaffold.dart';
 import '../../../shared/presentation/widgets/focus_mode_settings_dialog.dart';
 import '../../../shared/presentation/widgets/home_avatar.dart';
 import '../../../shared/presentation/widgets/task_timer_action_sheet.dart';
-import '../../../shared/state/app_gold_store.dart';
 import '../../../shared/state/app_settings_store.dart';
 import '../../../shared/state/avatar_state_store.dart';
 import '../../../shared/state/focus_mode_store.dart';
@@ -315,112 +314,108 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: _HomePalette.background,
-      drawer: const AppDrawer(currentRoute: AppRoutes.home),
-      body: SafeArea(
-        child: StreamBuilder<List<FocusTask>>(
-          stream: _allTasksStream,
-          builder: (context, snapshot) {
-            final tasks = snapshot.data ?? const <FocusTask>[];
-            final filteredTasks = _buildFilteredTasks(tasks);
-            final completedCount = filteredTasks
-                .where((task) => task.completed)
-                .length;
-            final totalCount = filteredTasks.length;
-            final remainingCount = totalCount - completedCount;
-            final progress = totalCount == 0
-                ? 0.0
-                : completedCount / totalCount;
-            final hasTaskError = snapshot.hasError;
-            final loadingTasks =
-                snapshot.connectionState == ConnectionState.waiting;
+    return AppScaffold(
+      title: 'FocusBloom',
+      currentRoute: AppRoutes.home,
+      body: _HomeBackground(
+        child: SafeArea(
+          child: StreamBuilder<List<FocusTask>>(
+            stream: _allTasksStream,
+            builder: (context, snapshot) {
+              final tasks = snapshot.data ?? const <FocusTask>[];
+              final filteredTasks = _buildFilteredTasks(tasks);
+              const completedCount = 0;
+              final totalCount = filteredTasks.length;
+              final progress = totalCount == 0
+                  ? 0.0
+                  : completedCount / totalCount;
+              final hasTaskError = snapshot.hasError;
+              final loadingTasks =
+                  snapshot.connectionState == ConnectionState.waiting;
 
-            return StreamBuilder<List<TaskCategory>>(
-              stream: CategoryService.instance.watchCategories(),
-              builder: (context, categorySnapshot) {
-                final categories =
-                    categorySnapshot.data ?? const <TaskCategory>[];
-                final categoriesById = {
-                  for (final category in categories) category.id: category,
-                };
+              return StreamBuilder<List<TaskCategory>>(
+                stream: CategoryService.instance.watchCategories(),
+                builder: (context, categorySnapshot) {
+                  final categories =
+                      categorySnapshot.data ?? const <TaskCategory>[];
+                  final categoriesById = {
+                    for (final category in categories) category.id: category,
+                  };
 
-                return ListView(
-                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 26),
-                  children: [
-                    const _HomeHeader(),
-                    const SizedBox(height: 28),
-                    StreamBuilder<int>(
-                      stream: _dailyFocusStreakStream,
-                      builder: (context, streakSnapshot) {
-                        return _HomeAvatarSpot(
-                          streakCount: streakSnapshot.data ?? 0,
-                        );
-                      },
-                    ),
-                    const SizedBox(height: 16),
-                    _WelcomeSummary(
-                      name: _firstNameOrNull(),
-                      remainingCount: remainingCount,
-                      totalCount: totalCount,
-                      progress: progress,
-                    ),
-                    const SizedBox(height: 34),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: HomeActionCard(
-                            icon: Icons.timer_outlined,
-                            title: 'Timer',
-                            subtitle: 'Start a focus session',
-                            accentColor: _HomePalette.purple,
-                            onTap: () {
-                              Navigator.of(context).pushNamed(AppRoutes.timer);
-                            },
+                  return ListView(
+                    padding: const EdgeInsets.fromLTRB(20, 20, 20, 26),
+                    children: [
+                      StreamBuilder<int>(
+                        stream: _dailyFocusStreakStream,
+                        builder: (context, streakSnapshot) {
+                          return _HomeAvatarSpot(
+                            streakCount: streakSnapshot.data ?? 0,
+                          );
+                        },
+                      ),
+                      const SizedBox(height: 16),
+                      _WelcomeSummary(
+                        name: _firstNameOrNull(),
+                        remainingCount: totalCount,
+                        totalCount: totalCount,
+                        progress: progress,
+                      ),
+                      const SizedBox(height: 34),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: HomeActionCard(
+                              icon: Icons.timer_outlined,
+                              title: 'Timer',
+                              subtitle: 'Start a focus session',
+                              accentColor: _HomePalette.purple,
+                              onTap: () {
+                                Navigator.of(
+                                  context,
+                                ).pushNamed(AppRoutes.timer);
+                              },
+                            ),
                           ),
-                        ),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: HomeActionCard(
-                            icon: Icons.auto_awesome_rounded,
-                            title: 'Create Task',
-                            subtitle: 'AI or manual',
-                            accentColor: _HomePalette.orange,
-                            onTap: _openCreateTaskSheet,
+                          const SizedBox(width: 14),
+                          Expanded(
+                            child: HomeActionCard(
+                              icon: Icons.auto_awesome_rounded,
+                              title: 'Create Task',
+                              subtitle: 'AI or manual',
+                              accentColor: _HomePalette.orange,
+                              onTap: _openCreateTaskSheet,
+                            ),
                           ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 26),
-                    _TaskSectionHeader(
-                      title: _homeTaskSectionTitle,
-                      selectedFilter: _selectedFilter,
-                      onFilterSelected: (filter) {
-                        unawaited(_handleHomeFeedFilterSelected(filter));
-                      },
-                    ),
-                    const SizedBox(height: 8),
-                    _TaskPanel(
-                      progress: progress,
-                      completedCount: completedCount,
-                      totalCount: totalCount,
-                      tasks: filteredTasks,
-                      categoriesById: categoriesById,
-                      loading: loadingTasks,
-                      hasError: hasTaskError,
-                      categoryNameFor: _categoryNameFor,
-                      onAiSuggestionTap: () {
-                        Navigator.of(context).pushNamed(AppRoutes.aiPlanner);
-                      },
-                      onTaskTap: (task, categoryName) =>
-                          _openTaskActions(task, categoryName: categoryName),
-                      onToggleComplete: _toggleComplete,
-                    ),
-                  ],
-                );
-              },
-            );
-          },
+                        ],
+                      ),
+                      const SizedBox(height: 26),
+                      _TaskSectionHeader(
+                        title: _homeTaskSectionTitle,
+                        selectedFilter: _selectedFilter,
+                        onFilterSelected: (filter) {
+                          unawaited(_handleHomeFeedFilterSelected(filter));
+                        },
+                      ),
+                      const SizedBox(height: 8),
+                      _TaskPanel(
+                        progress: progress,
+                        completedCount: completedCount,
+                        totalCount: totalCount,
+                        tasks: filteredTasks,
+                        categoriesById: categoriesById,
+                        loading: loadingTasks,
+                        hasError: hasTaskError,
+                        categoryNameFor: _categoryNameFor,
+                        onTaskTap: (task, categoryName) =>
+                            _openTaskActions(task, categoryName: categoryName),
+                        onToggleComplete: _toggleComplete,
+                      ),
+                    ],
+                  );
+                },
+              );
+            },
+          ),
         ),
       ),
     );
@@ -458,6 +453,7 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
     final filtered = tasks.where((task) {
+      if (task.completed) return false;
       switch (_selectedFilter) {
         case HomeFeedFilter.today:
           return _sameDay(task.startAt, today);
@@ -477,7 +473,6 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
     }).toList();
 
     filtered.sort((a, b) {
-      if (a.completed != b.completed) return a.completed ? -1 : 1;
       return a.startAt.compareTo(b.startAt);
     });
     return filtered;
@@ -488,196 +483,26 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
   }
 }
 
-class _HomeHeader extends StatelessWidget {
-  const _HomeHeader();
+class _HomeBackground extends StatelessWidget {
+  const _HomeBackground({required this.child});
+
+  final Widget child;
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      height: 44,
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final menuButton = Builder(
-            builder: (context) {
-              return _HeaderIconButton(
-                icon: Icons.menu_rounded,
-                tooltip: 'Open navigation',
-                onPressed: () => Scaffold.of(context).openDrawer(),
-              );
-            },
-          );
-
-          const brand = _HomeBrandMark();
-          const statusChip = _HomeStatusChip();
-          const estimatedBrandWidth = 116.0;
-          const estimatedStatusWidth = 116.0;
-          const minimumGap = 8.0;
-          final canCenterBrand =
-              constraints.maxWidth >=
-              estimatedStatusWidth * 2 + estimatedBrandWidth + minimumGap * 2;
-
-          if (!canCenterBrand) {
-            return Row(
-              children: [
-                menuButton,
-                const SizedBox(width: 12),
-                const Expanded(child: Center(child: brand)),
-                const SizedBox(width: 12),
-                statusChip,
-              ],
-            );
-          }
-
-          return Stack(
-            alignment: Alignment.center,
-            children: [
-              Align(alignment: Alignment.centerLeft, child: menuButton),
-              const Align(alignment: Alignment.center, child: brand),
-              const Align(alignment: Alignment.centerRight, child: statusChip),
-            ],
-          );
-        },
+    final colorScheme = Theme.of(context).colorScheme;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: <Color>[
+            colorScheme.surfaceContainerLowest,
+            colorScheme.surface,
+          ],
+        ),
       ),
-    );
-  }
-}
-
-class _HomeBrandMark extends StatelessWidget {
-  const _HomeBrandMark();
-
-  @override
-  Widget build(BuildContext context) {
-    return ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 142),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 8,
-            height: 8,
-            decoration: const BoxDecoration(
-              shape: BoxShape.circle,
-              gradient: LinearGradient(
-                colors: [_HomePalette.purple, _HomePalette.orange],
-              ),
-            ),
-          ),
-          const SizedBox(width: 7),
-          Flexible(
-            child: Text(
-              'FocusBloom',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                color: const Color(0xFF101513),
-                fontWeight: FontWeight.w900,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _HomeStatusChip extends StatelessWidget {
-  const _HomeStatusChip();
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: AppGoldStore.instance,
-      builder: (context, child) {
-        return Container(
-          constraints: const BoxConstraints(maxWidth: 116),
-          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
-          decoration: BoxDecoration(
-            color: Colors.white.withValues(alpha: 0.68),
-            borderRadius: BorderRadius.circular(999),
-            border: Border.all(color: Colors.white.withValues(alpha: 0.72)),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.05),
-                blurRadius: 18,
-                offset: const Offset(0, 8),
-              ),
-            ],
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(
-                Icons.favorite_rounded,
-                color: Color(0xFFC56947),
-                size: 15,
-              ),
-              const SizedBox(width: 4),
-              const Text(
-                '50',
-                style: TextStyle(
-                  color: Color(0xFF1D2421),
-                  fontWeight: FontWeight.w800,
-                  fontSize: 13,
-                ),
-              ),
-              const SizedBox(width: 9),
-              const Icon(
-                Icons.monetization_on_rounded,
-                color: Color(0xFFD3A329),
-                size: 15,
-              ),
-              const SizedBox(width: 4),
-              Flexible(
-                child: Text(
-                  _formatCompactAmount(AppGoldStore.instance.displayGold),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: Color(0xFF1D2421),
-                    fontWeight: FontWeight.w800,
-                    fontSize: 13,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  static String _formatCompactAmount(int amount) {
-    if (amount >= 1000000000) return '${amount ~/ 1000000000}B';
-    if (amount >= 1000000) return '${amount ~/ 1000000}M';
-    if (amount >= 1000) return '${amount ~/ 1000}K';
-    return amount.toString();
-  }
-}
-
-class _HeaderIconButton extends StatelessWidget {
-  const _HeaderIconButton({
-    required this.icon,
-    required this.tooltip,
-    required this.onPressed,
-  });
-
-  final IconData icon;
-  final String tooltip;
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: Colors.white.withValues(alpha: 0.64),
-      borderRadius: BorderRadius.circular(16),
-      child: IconButton(
-        constraints: const BoxConstraints.tightFor(width: 44, height: 44),
-        padding: EdgeInsets.zero,
-        visualDensity: VisualDensity.compact,
-        tooltip: tooltip,
-        onPressed: onPressed,
-        icon: Icon(icon, color: const Color(0xFF28302D), size: 22),
-      ),
+      child: child,
     );
   }
 }
@@ -716,17 +541,18 @@ class _FocusStreakBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
     return Container(
       key: const Key('home_streak_badge'),
       constraints: const BoxConstraints(minWidth: 38, minHeight: 28),
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.9),
+        color: colorScheme.surfaceContainerHighest,
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.96)),
+        border: Border.all(color: colorScheme.outlineVariant),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.08),
+            color: colorScheme.shadow.withValues(alpha: 0.08),
             blurRadius: 14,
             offset: const Offset(0, 6),
           ),
@@ -745,8 +571,8 @@ class _FocusStreakBadge extends StatelessWidget {
           Text(
             _formatStreakCount(streakCount),
             key: const Key('home_streak_count'),
-            style: const TextStyle(
-              color: Color(0xFF2D332F),
+            style: TextStyle(
+              color: colorScheme.onSurface,
               fontWeight: FontWeight.w900,
               fontSize: 12,
               height: 1,
@@ -779,6 +605,7 @@ class _WelcomeSummary extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
     final displayName = name;
     final title = displayName == null || displayName.isEmpty
         ? 'Welcome back'
@@ -796,7 +623,7 @@ class _WelcomeSummary extends StatelessWidget {
           key: const Key('home_screen_title'),
           textAlign: TextAlign.center,
           style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-            color: const Color(0xFF101513),
+            color: colorScheme.onSurface,
             fontWeight: FontWeight.w900,
             height: 1.05,
           ),
@@ -806,7 +633,7 @@ class _WelcomeSummary extends StatelessWidget {
           summary,
           textAlign: TextAlign.center,
           style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-            color: const Color(0xFF46504B),
+            color: colorScheme.onSurfaceVariant,
             fontWeight: FontWeight.w700,
           ),
         ),
@@ -828,6 +655,7 @@ class _TaskSectionHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
     return Row(
       children: [
         Expanded(
@@ -836,32 +664,35 @@ class _TaskSectionHeader extends StatelessWidget {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: Theme.of(context).textTheme.labelLarge?.copyWith(
-              color: const Color(0xFF737C78),
+              color: colorScheme.onSurfaceVariant,
               fontWeight: FontWeight.w900,
               letterSpacing: 0,
             ),
           ),
         ),
-        PopupMenuButton<HomeFeedFilter>(
-          tooltip: 'Filter tasks',
-          icon: const Icon(Icons.tune_rounded, size: 22),
-          iconColor: const Color(0xFF4B427C),
-          padding: EdgeInsets.zero,
-          constraints: const BoxConstraints.tightFor(width: 48, height: 44),
-          style: IconButton.styleFrom(
-            visualDensity: VisualDensity.compact,
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        SizedBox(
+          width: 48,
+          height: 44,
+          child: PopupMenuButton<HomeFeedFilter>(
+            tooltip: 'Filter tasks',
+            icon: const Icon(Icons.tune_rounded, size: 22),
+            iconColor: colorScheme.primary,
+            padding: EdgeInsets.zero,
+            style: IconButton.styleFrom(
+              visualDensity: VisualDensity.compact,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            initialValue: selectedFilter,
+            onSelected: onFilterSelected,
+            itemBuilder: (context) => HomeFeedFilter.values
+                .map(
+                  (filter) => PopupMenuItem<HomeFeedFilter>(
+                    value: filter,
+                    child: Text(filter.label),
+                  ),
+                )
+                .toList(growable: false),
           ),
-          initialValue: selectedFilter,
-          onSelected: onFilterSelected,
-          itemBuilder: (context) => HomeFeedFilter.values
-              .map(
-                (filter) => PopupMenuItem<HomeFeedFilter>(
-                  value: filter,
-                  child: Text(filter.label),
-                ),
-              )
-              .toList(growable: false),
         ),
       ],
     );
@@ -878,7 +709,6 @@ class _TaskPanel extends StatelessWidget {
     required this.loading,
     required this.hasError,
     required this.categoryNameFor,
-    required this.onAiSuggestionTap,
     required this.onTaskTap,
     required this.onToggleComplete,
   });
@@ -891,21 +721,22 @@ class _TaskPanel extends StatelessWidget {
   final bool loading;
   final bool hasError;
   final String Function(FocusTask, Map<String, TaskCategory>) categoryNameFor;
-  final VoidCallback onAiSuggestionTap;
   final void Function(FocusTask task, String categoryName) onTaskTap;
   final Future<void> Function(FocusTask task, bool value) onToggleComplete;
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
     return Container(
       padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.48),
+        color: colorScheme.surfaceContainerLow,
         borderRadius: BorderRadius.circular(28),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.62)),
+        border: Border.all(color: colorScheme.outlineVariant),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.06),
+            color: colorScheme.shadow.withValues(alpha: 0.06),
             blurRadius: 24,
             offset: const Offset(0, 16),
           ),
@@ -920,15 +751,13 @@ class _TaskPanel extends StatelessWidget {
               const SizedBox(width: 12),
               Text(
                 '$completedCount/$totalCount',
-                style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                  color: const Color(0xFF303734),
+                style: theme.textTheme.labelLarge?.copyWith(
+                  color: colorScheme.onSurface,
                   fontWeight: FontWeight.w900,
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 16),
-          _AiSuggestionCard(onTap: onAiSuggestionTap),
           const SizedBox(height: 8),
           if (loading)
             const Padding(
@@ -941,8 +770,8 @@ class _TaskPanel extends StatelessWidget {
               child: Text(
                 'Could not load home tasks.',
                 textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  color: Theme.of(context).colorScheme.error,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: colorScheme.error,
                   fontWeight: FontWeight.w700,
                 ),
               ),
@@ -953,8 +782,8 @@ class _TaskPanel extends StatelessWidget {
               child: Text(
                 'Nothing planned yet',
                 textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  color: const Color(0xFF59615E),
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: colorScheme.onSurfaceVariant,
                   fontWeight: FontWeight.w700,
                 ),
               ),
@@ -971,7 +800,7 @@ class _TaskPanel extends StatelessWidget {
                 onToggleComplete: (value) => onToggleComplete(entry.$2, value),
               ),
               if (entry.$1 != tasks.length - 1)
-                const Divider(height: 1, color: Color(0xFFDDE2D8)),
+                Divider(height: 1, color: colorScheme.outlineVariant),
             ],
         ],
       ),
@@ -986,6 +815,7 @@ class _HomeProgressBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
     return ClipRRect(
       borderRadius: BorderRadius.circular(999),
       child: SizedBox(
@@ -993,7 +823,7 @@ class _HomeProgressBar extends StatelessWidget {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            const ColoredBox(color: Color(0xFFD7DDD3)),
+            ColoredBox(color: colorScheme.surfaceContainerHighest),
             FractionallySizedBox(
               alignment: Alignment.centerLeft,
               widthFactor: value.clamp(0.0, 1.0).toDouble(),
@@ -1010,81 +840,6 @@ class _HomeProgressBar extends StatelessWidget {
               ),
             ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-class _AiSuggestionCard extends StatelessWidget {
-  const _AiSuggestionCard({required this.onTap});
-
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: const Color(0xFFEFE4CD),
-      borderRadius: BorderRadius.circular(18),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(18),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Row(
-            children: [
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: const Color(0xFFE2DDF4),
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: const Icon(
-                  Icons.auto_awesome_rounded,
-                  color: _HomePalette.purple,
-                  size: 21,
-                ),
-              ),
-              const SizedBox(width: 11),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      "AI suggests today's plan",
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                        color: const Color(0xFF202522),
-                        fontWeight: FontWeight.w900,
-                        height: 1.05,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      'Reorders tasks around your study group',
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: const Color(0xFF4E5652),
-                        fontWeight: FontWeight.w600,
-                        height: 1.05,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              Text(
-                'View ->',
-                style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                  color: const Color(0xFF4B427C),
-                  fontWeight: FontWeight.w900,
-                ),
-              ),
-            ],
-          ),
         ),
       ),
     );
@@ -1154,7 +909,6 @@ class _CustomFeedDaysDialogState extends State<_CustomFeedDaysDialog> {
 }
 
 class _HomePalette {
-  static const background = Color(0xFFEFF4EA);
   static const purple = Color(0xFF6252D7);
   static const orange = Color(0xFFC77850);
 }
