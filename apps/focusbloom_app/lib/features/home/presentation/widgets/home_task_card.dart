@@ -47,16 +47,15 @@ class HomeTaskCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
     final completed = task.completed;
     final effectiveCategory = categoryName?.trim() ?? '';
     final showCategory =
         effectiveCategory.isNotEmpty && effectiveCategory != 'General';
     final titleColor = completed
-        ? const Color(0xFF7B827E)
-        : const Color(0xFF202522);
-    final metaColor = completed
-        ? const Color(0xFF676F6B)
-        : const Color(0xFF4F5753);
+        ? colorScheme.onSurfaceVariant
+        : colorScheme.onSurface;
+    final metaColor = colorScheme.onSurfaceVariant;
 
     return Material(
       color: Colors.transparent,
@@ -117,7 +116,7 @@ class HomeTaskCard extends StatelessWidget {
                               vertical: 3,
                             ),
                             decoration: BoxDecoration(
-                              color: const Color(0xFFE2DDF4),
+                              color: colorScheme.tertiaryContainer,
                               borderRadius: BorderRadius.circular(999),
                             ),
                             child: Text(
@@ -125,7 +124,7 @@ class HomeTaskCard extends StatelessWidget {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: theme.textTheme.labelSmall?.copyWith(
-                                color: const Color(0xFF4A3F82),
+                                color: colorScheme.onTertiaryContainer,
                                 fontWeight: FontWeight.w800,
                               ),
                             ),
@@ -151,6 +150,7 @@ class _TaskCheckButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
     return Semantics(
       button: true,
       checked: completed,
@@ -164,14 +164,14 @@ class _TaskCheckButton extends StatelessWidget {
           decoration: BoxDecoration(
             shape: BoxShape.circle,
             gradient: completed
-                ? const LinearGradient(
+                ? LinearGradient(
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
-                    colors: [Color(0xFF6B5DE4), Color(0xFF3555A7)],
+                    colors: [colorScheme.primary, colorScheme.secondary],
                   )
                 : null,
             border: Border.all(
-              color: completed ? Colors.transparent : const Color(0xFFD9DED5),
+              color: completed ? Colors.transparent : colorScheme.outline,
               width: 1.5,
             ),
           ),

@@ -19,12 +19,13 @@ class HomeActionCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
 
     return Material(
-      color: Colors.white.withValues(alpha: 0.76),
+      color: colorScheme.surfaceContainerLow,
       borderRadius: BorderRadius.circular(24),
-      shadowColor: Colors.black.withValues(alpha: 0.08),
-      elevation: 8,
+      shadowColor: colorScheme.shadow.withValues(alpha: 0.08),
+      elevation: colorScheme.brightness == Brightness.dark ? 0 : 8,
       child: InkWell(
         borderRadius: BorderRadius.circular(24),
         onTap: onTap,
@@ -54,7 +55,7 @@ class HomeActionCard extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.titleSmall?.copyWith(
-                          color: const Color(0xFF171B1A),
+                          color: colorScheme.onSurface,
                           fontWeight: FontWeight.w800,
                           height: 1.05,
                         ),
@@ -65,7 +66,7 @@ class HomeActionCard extends StatelessWidget {
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.bodySmall?.copyWith(
-                          color: const Color(0xFF525B57),
+                          color: colorScheme.onSurfaceVariant,
                           fontWeight: FontWeight.w600,
                           height: 1.08,
                         ),
