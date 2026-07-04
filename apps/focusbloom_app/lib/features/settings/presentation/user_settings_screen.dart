@@ -4,9 +4,6 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../../../shared/avatar/avatar_asset_preloader.dart';
-import '../../../shared/avatar/avatar_asset_catalog.dart';
-import '../../../shared/avatar/avatar_inventory_service.dart';
 import '../../../shared/avatar/avatar_shop_catalog.dart';
 import '../../../shared/data/auth_password_service.dart';
 import '../../../shared/data/google_auth_service.dart';
@@ -15,12 +12,10 @@ import '../../../shared/data/history_service.dart';
 import '../../../shared/data/task_notification_service.dart';
 import '../../../shared/data/user_settings_service.dart';
 import '../../../shared/models/app_settings.dart';
-import '../../../shared/models/skin_package_selection_draft.dart';
 import '../../../shared/models/history_event.dart';
 import '../../../shared/models/task_list_filter.dart';
 import '../../../shared/navigation/app_routes.dart';
 import '../../../shared/presentation/widgets/app_scaffold.dart';
-import '../../../shared/presentation/widgets/avatar_square_tile.dart';
 import '../../../shared/presentation/widgets/change_email_dialog.dart';
 import '../../../shared/presentation/widgets/change_password_dialog.dart';
 import '../../../shared/presentation/widgets/delete_account_dialog.dart';
@@ -35,7 +30,6 @@ import '../../../shared/state/app_gold_store.dart';
 import '../../../shared/state/app_life_store.dart';
 import '../../../shared/state/app_settings_store.dart';
 import '../../../shared/state/focus_mode_store.dart';
-import 'owned_skins_screen.dart';
 import 'package:flutter_colorpicker/flutter_colorpicker.dart';
 
 class UserSettingsScreen extends StatefulWidget {
@@ -55,7 +49,6 @@ enum _SettingsSection {
   historyDefaults,
   aiDefaults,
   homeFeedDefaults,
-  avatar,
 }
 
 extension _SettingsSectionX on _SettingsSection {
@@ -69,11 +62,10 @@ extension _SettingsSectionX on _SettingsSection {
     _SettingsSection.historyDefaults => 'History Defaults',
     _SettingsSection.aiDefaults => 'AI Defaults',
     _SettingsSection.homeFeedDefaults => 'Home Feed Defaults',
-    _SettingsSection.avatar => 'Avatar',
   };
 
   String get subtitle => switch (this) {
-    _SettingsSection.profile => 'Level, XP, focus time, and progress.',
+    _SettingsSection.profile => 'Avatar, XP, level, and focus time.',
     _SettingsSection.account =>
       'Password, email, logout, reset, and delete account.',
     _SettingsSection.focusMode => 'Default focus mode rules and blocked apps.',
@@ -83,7 +75,6 @@ extension _SettingsSectionX on _SettingsSection {
     _SettingsSection.historyDefaults => 'Default history view filter.',
     _SettingsSection.aiDefaults => 'Preferred AI planning context.',
     _SettingsSection.homeFeedDefaults => 'Home task feed display rules.',
-    _SettingsSection.avatar => 'Equipped avatar skin package.',
   };
 
   IconData get icon => switch (this) {
@@ -96,7 +87,6 @@ extension _SettingsSectionX on _SettingsSection {
     _SettingsSection.historyDefaults => Icons.history_outlined,
     _SettingsSection.aiDefaults => Icons.auto_awesome_outlined,
     _SettingsSection.homeFeedDefaults => Icons.home_outlined,
-    _SettingsSection.avatar => Icons.account_circle_outlined,
   };
 }
 
@@ -165,7 +155,6 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
     unawaited(
       FocusModeStore.instance.refreshDeviceState(includeAvailableApps: true),
     );
-    AvatarInventoryService.instance.ensureDefaultsForCurrentUser();
   }
 
   @override
@@ -1076,53 +1065,6 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
     );
   }
 
-  void _syncSkinPackageSelectionWithInventory(AvatarInventory inventory) {
-    final ownedSkinPackageIds = inventory.ownedSkinPackageIds.toList(
-      growable: false,
-    )..sort();
-    if (ownedSkinPackageIds.isEmpty) return;
-    final preferredSkinPackage =
-        ownedSkinPackageIds.contains(_selectedSkinPackageId)
-        ? _selectedSkinPackageId
-        : ownedSkinPackageIds.first;
-
-    if (preferredSkinPackage == _selectedSkinPackageId) return;
-
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      setState(() {
-        _selectedSkinPackageId = preferredSkinPackage;
-      });
-    });
-  }
-
-  Future<void> _openOwnedSkins(AvatarInventory inventory) async {
-    final selection = SkinPackageSelectionDraft(
-      skinPackageId: _selectedSkinPackageId,
-    );
-
-    final result = await Navigator.of(context).push<SkinPackageSelectionDraft>(
-      MaterialPageRoute<SkinPackageSelectionDraft>(
-        builder: (_) => OwnedSkinsScreen(selection: selection),
-      ),
-    );
-
-    if (result == null || !mounted) return;
-    setState(() {
-      _selectedSkinPackageId = result.skinPackageId;
-    });
-    unawaited(
-      AvatarAssetPreloader.instance
-          .preloadSkinPackage(
-            context,
-            skinPackageId: result.skinPackageId,
-            minimumDuration: Duration.zero,
-          )
-          .catchError((_) {}),
-    );
-    unawaited(_saveCurrentSettings());
-  }
-
   Widget _buildSectionIndex() {
     const sections = <_SettingsSection>[
       _SettingsSection.profile,
@@ -1134,7 +1076,6 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
       _SettingsSection.historyDefaults,
       _SettingsSection.aiDefaults,
       _SettingsSection.homeFeedDefaults,
-      _SettingsSection.avatar,
     ];
 
     return ListView.separated(
@@ -1645,95 +1586,6 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
                               },
                               onCustomDaysChanged: (_) => _scheduleAutoSave(),
                             ),
-                        ],
-                        if (activeSection == _SettingsSection.avatar) ...[
-                          StreamBuilder<AvatarInventory>(
-                            stream: AvatarInventoryService.instance
-                                .watchInventory(),
-                            builder: (context, inventorySnapshot) {
-                              final hasInventory = inventorySnapshot.hasData;
-                              final inventory =
-                                  inventorySnapshot.data ??
-                                  AvatarInventory.defaults;
-                              if (hasInventory) {
-                                _syncSkinPackageSelectionWithInventory(
-                                  inventory,
-                                );
-                              }
-
-                              final ownedSkinPackageIds =
-                                  inventory.ownedSkinPackageIds.toList(
-                                    growable: false,
-                                  )..sort();
-                              final selectedSkinPackage =
-                                  ownedSkinPackageIds.contains(
-                                    _selectedSkinPackageId,
-                                  )
-                                  ? _selectedSkinPackageId
-                                  : (ownedSkinPackageIds.isNotEmpty
-                                        ? ownedSkinPackageIds.first
-                                        : AvatarAssetCatalog
-                                              .defaultSkinPackageId);
-
-                              final skinPackageName =
-                                  AvatarShopCatalog.skinPackageName(
-                                    selectedSkinPackage,
-                                  );
-
-                              return Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  Container(
-                                    padding: const EdgeInsets.all(12),
-                                    decoration: BoxDecoration(
-                                      color: theme.colorScheme.surfaceContainer,
-                                      borderRadius: BorderRadius.circular(16),
-                                      border: Border.all(
-                                        color: theme.colorScheme.outlineVariant,
-                                      ),
-                                    ),
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.stretch,
-                                      children: [
-                                        Text(
-                                          'Equipped Skin',
-                                          style: theme.textTheme.labelLarge
-                                              ?.copyWith(
-                                                color: theme
-                                                    .colorScheme
-                                                    .onSurfaceVariant,
-                                              ),
-                                        ),
-                                        const SizedBox(height: 4),
-                                        Text(
-                                          skinPackageName,
-                                          style: theme.textTheme.headlineSmall
-                                              ?.copyWith(
-                                                fontWeight: FontWeight.w800,
-                                              ),
-                                        ),
-                                        const SizedBox(height: 16),
-                                        AvatarStatePreviewColumn(
-                                          skinPackageId: selectedSkinPackage,
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  const SizedBox(height: 12),
-                                  FilledButton.icon(
-                                    onPressed: ownedSkinPackageIds.isEmpty
-                                        ? null
-                                        : () => _openOwnedSkins(inventory),
-                                    icon: const Icon(
-                                      Icons.account_circle_outlined,
-                                    ),
-                                    label: const Text('Change Skin'),
-                                  ),
-                                ],
-                              );
-                            },
-                          ),
                         ],
                       ],
                     ),
