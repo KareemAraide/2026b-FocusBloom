@@ -119,17 +119,14 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
     );
   }
 
-  String get _homeFeedFilterSummary {
-    if (_selectedFilter == HomeFeedFilter.custom) {
-      return 'Next $_effectiveCustomUpcomingDays day(s)';
-    }
-    return _selectedFilter.label;
-  }
-
   String get _homeTaskSectionTitle {
-    return _selectedFilter == HomeFeedFilter.today
-        ? "TODAY'S TASKS"
-        : _homeFeedFilterSummary.toUpperCase();
+    return switch (_selectedFilter) {
+      HomeFeedFilter.today => "TODAY'S TASKS",
+      HomeFeedFilter.tomorrow => "TOMORROW'S TASKS",
+      HomeFeedFilter.week => "THIS WEEK'S TASKS",
+      HomeFeedFilter.custom => 'CUSTOM TASKS',
+      HomeFeedFilter.all => 'ALL TASKS',
+    };
   }
 
   String _categoryNameFor(
@@ -323,9 +320,13 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
             stream: _allTasksStream,
             builder: (context, snapshot) {
               final tasks = snapshot.data ?? const <FocusTask>[];
-              final filteredTasks = _buildFilteredTasks(tasks);
-              const completedCount = 0;
-              final totalCount = filteredTasks.length;
+              final scopedTasks = _buildScopedTasks(tasks);
+              final visibleTasks = _buildVisibleTasks(scopedTasks);
+              final completedCount = scopedTasks
+                  .where((task) => task.completed)
+                  .length;
+              final totalCount = scopedTasks.length;
+              final activeCount = visibleTasks.length;
               final progress = totalCount == 0
                   ? 0.0
                   : completedCount / totalCount;
@@ -356,7 +357,7 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
                       const SizedBox(height: 16),
                       _WelcomeSummary(
                         name: _firstNameOrNull(),
-                        remainingCount: totalCount,
+                        remainingCount: activeCount,
                         totalCount: totalCount,
                         progress: progress,
                       ),
@@ -401,7 +402,8 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
                         progress: progress,
                         completedCount: completedCount,
                         totalCount: totalCount,
-                        tasks: filteredTasks,
+                        tasks: visibleTasks,
+                        selectedFilter: _selectedFilter,
                         categoriesById: categoriesById,
                         loading: loadingTasks,
                         hasError: hasTaskError,
@@ -449,33 +451,50 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
     return '${value[0].toUpperCase()}${value.substring(1).toLowerCase()}';
   }
 
-  List<FocusTask> _buildFilteredTasks(List<FocusTask> tasks) {
+  List<FocusTask> _buildScopedTasks(List<FocusTask> tasks) {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
-    final filtered = tasks.where((task) {
-      if (task.completed) return false;
-      switch (_selectedFilter) {
-        case HomeFeedFilter.today:
-          return _sameDay(task.startAt, today);
-        case HomeFeedFilter.tomorrow:
-          return _sameDay(task.startAt, today.add(const Duration(days: 1)));
-        case HomeFeedFilter.week:
-          return !task.startAt.isBefore(today) &&
-              task.startAt.isBefore(today.add(const Duration(days: 7)));
-        case HomeFeedFilter.custom:
-          return !task.startAt.isBefore(today) &&
+    return tasks.where((task) {
+      return switch (_selectedFilter) {
+        HomeFeedFilter.today => _sameDay(task.startAt, today),
+        HomeFeedFilter.tomorrow => _sameDay(
+          task.startAt,
+          today.add(const Duration(days: 1)),
+        ),
+        HomeFeedFilter.week =>
+          !task.startAt.isBefore(today) &&
+              task.startAt.isBefore(today.add(const Duration(days: 7))),
+        HomeFeedFilter.custom =>
+          !task.startAt.isBefore(today) &&
               task.startAt.isBefore(
                 today.add(Duration(days: _effectiveCustomUpcomingDays)),
-              );
-        case HomeFeedFilter.all:
-          return true;
-      }
+              ),
+        HomeFeedFilter.all => true,
+      };
     }).toList();
+  }
 
-    filtered.sort((a, b) {
-      return a.startAt.compareTo(b.startAt);
-    });
-    return filtered;
+  List<FocusTask> _buildVisibleTasks(List<FocusTask> scopedTasks) {
+    final visibleTasks = scopedTasks.where((task) => !task.completed).toList();
+    visibleTasks.sort(_compareVisibleTasks);
+    return visibleTasks;
+  }
+
+  int _compareVisibleTasks(FocusTask a, FocusTask b) {
+    final aDeadline = a.deadlineAt;
+    final bDeadline = b.deadlineAt;
+    if (aDeadline != null && bDeadline != null) {
+      final deadlineCompare = aDeadline.compareTo(bDeadline);
+      if (deadlineCompare != 0) return deadlineCompare;
+    } else if (aDeadline != null) {
+      return -1;
+    } else if (bDeadline != null) {
+      return 1;
+    }
+
+    final startCompare = a.startAt.compareTo(b.startAt);
+    if (startCompare != 0) return startCompare;
+    return a.endAt.compareTo(b.endAt);
   }
 
   bool _sameDay(DateTime a, DateTime b) {
@@ -705,6 +724,7 @@ class _TaskPanel extends StatelessWidget {
     required this.completedCount,
     required this.totalCount,
     required this.tasks,
+    required this.selectedFilter,
     required this.categoriesById,
     required this.loading,
     required this.hasError,
@@ -717,6 +737,7 @@ class _TaskPanel extends StatelessWidget {
   final int completedCount;
   final int totalCount;
   final List<FocusTask> tasks;
+  final HomeFeedFilter selectedFilter;
   final Map<String, TaskCategory> categoriesById;
   final bool loading;
   final bool hasError;
@@ -792,6 +813,7 @@ class _TaskPanel extends StatelessWidget {
             for (final entry in tasks.indexed) ...[
               HomeTaskCard(
                 task: entry.$2,
+                selectedFilter: selectedFilter,
                 categoryName: categoryNameFor(entry.$2, categoriesById),
                 onTap: () => onTaskTap(
                   entry.$2,

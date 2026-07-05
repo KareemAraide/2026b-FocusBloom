@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 
+import '../../../../shared/models/app_settings.dart';
 import '../../../../shared/models/focus_task.dart';
 import '../../../../shared/utils/task_title_formatter.dart';
 
 class HomeTaskCard extends StatelessWidget {
   const HomeTaskCard({
     required this.task,
+    required this.selectedFilter,
     required this.onTap,
     required this.onToggleComplete,
     this.categoryName,
@@ -13,6 +15,7 @@ class HomeTaskCard extends StatelessWidget {
   });
 
   final FocusTask task;
+  final HomeFeedFilter selectedFilter;
   final VoidCallback onTap;
   final ValueChanged<bool> onToggleComplete;
   final String? categoryName;
@@ -22,6 +25,24 @@ class HomeTaskCard extends StatelessWidget {
     final minute = value.minute.toString().padLeft(2, '0');
     final suffix = value.hour >= 12 ? 'PM' : 'AM';
     return '$hour:$minute $suffix';
+  }
+
+  String _formatDate(DateTime value) {
+    const months = <String>[
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
+    return '${months[value.month - 1]} ${value.day}';
   }
 
   String _formatDuration(int seconds) {
@@ -35,13 +56,18 @@ class HomeTaskCard extends StatelessWidget {
 
   String _dueText() {
     final due = task.deadlineAt;
-    if (due == null) return 'Due ${_formatTime(task.endAt)}';
-    final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
-    final dueDay = DateTime(due.year, due.month, due.day);
-    if (dueDay == today) return 'Due ${_formatTime(due)}';
-    if (dueDay == today.add(const Duration(days: 1))) return 'Due tomorrow';
-    return 'Due ${due.month}/${due.day}';
+    if (due == null) return 'No deadline';
+    final time = _formatTime(due);
+
+    switch (selectedFilter) {
+      case HomeFeedFilter.today:
+      case HomeFeedFilter.tomorrow:
+        return 'Due $time';
+      case HomeFeedFilter.week:
+      case HomeFeedFilter.custom:
+      case HomeFeedFilter.all:
+        return 'Due ${_formatDate(due)} $time';
+    }
   }
 
   @override
