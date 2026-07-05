@@ -26,9 +26,9 @@ class AppDrawer extends StatelessWidget {
         label: 'Calendar',
       ),
       const _DrawerItem(
-        route: AppRoutes.timer,
-        icon: Icons.timer_outlined,
-        label: 'Timer',
+        route: AppRoutes.friends,
+        icon: Icons.people_outlined,
+        label: 'Friends',
       ),
       const _DrawerItem(
         route: AppRoutes.shop,

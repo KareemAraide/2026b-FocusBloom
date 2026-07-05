@@ -37,6 +37,14 @@ class AvatarShopCatalog {
       description: 'A soft celestial bunny wrapped in a starry cloak.',
       price: 500,
     ),
+
+    AvatarSkinPackage(
+      id: 'kairo',
+      name: 'Kairo',
+      description:
+          'A serene guardian whose quiet determination guides every focus session.',
+      price: 500,
+    ),
   ];
 
   static AvatarSkinPackage? skinPackageById(String skinPackageId) {
