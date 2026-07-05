@@ -12,6 +12,7 @@ void main() {
         'orion',
         'project_orion',
         'moon_bunny',
+        'kairo',
       ]);
     });
 
@@ -19,6 +20,7 @@ void main() {
       expect(AvatarAssetCatalog.hasSkinPackage('orion'), true);
       expect(AvatarAssetCatalog.hasSkinPackage('project_orion'), true);
       expect(AvatarAssetCatalog.hasSkinPackage('moon_bunny'), true);
+      expect(AvatarAssetCatalog.hasSkinPackage('kairo'), true);
     });
 
     test('hasSkinPackage returns false for invalid skin packages', () {
@@ -41,6 +43,10 @@ void main() {
       expect(
         AvatarAssetCatalog.normalizedSkinPackageId('  moon_bunny  '),
         'moon_bunny',
+      );
+      expect(
+        AvatarAssetCatalog.normalizedSkinPackageId('  kairo  '),
+        'kairo',
       );
     });
 
@@ -76,6 +82,14 @@ void main() {
       expect(path, 'assets/avatars/orion/project_orion/focused.png');
     });
 
+    test('pathFor builds correct asset path for Project Orion skin', () {
+      final path = AvatarAssetCatalog.pathFor(
+        skinPackageId: 'project_orion',
+        state: AvatarVisualState.focused,
+      );
+      expect(path, 'assets/avatars/orion/project_orion/focused.png');
+    });
+
     test('pathFor builds correct asset path for Moon Bunny skin', () {
       final path = AvatarAssetCatalog.pathFor(
         skinPackageId: 'moon_bunny',
@@ -83,6 +97,8 @@ void main() {
       );
       expect(path, 'assets/avatars/orion/moon_bunny/celebrating.png');
     });
+
+
 
     test('pathFor normalizes invalid inputs', () {
       final path = AvatarAssetCatalog.pathFor(
