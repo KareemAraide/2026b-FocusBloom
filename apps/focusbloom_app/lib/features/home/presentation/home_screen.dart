@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
 import '../../../shared/data/category_service.dart';
@@ -21,8 +22,11 @@ import '../../../shared/state/avatar_state_store.dart';
 import '../../../shared/state/focus_mode_store.dart';
 import '../../calendar/presentation/task_editor_dialog.dart';
 import '../data/daily_focus_streak_service.dart';
-import 'widgets/home_action_card.dart';
+import 'home_task_display.dart';
+import 'home_task_search_screen.dart';
 import 'widgets/home_create_task_sheet.dart';
+import 'widgets/home_create_task_fab.dart';
+import 'widgets/home_start_focus_button.dart';
 import 'widgets/home_task_card.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -33,6 +37,9 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> with RouteAware {
+  static const int _taskLoadBatchSize = 4;
+
+  final ScrollController _homeScrollController = ScrollController();
   final TextEditingController _homeFeedCustomDaysController =
       TextEditingController();
   PageRoute<dynamic>? _subscribedRoute;
@@ -43,10 +50,14 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
   late int _customUpcomingDays;
   late HomeFeedFilter _loadedDefaultFilter;
   late int _loadedDefaultCustomUpcomingDays;
+  int _visibleTaskLimit = _taskLoadBatchSize;
+  int _visibleTaskCount = 0;
+  bool _loadingMoreTasks = false;
 
   @override
   void initState() {
     super.initState();
+    _homeScrollController.addListener(_handleHomeScroll);
     _allTasksStream = TaskService.instance.watchAllTasksOrdered();
     _dailyFocusStreakStream = DailyFocusStreakService.instance
         .watchCurrentStreak();
@@ -86,24 +97,59 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
     }
     setState(() {
       _loadHomeFeedDefaults();
+      _visibleTaskLimit = _taskLoadBatchSize;
     });
   }
 
   @override
   void didPush() {
     _refreshHomeFeedDefaultsIfNeeded();
+    _resetVisibleTaskLimit();
   }
 
   @override
   void didPopNext() {
     _refreshHomeFeedDefaultsIfNeeded();
+    _resetVisibleTaskLimit();
   }
 
   @override
   void dispose() {
     appRouteObserver.unsubscribe(this);
+    _homeScrollController.dispose();
     _homeFeedCustomDaysController.dispose();
     super.dispose();
+  }
+
+  void _resetVisibleTaskLimit() {
+    if (_visibleTaskLimit == _taskLoadBatchSize && !_loadingMoreTasks) return;
+    setState(() {
+      _visibleTaskLimit = _taskLoadBatchSize;
+      _loadingMoreTasks = false;
+    });
+  }
+
+  void _handleHomeScroll() {
+    if (!_homeScrollController.hasClients) return;
+    if (_visibleTaskLimit >= _visibleTaskCount) return;
+    if (_loadingMoreTasks) return;
+    final position = _homeScrollController.position;
+    if (position.userScrollDirection != ScrollDirection.reverse) return;
+    if (position.extentAfter > 12) return;
+    unawaited(_loadMoreVisibleTasks());
+  }
+
+  Future<void> _loadMoreVisibleTasks() async {
+    setState(() {
+      _loadingMoreTasks = true;
+    });
+    await Future<void>.delayed(const Duration(milliseconds: 700));
+    if (!mounted) return;
+    setState(() {
+      final nextLimit = _visibleTaskLimit + _taskLoadBatchSize;
+      _visibleTaskLimit = nextLimit.clamp(0, _visibleTaskCount);
+      _loadingMoreTasks = false;
+    });
   }
 
   void _showMessage(String message) {
@@ -120,13 +166,7 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
   }
 
   String get _homeTaskSectionTitle {
-    return switch (_selectedFilter) {
-      HomeFeedFilter.today => "TODAY'S TASKS",
-      HomeFeedFilter.tomorrow => "TOMORROW'S TASKS",
-      HomeFeedFilter.week => "THIS WEEK'S TASKS",
-      HomeFeedFilter.custom => 'CUSTOM TASKS',
-      HomeFeedFilter.all => 'ALL TASKS',
-    };
+    return HomeTaskDisplay.sectionTitle(_selectedFilter);
   }
 
   String _categoryNameFor(
@@ -146,6 +186,8 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
     if (!filter.usesCustomDays) {
       setState(() {
         _selectedFilter = filter;
+        _visibleTaskLimit = _taskLoadBatchSize;
+        _loadingMoreTasks = false;
       });
       return;
     }
@@ -156,6 +198,8 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
       _selectedFilter = HomeFeedFilter.custom;
       _customUpcomingDays = days;
       _homeFeedCustomDaysController.text = days.toString();
+      _visibleTaskLimit = _taskLoadBatchSize;
+      _loadingMoreTasks = false;
     });
   }
 
@@ -193,6 +237,15 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
       if (!mounted) return;
       _showMessage('Could not create task.');
     }
+  }
+
+  Future<void> _openTaskSearch() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (context) =>
+            HomeTaskSearchScreen(categoryNameFor: _categoryNameFor),
+      ),
+    );
   }
 
   Future<FocusTask?> _openEditTask(FocusTask task) async {
@@ -316,107 +369,104 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
       currentRoute: AppRoutes.home,
       body: _HomeBackground(
         child: SafeArea(
-          child: StreamBuilder<List<FocusTask>>(
-            stream: _allTasksStream,
-            builder: (context, snapshot) {
-              final tasks = snapshot.data ?? const <FocusTask>[];
-              final scopedTasks = _buildScopedTasks(tasks);
-              final visibleTasks = _buildVisibleTasks(scopedTasks);
-              final completedCount = scopedTasks
-                  .where((task) => task.completed)
-                  .length;
-              final totalCount = scopedTasks.length;
-              final activeCount = visibleTasks.length;
-              final progress = totalCount == 0
-                  ? 0.0
-                  : completedCount / totalCount;
-              final hasTaskError = snapshot.hasError;
-              final loadingTasks =
-                  snapshot.connectionState == ConnectionState.waiting;
+          child: Stack(
+            children: [
+              StreamBuilder<List<FocusTask>>(
+                stream: _allTasksStream,
+                builder: (context, snapshot) {
+                  final tasks = snapshot.data ?? const <FocusTask>[];
+                  final scopedTasks = _buildScopedTasks(tasks);
+                  final visibleTasks = _buildVisibleTasks(scopedTasks);
+                  _visibleTaskCount = visibleTasks.length;
+                  final loadedTasks = visibleTasks
+                      .take(_visibleTaskLimit)
+                      .toList(growable: false);
+                  final completedCount = scopedTasks
+                      .where((task) => task.completed)
+                      .length;
+                  final totalCount = scopedTasks.length;
+                  final activeCount = visibleTasks.length;
+                  final progress = totalCount == 0
+                      ? 0.0
+                      : completedCount / totalCount;
+                  final hasTaskError = snapshot.hasError;
+                  final loadingTasks =
+                      snapshot.connectionState == ConnectionState.waiting;
 
-              return StreamBuilder<List<TaskCategory>>(
-                stream: CategoryService.instance.watchCategories(),
-                builder: (context, categorySnapshot) {
-                  final categories =
-                      categorySnapshot.data ?? const <TaskCategory>[];
-                  final categoriesById = {
-                    for (final category in categories) category.id: category,
-                  };
+                  return StreamBuilder<List<TaskCategory>>(
+                    stream: CategoryService.instance.watchCategories(),
+                    builder: (context, categorySnapshot) {
+                      final categories =
+                          categorySnapshot.data ?? const <TaskCategory>[];
+                      final categoriesById = {
+                        for (final category in categories)
+                          category.id: category,
+                      };
 
-                  return ListView(
-                    padding: const EdgeInsets.fromLTRB(20, 20, 20, 26),
-                    children: [
-                      StreamBuilder<int>(
-                        stream: _dailyFocusStreakStream,
-                        builder: (context, streakSnapshot) {
-                          return _HomeAvatarSpot(
-                            streakCount: streakSnapshot.data ?? 0,
-                          );
-                        },
-                      ),
-                      const SizedBox(height: 16),
-                      _WelcomeSummary(
-                        name: _firstNameOrNull(),
-                        remainingCount: activeCount,
-                        totalCount: totalCount,
-                        progress: progress,
-                      ),
-                      const SizedBox(height: 34),
-                      Row(
+                      return ListView(
+                        controller: _homeScrollController,
+                        padding: const EdgeInsets.fromLTRB(20, 20, 20, 118),
                         children: [
-                          Expanded(
-                            child: HomeActionCard(
-                              icon: Icons.timer_outlined,
-                              title: 'Timer',
-                              subtitle: 'Start a focus session',
-                              accentColor: _HomePalette.purple,
-                              onTap: () {
-                                Navigator.of(
-                                  context,
-                                ).pushNamed(AppRoutes.timer);
-                              },
-                            ),
+                          StreamBuilder<int>(
+                            stream: _dailyFocusStreakStream,
+                            builder: (context, streakSnapshot) {
+                              return _HomeAvatarSpot(
+                                streakCount: streakSnapshot.data ?? 0,
+                              );
+                            },
                           ),
-                          const SizedBox(width: 14),
-                          Expanded(
-                            child: HomeActionCard(
-                              icon: Icons.auto_awesome_rounded,
-                              title: 'Create Task',
-                              subtitle: 'AI or manual',
-                              accentColor: _HomePalette.orange,
-                              onTap: _openCreateTaskSheet,
+                          const SizedBox(height: 14),
+                          _WelcomeSummary(
+                            name: _firstNameOrNull(),
+                            remainingCount: activeCount,
+                            totalCount: totalCount,
+                            progress: progress,
+                          ),
+                          const SizedBox(height: 28),
+                          HomeStartFocusButton(
+                            onPressed: () {
+                              Navigator.of(context).pushNamed(AppRoutes.timer);
+                            },
+                          ),
+                          const SizedBox(height: 36),
+                          _TaskSectionHeader(
+                            title: _homeTaskSectionTitle,
+                            selectedFilter: _selectedFilter,
+                            onSearchTap: _openTaskSearch,
+                            onFilterSelected: (filter) {
+                              unawaited(_handleHomeFeedFilterSelected(filter));
+                            },
+                          ),
+                          const SizedBox(height: 8),
+                          _TaskPanel(
+                            progress: progress,
+                            completedCount: completedCount,
+                            totalCount: totalCount,
+                            tasks: loadedTasks,
+                            loadingMoreTasks: _loadingMoreTasks,
+                            selectedFilter: _selectedFilter,
+                            categoriesById: categoriesById,
+                            loading: loadingTasks,
+                            hasError: hasTaskError,
+                            categoryNameFor: _categoryNameFor,
+                            onTaskTap: (task, categoryName) => _openTaskActions(
+                              task,
+                              categoryName: categoryName,
                             ),
+                            onToggleComplete: _toggleComplete,
                           ),
                         ],
-                      ),
-                      const SizedBox(height: 26),
-                      _TaskSectionHeader(
-                        title: _homeTaskSectionTitle,
-                        selectedFilter: _selectedFilter,
-                        onFilterSelected: (filter) {
-                          unawaited(_handleHomeFeedFilterSelected(filter));
-                        },
-                      ),
-                      const SizedBox(height: 8),
-                      _TaskPanel(
-                        progress: progress,
-                        completedCount: completedCount,
-                        totalCount: totalCount,
-                        tasks: visibleTasks,
-                        selectedFilter: _selectedFilter,
-                        categoriesById: categoriesById,
-                        loading: loadingTasks,
-                        hasError: hasTaskError,
-                        categoryNameFor: _categoryNameFor,
-                        onTaskTap: (task, categoryName) =>
-                            _openTaskActions(task, categoryName: categoryName),
-                        onToggleComplete: _toggleComplete,
-                      ),
-                    ],
+                      );
+                    },
                   );
                 },
-              );
-            },
+              ),
+              Positioned(
+                right: 24,
+                bottom: 26,
+                child: HomeCreateTaskFab(onPressed: _openCreateTaskSheet),
+              ),
+            ],
           ),
         ),
       ),
@@ -475,26 +525,9 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
   }
 
   List<FocusTask> _buildVisibleTasks(List<FocusTask> scopedTasks) {
-    final visibleTasks = scopedTasks.where((task) => !task.completed).toList();
-    visibleTasks.sort(_compareVisibleTasks);
-    return visibleTasks;
-  }
-
-  int _compareVisibleTasks(FocusTask a, FocusTask b) {
-    final aDeadline = a.deadlineAt;
-    final bDeadline = b.deadlineAt;
-    if (aDeadline != null && bDeadline != null) {
-      final deadlineCompare = aDeadline.compareTo(bDeadline);
-      if (deadlineCompare != 0) return deadlineCompare;
-    } else if (aDeadline != null) {
-      return -1;
-    } else if (bDeadline != null) {
-      return 1;
-    }
-
-    final startCompare = a.startAt.compareTo(b.startAt);
-    if (startCompare != 0) return startCompare;
-    return a.endAt.compareTo(b.endAt);
+    return HomeTaskDisplay.sortByDueTime(
+      scopedTasks.where((task) => !task.completed),
+    );
   }
 
   bool _sameDay(DateTime a, DateTime b) {
@@ -535,15 +568,15 @@ class _HomeAvatarSpot extends StatelessWidget {
   Widget build(BuildContext context) {
     return Center(
       child: SizedBox(
-        width: 126,
-        height: 118,
+        width: 188,
+        height: 166,
         child: Stack(
           alignment: Alignment.center,
           children: [
-            const Center(child: HomeAvatar(size: 96, showFrame: false)),
+            const Center(child: HomeAvatar(size: 146)),
             Positioned(
-              right: 17,
-              bottom: 7,
+              right: 26,
+              bottom: 14,
               child: _FocusStreakBadge(streakCount: streakCount),
             ),
           ],
@@ -644,6 +677,7 @@ class _WelcomeSummary extends StatelessWidget {
           style: Theme.of(context).textTheme.headlineSmall?.copyWith(
             color: colorScheme.onSurface,
             fontWeight: FontWeight.w900,
+            fontSize: 23,
             height: 1.05,
           ),
         ),
@@ -665,11 +699,13 @@ class _TaskSectionHeader extends StatelessWidget {
   const _TaskSectionHeader({
     required this.title,
     required this.selectedFilter,
+    required this.onSearchTap,
     required this.onFilterSelected,
   });
 
   final String title;
   final HomeFeedFilter selectedFilter;
+  final VoidCallback onSearchTap;
   final ValueChanged<HomeFeedFilter> onFilterSelected;
 
   @override
@@ -689,31 +725,78 @@ class _TaskSectionHeader extends StatelessWidget {
             ),
           ),
         ),
+        _TaskHeaderIconButton(
+          tooltip: 'Search tasks',
+          icon: Icons.search_rounded,
+          onPressed: onSearchTap,
+        ),
+        const SizedBox(width: 10),
         SizedBox(
-          width: 48,
-          height: 44,
-          child: PopupMenuButton<HomeFeedFilter>(
-            tooltip: 'Filter tasks',
-            icon: const Icon(Icons.tune_rounded, size: 22),
-            iconColor: colorScheme.primary,
-            padding: EdgeInsets.zero,
-            style: IconButton.styleFrom(
-              visualDensity: VisualDensity.compact,
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          width: 52,
+          height: 52,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: colorScheme.surfaceContainerLow,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: colorScheme.outlineVariant),
             ),
-            initialValue: selectedFilter,
-            onSelected: onFilterSelected,
-            itemBuilder: (context) => HomeFeedFilter.values
-                .map(
-                  (filter) => PopupMenuItem<HomeFeedFilter>(
-                    value: filter,
-                    child: Text(filter.label),
-                  ),
-                )
-                .toList(growable: false),
+            child: PopupMenuButton<HomeFeedFilter>(
+              tooltip: 'Filter tasks',
+              icon: const Icon(Icons.tune_rounded, size: 22),
+              iconColor: colorScheme.primary,
+              padding: EdgeInsets.zero,
+              style: IconButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              initialValue: selectedFilter,
+              onSelected: onFilterSelected,
+              itemBuilder: (context) => HomeFeedFilter.values
+                  .map(
+                    (filter) => PopupMenuItem<HomeFeedFilter>(
+                      value: filter,
+                      child: Text(filter.label),
+                    ),
+                  )
+                  .toList(growable: false),
+            ),
           ),
         ),
       ],
+    );
+  }
+}
+
+class _TaskHeaderIconButton extends StatelessWidget {
+  const _TaskHeaderIconButton({
+    required this.tooltip,
+    required this.icon,
+    required this.onPressed,
+  });
+
+  final String tooltip;
+  final IconData icon;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return SizedBox(
+      width: 52,
+      height: 52,
+      child: IconButton(
+        tooltip: tooltip,
+        icon: Icon(icon, size: 23),
+        color: colorScheme.primary,
+        style: IconButton.styleFrom(
+          backgroundColor: colorScheme.surfaceContainerLow,
+          side: BorderSide(color: colorScheme.outlineVariant),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+          ),
+        ),
+        onPressed: onPressed,
+      ),
     );
   }
 }
@@ -724,6 +807,7 @@ class _TaskPanel extends StatelessWidget {
     required this.completedCount,
     required this.totalCount,
     required this.tasks,
+    required this.loadingMoreTasks,
     required this.selectedFilter,
     required this.categoriesById,
     required this.loading,
@@ -737,6 +821,7 @@ class _TaskPanel extends StatelessWidget {
   final int completedCount;
   final int totalCount;
   final List<FocusTask> tasks;
+  final bool loadingMoreTasks;
   final HomeFeedFilter selectedFilter;
   final Map<String, TaskCategory> categoriesById;
   final bool loading;
@@ -809,7 +894,7 @@ class _TaskPanel extends StatelessWidget {
                 ),
               ),
             )
-          else
+          else ...[
             for (final entry in tasks.indexed) ...[
               HomeTaskCard(
                 task: entry.$2,
@@ -824,7 +909,42 @@ class _TaskPanel extends StatelessWidget {
               if (entry.$1 != tasks.length - 1)
                 Divider(height: 1, color: colorScheme.outlineVariant),
             ],
+            if (loadingMoreTasks)
+              _TaskLoadMoreFooter(loading: loadingMoreTasks),
+          ],
         ],
+      ),
+    );
+  }
+}
+
+class _TaskLoadMoreFooter extends StatelessWidget {
+  const _TaskLoadMoreFooter({required this.loading});
+
+  final bool loading;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 14, bottom: 4),
+      child: Center(
+        child: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 180),
+          child: loading
+              ? SizedBox(
+                  key: const ValueKey('loading-more-tasks'),
+                  width: 24,
+                  height: 24,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.6,
+                    color: colorScheme.primary,
+                  ),
+                )
+              : const SizedBox.shrink(key: ValueKey('idle-load-more-tasks')),
+        ),
       ),
     );
   }
