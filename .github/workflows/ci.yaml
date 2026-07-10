@@ -3,10 +3,12 @@ name: CI
 on:
   push:
     branches:
-      - dev
+      - develop
+      - 'feature/**/main'
   pull_request:
     branches:
-      - dev
+      - develop
+      - 'feature/**/main'
 
 jobs:
   flutter:
