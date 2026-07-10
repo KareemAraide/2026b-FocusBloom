@@ -72,6 +72,12 @@ class HomeTaskCard extends StatelessWidget {
     }
   }
 
+  bool _isOverdue() {
+    final due = task.deadlineAt;
+    if (due == null || task.completed) return false;
+    return due.isBefore(DateTime.now());
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -84,6 +90,7 @@ class HomeTaskCard extends StatelessWidget {
         ? colorScheme.onSurfaceVariant
         : colorScheme.onSurface;
     final metaColor = colorScheme.onSurfaceVariant;
+    final dueColor = _isOverdue() ? colorScheme.error : metaColor;
 
     return Material(
       color: Colors.transparent,
@@ -129,16 +136,35 @@ class HomeTaskCard extends StatelessWidget {
                       runSpacing: 5,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        Text(
-                          completed
-                              ? 'Done - ${_formatTime(task.completedAt ?? task.endAt)}'
-                              : '${_formatDuration(task.workTimeSeconds)} - ${_dueText()}',
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: metaColor,
-                            fontWeight: FontWeight.w700,
-                            height: 1.1,
+                        if (completed)
+                          Text(
+                            'Done - ${_formatTime(task.completedAt ?? task.endAt)}',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: metaColor,
+                              fontWeight: FontWeight.w700,
+                              height: 1.1,
+                            ),
+                          )
+                        else
+                          Text.rich(
+                            TextSpan(
+                              children: [
+                                TextSpan(
+                                  text:
+                                      '${_formatDuration(task.workTimeSeconds)} - ',
+                                ),
+                                TextSpan(
+                                  text: _dueText(),
+                                  style: TextStyle(color: dueColor),
+                                ),
+                              ],
+                            ),
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: metaColor,
+                              fontWeight: FontWeight.w700,
+                              height: 1.1,
+                            ),
                           ),
-                        ),
                         if (showCategory)
                           Container(
                             padding: const EdgeInsets.symmetric(
