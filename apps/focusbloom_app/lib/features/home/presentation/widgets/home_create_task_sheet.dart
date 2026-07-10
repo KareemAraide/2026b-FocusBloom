@@ -58,11 +58,6 @@ Future<HomeCreateTaskAction?> showHomeCreateTaskSheet({
                 onTap: () =>
                     Navigator.of(context).pop(HomeCreateTaskAction.addManually),
               ),
-              const SizedBox(height: 12),
-              TextButton(
-                onPressed: () => Navigator.of(context).pop(),
-                child: const Text('Cancel'),
-              ),
             ],
           ),
         ),

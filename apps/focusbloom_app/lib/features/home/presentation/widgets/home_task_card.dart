@@ -11,6 +11,7 @@ class HomeTaskCard extends StatelessWidget {
     required this.onTap,
     required this.onToggleComplete,
     this.categoryName,
+    this.showCompletionControl = true,
     super.key,
   });
 
@@ -19,6 +20,7 @@ class HomeTaskCard extends StatelessWidget {
   final VoidCallback onTap;
   final ValueChanged<bool> onToggleComplete;
   final String? categoryName;
+  final bool showCompletionControl;
 
   String _formatTime(DateTime value) {
     final hour = value.hour % 12 == 0 ? 12 : value.hour % 12;
@@ -93,14 +95,16 @@ class HomeTaskCard extends StatelessWidget {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Padding(
-                padding: const EdgeInsets.only(top: 1),
-                child: _TaskCheckButton(
-                  completed: completed,
-                  onPressed: () => onToggleComplete(!completed),
+              if (showCompletionControl) ...[
+                Padding(
+                  padding: const EdgeInsets.only(top: 1),
+                  child: _TaskCheckButton(
+                    completed: completed,
+                    onPressed: () => onToggleComplete(!completed),
+                  ),
                 ),
-              ),
-              const SizedBox(width: 12),
+                const SizedBox(width: 12),
+              ],
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
