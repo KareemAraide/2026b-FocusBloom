@@ -141,6 +141,12 @@ class _TaskEditorDialogState extends State<_TaskEditorDialog> {
     return '$h:$m';
   }
 
+  bool _isDeadlineOverdue() {
+    final deadline = _deadlineAt;
+    if (deadline == null) return false;
+    return deadline.isBefore(DateTime.now());
+  }
+
   void _setWorkFromDuration(Duration duration) {
     final totalSeconds = duration.inSeconds < 0 ? 0 : duration.inSeconds;
     final hours = (totalSeconds ~/ 3600).clamp(0, 99);
@@ -661,6 +667,11 @@ class _TaskEditorDialogState extends State<_TaskEditorDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final isDeadlineOverdue = _isDeadlineOverdue();
+    final deadlineForeground = isDeadlineOverdue ? colorScheme.error : null;
+
     return AlertDialog(
       title: const Text('Task'),
       content: SizedBox(
@@ -751,12 +762,21 @@ class _TaskEditorDialogState extends State<_TaskEditorDialog> {
                   children: [
                     Expanded(
                       child: OutlinedButton.icon(
+                        style: isDeadlineOverdue
+                            ? OutlinedButton.styleFrom(
+                                foregroundColor: colorScheme.error,
+                                side: BorderSide(color: colorScheme.error),
+                              )
+                            : null,
                         onPressed: _pickDeadline,
                         icon: const Icon(Icons.flag_outlined),
                         label: Text(
                           _deadlineAt == null
                               ? 'Set Deadline (Optional)'
                               : 'Deadline ${_formatDate(_deadlineAt!)} ${_formatTime24(_deadlineAt!)}',
+                          style: deadlineForeground == null
+                              ? null
+                              : TextStyle(color: deadlineForeground),
                         ),
                       ),
                     ),
@@ -774,6 +794,28 @@ class _TaskEditorDialogState extends State<_TaskEditorDialog> {
                     ],
                   ],
                 ),
+                if (isDeadlineOverdue) ...[
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.warning_amber_rounded,
+                        size: 16,
+                        color: colorScheme.error,
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          'This deadline has already passed.',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colorScheme.error,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
                 const SizedBox(height: 12),
                 Row(
                   children: [

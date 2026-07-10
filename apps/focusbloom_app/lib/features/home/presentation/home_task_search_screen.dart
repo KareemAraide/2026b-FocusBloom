@@ -220,6 +220,12 @@ class _SearchTaskPanel extends StatelessWidget {
     return 'Due ${_formatDate(due)} ${_formatTime(due)}';
   }
 
+  bool _isOverdue(FocusTask task) {
+    final due = task.deadlineAt;
+    if (due == null || task.completed) return false;
+    return due.isBefore(DateTime.now());
+  }
+
   Future<void> _showTaskDetails(
     BuildContext context,
     FocusTask task,
@@ -228,6 +234,9 @@ class _SearchTaskPanel extends StatelessWidget {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final effectiveCategory = categoryName.trim();
+    final dueColor = _isOverdue(task)
+        ? colorScheme.error
+        : colorScheme.onSurfaceVariant;
 
     return showModalBottomSheet<void>(
       context: context,
@@ -247,8 +256,18 @@ class _SearchTaskPanel extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 10),
-                Text(
-                  '${_formatDuration(task.workTimeSeconds)} - ${_dueText(task)}',
+                Text.rich(
+                  TextSpan(
+                    children: [
+                      TextSpan(
+                        text: '${_formatDuration(task.workTimeSeconds)} - ',
+                      ),
+                      TextSpan(
+                        text: _dueText(task),
+                        style: TextStyle(color: dueColor),
+                      ),
+                    ],
+                  ),
                   style: theme.textTheme.bodyMedium?.copyWith(
                     color: colorScheme.onSurfaceVariant,
                     fontWeight: FontWeight.w700,
