@@ -61,12 +61,14 @@ class TaskDetailInfoCard extends StatelessWidget {
     required this.label,
     required this.value,
     this.tone,
+    this.valueColor,
   });
 
   final IconData icon;
   final String label;
   final String value;
   final Color? tone;
+  final Color? valueColor;
 
   @override
   Widget build(BuildContext context) {
@@ -115,6 +117,7 @@ class TaskDetailInfoCard extends StatelessWidget {
                   value,
                   softWrap: true,
                   style: theme.textTheme.bodyMedium?.copyWith(
+                    color: valueColor,
                     fontWeight: FontWeight.w800,
                     height: 1.18,
                   ),

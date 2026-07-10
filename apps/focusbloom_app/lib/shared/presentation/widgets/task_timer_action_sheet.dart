@@ -61,6 +61,7 @@ Future<TaskActionResult?> showTaskTimerActionSheet({
           final colorScheme = theme.colorScheme;
           final categoryLabel = _categoryLabel(categoryName);
           final deadlineTone = _deadlineTone(context, currentTask);
+          final hasOverdueDeadline = deadlineTone != null;
           final statusTone = currentTask.completed
               ? colorScheme.tertiary
               : colorScheme.primary;
@@ -145,6 +146,9 @@ Future<TaskActionResult?> showTaskTimerActionSheet({
                                             currentTask.deadlineAt!,
                                           ),
                                     tone: deadlineTone,
+                                    valueColor: hasOverdueDeadline
+                                        ? deadlineTone
+                                        : null,
                                   ),
                                   TaskDetailInfoCard(
                                     icon: Icons.category_rounded,
