@@ -98,6 +98,14 @@ void main() {
       expect(path, 'assets/avatars/orion/moon_bunny/celebrating.png');
     });
 
+     test('pathFor builds correct asset path for kairo skin', () {
+      final path = AvatarAssetCatalog.pathFor(
+        skinPackageId: 'kairo',
+        state: AvatarVisualState.focused,
+      );
+      expect(path, 'assets/avatars/orion/kairo/focused.png');
+    });
+
 
 
     test('pathFor normalizes invalid inputs', () {
