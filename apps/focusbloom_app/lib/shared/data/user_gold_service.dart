@@ -35,6 +35,8 @@ class UserGoldService {
 
   CollectionReference<Map<String, dynamic>> get _users =>
       FirebaseFirestore.instance.collection('users');
+  CollectionReference<Map<String, dynamic>> get _publicProfiles =>
+      FirebaseFirestore.instance.collection('publicUserProfiles');
   StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _goldSub;
 
   Future<void> ensureAndLoadForUser(String? uid) async {
@@ -46,20 +48,28 @@ class UserGoldService {
     }
 
     final currentEmail = FirebaseAuth.instance.currentUser?.email;
+    final currentEmailLower = currentEmail?.trim().toLowerCase();
 
     try {
       final userRef = _users.doc(uid);
       final snapshot = await userRef.get();
 
       if (!snapshot.exists) {
-        await userRef.set({
+        final publicProfile = {
           'uid': uid,
           'email': currentEmail,
+          'emailLower': ?currentEmailLower,
+          'updatedAt': FieldValue.serverTimestamp(),
+        };
+        await userRef.set({
+          ...publicProfile,
           'gold': 0,
           'life': AppLifeStore.defaultLife,
           'createdAt': FieldValue.serverTimestamp(),
-          'updatedAt': FieldValue.serverTimestamp(),
         });
+        await _publicProfiles
+            .doc(uid)
+            .set(publicProfile, SetOptions(merge: true));
         AppGoldStore.instance.setGold(0);
         AppLifeStore.instance.reset();
         startGoldSync(uid);
@@ -78,25 +88,38 @@ class UserGoldService {
 
       final storedUid = data?['uid'];
       final storedEmail = data?['email'];
+      final storedEmailLower = data?['emailLower'];
 
       final shouldPatchGold = rawGold is! num;
       final shouldPatchLife = rawLife is! num;
       final shouldPatchUid = storedUid != uid;
       final shouldPatchEmail =
           currentEmail != null && storedEmail != currentEmail;
+      final shouldPatchEmailLower =
+          currentEmailLower != null && storedEmailLower != currentEmailLower;
 
       if (shouldPatchGold ||
           shouldPatchLife ||
           shouldPatchUid ||
-          shouldPatchEmail) {
+          shouldPatchEmail ||
+          shouldPatchEmailLower) {
         final patch = <String, dynamic>{
           if (shouldPatchGold) 'gold': gold,
           if (shouldPatchLife) 'life': life,
           if (shouldPatchUid) 'uid': uid,
           if (shouldPatchEmail) 'email': currentEmail,
+          if (shouldPatchEmailLower) 'emailLower': currentEmailLower,
           'updatedAt': FieldValue.serverTimestamp(),
         };
         await userRef.set(patch, SetOptions(merge: true));
+        if (shouldPatchUid || shouldPatchEmail || shouldPatchEmailLower) {
+          await _publicProfiles.doc(uid).set({
+            'uid': uid,
+            'email': currentEmail,
+            'emailLower': ?currentEmailLower,
+            'updatedAt': FieldValue.serverTimestamp(),
+          }, SetOptions(merge: true));
+        }
       }
       startGoldSync(uid);
     } catch (_) {
@@ -184,6 +207,7 @@ class UserGoldService {
     final online = await AppConnectivityStore.instance.refreshNow();
     if (!online) return false;
     final currentEmail = FirebaseAuth.instance.currentUser?.email;
+    final currentEmailLower = currentEmail?.trim().toLowerCase();
 
     try {
       final newBalance = await FirebaseFirestore.instance
@@ -197,6 +221,7 @@ class UserGoldService {
             transaction.set(userRef, {
               'uid': uid,
               'email': currentEmail,
+              'emailLower': ?currentEmailLower,
               'gold': nextGold,
               'updatedAt': FieldValue.serverTimestamp(),
             }, SetOptions(merge: true));
@@ -214,11 +239,13 @@ class UserGoldService {
     final uid = FirebaseAuth.instance.currentUser?.uid;
     if (uid == null || uid.isEmpty) return;
     final currentEmail = FirebaseAuth.instance.currentUser?.email;
+    final currentEmailLower = currentEmail?.trim().toLowerCase();
 
     try {
       await _users.doc(uid).set({
         'uid': uid,
         'email': currentEmail,
+        'emailLower': ?currentEmailLower,
         'gold': AppGoldStore.instance.preciseGold,
         'life': AppLifeStore.instance.life,
         'updatedAt': FieldValue.serverTimestamp(),
@@ -233,11 +260,13 @@ class UserGoldService {
     final uid = FirebaseAuth.instance.currentUser?.uid;
     if (uid == null || uid.isEmpty) return;
     final currentEmail = FirebaseAuth.instance.currentUser?.email;
+    final currentEmailLower = currentEmail?.trim().toLowerCase();
 
     try {
       await _users.doc(uid).set({
         'uid': uid,
         'email': currentEmail,
+        'emailLower': ?currentEmailLower,
         'gold': FieldValue.increment(amount),
         'life': AppLifeStore.instance.life,
         'updatedAt': FieldValue.serverTimestamp(),
@@ -269,11 +298,13 @@ class UserGoldService {
     final uid = FirebaseAuth.instance.currentUser?.uid;
     if (uid == null || uid.isEmpty) return;
     final currentEmail = FirebaseAuth.instance.currentUser?.email;
+    final currentEmailLower = currentEmail?.trim().toLowerCase();
 
     try {
       await _users.doc(uid).set({
         'uid': uid,
         'email': currentEmail,
+        'emailLower': ?currentEmailLower,
         'gold': AppGoldStore.instance.preciseGold,
         'life': AppLifeStore.instance.life,
         'updatedAt': FieldValue.serverTimestamp(),

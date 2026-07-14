@@ -8,6 +8,7 @@ import '../features/auth/presentation/login_screen.dart';
 import '../features/auth/presentation/sign_up_screen.dart';
 import '../features/ai_planner/presentation/ai_planner_chat_screen.dart';
 import '../features/calendar/presentation/calendar_screen.dart';
+import '../features/friends/presentation/friends_screen.dart';
 import '../features/history/presentation/history_screen.dart';
 import '../features/home/presentation/home_screen.dart';
 import '../features/profile/presentation/profile_screen.dart';
@@ -95,6 +96,7 @@ class FocusBloomApp extends StatelessWidget {
             AppRoutes.calendar: (_) => const CalendarScreen(),
             AppRoutes.shop: (_) => const ShopScreen(),
             AppRoutes.history: (_) => const HistoryScreen(),
+            AppRoutes.friends: (_) => const FriendsScreen(),
             AppRoutes.profile: (_) => const ProfileScreen(),
             AppRoutes.settings: (_) => const UserSettingsScreen(),
             AppRoutes.signUp: (_) => const SignUpScreen(),

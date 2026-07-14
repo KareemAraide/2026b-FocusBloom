@@ -29,11 +29,20 @@ class AuthPasswordService {
     if (uid.isEmpty || email == null || email.isEmpty) return;
 
     try {
-      await FirebaseFirestore.instance.collection('users').doc(uid).set({
+      final publicProfile = {
         'uid': uid,
         'email': email,
+        'emailLower': email.toLowerCase(),
         'updatedAt': FieldValue.serverTimestamp(),
-      }, SetOptions(merge: true));
+      };
+      await FirebaseFirestore.instance
+          .collection('users')
+          .doc(uid)
+          .set(publicProfile, SetOptions(merge: true));
+      await FirebaseFirestore.instance
+          .collection('publicUserProfiles')
+          .doc(uid)
+          .set(publicProfile, SetOptions(merge: true));
     } catch (_) {
       // Authentication remains the source of truth; metadata sync is best-effort.
     }

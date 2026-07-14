@@ -12,5 +12,6 @@ void main() {
     expect(AppRoutes.settings, '/settings');
     expect(AppRoutes.signUp, '/sign-up');
     expect(AppRoutes.aiPlanner, '/ai-planner');
+    expect(AppRoutes.friends, '/friends');
   });
 }

@@ -11,6 +11,8 @@ class AccountDeletionService {
 
   CollectionReference<Map<String, dynamic>> get _users =>
       FirebaseFirestore.instance.collection('users');
+  CollectionReference<Map<String, dynamic>> get _publicProfiles =>
+      FirebaseFirestore.instance.collection('publicUserProfiles');
 
   Future<void> deleteCurrentAccount({required String currentPassword}) async {
     final refreshedUser = await _reloadCurrentUserForDeletion();
@@ -84,6 +86,7 @@ class AccountDeletionService {
     ]) {
       await _deleteCollection(userDoc.collection(collectionName));
     }
+    await _publicProfiles.doc(uid).delete();
     await userDoc.delete();
   }
 

@@ -1,0 +1,125 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+
+String normalizeFriendEmail(String value) => value.trim().toLowerCase();
+
+enum FriendRelationshipStatus {
+  self,
+  none,
+  friend,
+  outgoingPending,
+  incomingPending,
+}
+
+extension FriendRelationshipStatusX on FriendRelationshipStatus {
+  String get label => switch (this) {
+    FriendRelationshipStatus.self => 'This is you',
+    FriendRelationshipStatus.none => 'Not friends yet',
+    FriendRelationshipStatus.friend => 'Friends',
+    FriendRelationshipStatus.outgoingPending => 'Request sent',
+    FriendRelationshipStatus.incomingPending => 'Request received',
+  };
+}
+
+class FriendUserSummary {
+  const FriendUserSummary({
+    required this.uid,
+    required this.email,
+    this.emailLower,
+  });
+
+  final String uid;
+  final String email;
+  final String? emailLower;
+
+  factory FriendUserSummary.fromUserDoc(
+    DocumentSnapshot<Map<String, dynamic>> doc,
+  ) {
+    final data = doc.data() ?? const <String, dynamic>{};
+    final uid = ((data['uid'] as String?)?.trim().isNotEmpty == true)
+        ? (data['uid'] as String).trim()
+        : doc.id;
+    final email = (data['email'] as String?)?.trim() ?? '';
+    final emailLower = (data['emailLower'] as String?)?.trim();
+    return FriendUserSummary(
+      uid: uid,
+      email: email,
+      emailLower: emailLower == null || emailLower.isEmpty
+          ? normalizeFriendEmail(email)
+          : emailLower,
+    );
+  }
+}
+
+class FriendSearchResult {
+  const FriendSearchResult({required this.user, required this.status});
+
+  final FriendUserSummary user;
+  final FriendRelationshipStatus status;
+}
+
+class FriendListItem {
+  const FriendListItem({
+    required this.uid,
+    required this.email,
+    required this.sinceAt,
+  });
+
+  final String uid;
+  final String email;
+  final DateTime sinceAt;
+
+  factory FriendListItem.fromDoc(
+    QueryDocumentSnapshot<Map<String, dynamic>> doc,
+  ) {
+    final data = doc.data();
+    final uid = ((data['uid'] as String?)?.trim().isNotEmpty == true)
+        ? (data['uid'] as String).trim()
+        : doc.id;
+    return FriendListItem(
+      uid: uid,
+      email: (data['email'] as String?)?.trim() ?? 'FocusBloom user',
+      sinceAt: (data['sinceAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
+    );
+  }
+}
+
+enum FriendRequestDirection { incoming, outgoing }
+
+class FriendRequestItem {
+  const FriendRequestItem({
+    required this.id,
+    required this.direction,
+    required this.otherUid,
+    required this.otherEmail,
+    required this.createdAt,
+  });
+
+  final String id;
+  final FriendRequestDirection direction;
+  final String otherUid;
+  final String otherEmail;
+  final DateTime createdAt;
+
+  factory FriendRequestItem.fromDoc({
+    required QueryDocumentSnapshot<Map<String, dynamic>> doc,
+    required String currentUid,
+  }) {
+    final data = doc.data();
+    final senderUid = (data['senderUid'] as String?)?.trim() ?? '';
+    final senderEmail =
+        (data['senderEmail'] as String?)?.trim() ?? 'FocusBloom user';
+    final receiverUid = (data['receiverUid'] as String?)?.trim() ?? '';
+    final receiverEmail =
+        (data['receiverEmail'] as String?)?.trim() ?? 'FocusBloom user';
+    final isIncoming = receiverUid == currentUid;
+    return FriendRequestItem(
+      id: doc.id,
+      direction: isIncoming
+          ? FriendRequestDirection.incoming
+          : FriendRequestDirection.outgoing,
+      otherUid: isIncoming ? senderUid : receiverUid,
+      otherEmail: isIncoming ? senderEmail : receiverEmail,
+      createdAt: (data['createdAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
+    );
+  }
+}
