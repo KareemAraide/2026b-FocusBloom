@@ -21,6 +21,7 @@ import '../../../shared/state/app_settings_store.dart';
 import '../../../shared/state/avatar_state_store.dart';
 import '../../../shared/state/focus_mode_store.dart';
 import '../../calendar/presentation/task_editor_dialog.dart';
+import '../../shared_sessions/data/shared_session_invite_service.dart';
 import '../data/daily_focus_streak_service.dart';
 import 'home_task_display.dart';
 import 'home_task_search_screen.dart';
@@ -227,15 +228,37 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
     final draft = await showTaskEditorDialog(
       context: context,
       initialStartAt: DateTime.now(),
+      allowFriendSharing: true,
     );
     if (draft == null) return;
+    late final String taskId;
     try {
-      await TaskService.instance.createTask(draft);
-      if (!mounted) return;
-      _showMessage('Task created.');
+      taskId = await TaskService.instance.createTask(draft);
     } catch (_) {
       if (!mounted) return;
       _showMessage('Could not create task.');
+      return;
+    }
+
+    if (draft.sharedFriendUids.isNotEmpty) {
+      try {
+        await SharedSessionInviteService.instance.sendInvitesForTask(
+          taskId: taskId,
+          draft: draft,
+          friendUids: draft.sharedFriendUids,
+        );
+        if (!mounted) return;
+        _showMessage('Task created and shared session invite sent.');
+        return;
+      } catch (_) {
+        if (!mounted) return;
+        _showMessage('Task created, but shared invite could not be sent.');
+        return;
+      }
+    }
+
+    if (mounted) {
+      _showMessage('Task created.');
     }
   }
 
@@ -249,9 +272,16 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
   }
 
   Future<FocusTask?> _openEditTask(FocusTask task) async {
+    if (!task.canEditDetails) {
+      if (mounted) {
+        _showMessage('This shared session cannot be edited.');
+      }
+      return null;
+    }
     final draft = await showTaskEditorDialog(
       context: context,
       initialStartAt: task.startAt,
+      allowFriendSharing: true,
       initialDraft: TaskDraft(
         title: task.title,
         description: task.description,
@@ -265,6 +295,13 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
     if (draft == null) return null;
     try {
       await TaskService.instance.updateTask(taskId: task.id, draft: draft);
+      if (draft.sharedFriendUids.isNotEmpty) {
+        await SharedSessionInviteService.instance.sendInvitesForTask(
+          taskId: task.id,
+          draft: draft,
+          friendUids: draft.sharedFriendUids,
+        );
+      }
       if (!mounted) return null;
       _showMessage('Task updated.');
       return TaskService.instance.getTaskById(task.id);

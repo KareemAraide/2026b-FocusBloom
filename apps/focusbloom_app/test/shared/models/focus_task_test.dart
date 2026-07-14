@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:focusbloom/shared/models/focus_task.dart';
 
@@ -56,6 +57,47 @@ void main() {
       );
       expect(minimalTask.deadlineAt, isNull);
       expect(minimalTask.completedAt, isNull);
+    });
+
+    test('fromMap reads shared session edit permission', () {
+      final task = FocusTask.fromMap(
+        id: 'shared-task',
+        data: {
+          'title': 'Shared focus',
+          'description': 'Pair session',
+          'startAt': Timestamp.fromDate(DateTime(2026, 7, 14, 10)),
+          'endAt': Timestamp.fromDate(DateTime(2026, 7, 14, 11)),
+          'workTimeSeconds': 3600,
+          'categoryId': 'default',
+          'completed': false,
+          'sharedSessionInviteId': 'invite-1',
+          'sharedSessionOwnerUid': 'sender-1',
+          'sharedSessionCanEdit': false,
+        },
+      );
+
+      expect(task.isSharedSessionTask, true);
+      expect(task.canEditDetails, false);
+      expect(task.sharedSessionInviteId, 'invite-1');
+      expect(task.sharedSessionOwnerUid, 'sender-1');
+    });
+
+    test('owner marked shared session task can still edit details', () {
+      final task = FocusTask.fromMap(
+        id: 'owner-task',
+        data: {
+          'title': 'Shared focus',
+          'startAt': Timestamp.fromDate(DateTime(2026, 7, 14, 10)),
+          'endAt': Timestamp.fromDate(DateTime(2026, 7, 14, 11)),
+          'workTimeSeconds': 3600,
+          'completed': false,
+          'sharedSessionOwnerUid': 'sender-1',
+          'sharedSessionCanEdit': true,
+        },
+      );
+
+      expect(task.isSharedSessionTask, true);
+      expect(task.canEditDetails, true);
     });
   });
 }

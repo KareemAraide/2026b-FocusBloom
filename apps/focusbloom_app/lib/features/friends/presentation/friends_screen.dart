@@ -3,9 +3,15 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
+import '../../../shared/data/task_service.dart';
+import '../../../shared/models/focus_task.dart';
+import '../../../shared/models/timer_launch_request.dart';
 import '../../../shared/navigation/app_routes.dart';
 import '../../../shared/presentation/widgets/app_scaffold.dart';
 import '../../../shared/state/app_connectivity_store.dart';
+import '../../calendar/presentation/task_editor_dialog.dart';
+import '../../shared_sessions/data/shared_session_invite_service.dart';
+import '../../shared_sessions/models/shared_session_invite.dart';
 import '../data/friends_service.dart';
 import '../models/friend_models.dart';
 
@@ -16,7 +22,7 @@ class FriendsScreen extends StatefulWidget {
   State<FriendsScreen> createState() => _FriendsScreenState();
 }
 
-enum _FriendsView { friends, pending }
+enum _FriendsView { friends, pending, sharedSessions }
 
 class _FriendsScreenState extends State<FriendsScreen> {
   final _searchController = TextEditingController();
@@ -205,6 +211,91 @@ class _FriendsScreenState extends State<FriendsScreen> {
     );
   }
 
+  Future<void> _acceptSharedSession(SharedSessionInvite invite) async {
+    await _runAction(
+      id: 'accept-session-${invite.id}',
+      action: () => SharedSessionInviteService.instance.acceptInvite(invite.id),
+      successMessage: 'Shared session accepted.',
+    );
+  }
+
+  Future<void> _rejectSharedSession(SharedSessionInvite invite) async {
+    await _runAction(
+      id: 'reject-session-${invite.id}',
+      action: () => SharedSessionInviteService.instance.rejectInvite(invite.id),
+      successMessage: 'Shared session rejected.',
+    );
+  }
+
+  Future<void> _editSharedSession(SharedSessionInvite invite) async {
+    if (invite.direction == SharedSessionInviteDirection.incoming &&
+        !invite.canInviteeEdit) {
+      _showMessage('This shared session cannot be edited.');
+      return;
+    }
+    final taskId = _localTaskIdForInvite(invite);
+    if (taskId == null || taskId.isEmpty) {
+      _showMessage('Accept this shared session before editing it.');
+      return;
+    }
+
+    final draft = await showTaskEditorDialog(
+      context: context,
+      initialStartAt: invite.scheduledStartAt,
+      allowFriendSharing: true,
+      initialDraft: TaskDraft(
+        title: invite.taskTitle,
+        description: invite.taskDescription,
+        startAt: invite.scheduledStartAt,
+        endAt: invite.scheduledEndAt,
+        workTimeSeconds: invite.workTimeSeconds,
+        categoryId: invite.categoryId,
+        deadlineAt: invite.deadlineAt,
+      ),
+    );
+    if (draft == null) return;
+
+    await _runAction(
+      id: 'edit-session-${invite.id}',
+      action: () async {
+        await TaskService.instance.updateTask(taskId: taskId, draft: draft);
+        if (draft.sharedFriendUids.isNotEmpty) {
+          await SharedSessionInviteService.instance.sendInvitesForTask(
+            taskId: taskId,
+            draft: draft,
+            friendUids: draft.sharedFriendUids,
+          );
+        }
+      },
+      successMessage: 'Shared session updated.',
+    );
+  }
+
+  Future<void> _joinSharedSession(SharedSessionInvite invite) async {
+    final taskId = _localTaskIdForInvite(invite);
+    if (taskId == null || taskId.isEmpty) {
+      _showMessage('Accept this shared session before joining it.');
+      return;
+    }
+    await Navigator.of(context).pushNamed(
+      AppRoutes.timer,
+      arguments: TimerLaunchRequest(
+        taskId: taskId,
+        taskTitle: invite.taskTitle,
+        totalSeconds: invite.workTimeSeconds,
+        startImmediately: true,
+        focusModeEnabled: false,
+      ),
+    );
+  }
+
+  String? _localTaskIdForInvite(SharedSessionInvite invite) {
+    if (invite.direction == SharedSessionInviteDirection.incoming) {
+      return invite.receiverTaskId;
+    }
+    return invite.taskId;
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -280,14 +371,25 @@ class _FriendsScreenState extends State<FriendsScreen> {
               ),
             ),
             Expanded(
-              child: _view == _FriendsView.friends
-                  ? _FriendsList(busyActionId: _busyActionId, onRemove: _remove)
-                  : _PendingRequestsList(
-                      busyActionId: _busyActionId,
-                      onAccept: _accept,
-                      onReject: _reject,
-                      onCancel: _cancel,
-                    ),
+              child: switch (_view) {
+                _FriendsView.friends => _FriendsList(
+                  busyActionId: _busyActionId,
+                  onRemove: _remove,
+                ),
+                _FriendsView.pending => _PendingRequestsList(
+                  busyActionId: _busyActionId,
+                  onAccept: _accept,
+                  onReject: _reject,
+                  onCancel: _cancel,
+                ),
+                _FriendsView.sharedSessions => _SharedSessionsList(
+                  busyActionId: _busyActionId,
+                  onAccept: _acceptSharedSession,
+                  onReject: _rejectSharedSession,
+                  onEdit: _editSharedSession,
+                  onJoin: _joinSharedSession,
+                ),
+              },
             ),
           ],
         ),
@@ -352,26 +454,64 @@ class _FriendsViewSelector extends StatelessWidget {
         return StreamBuilder<List<FriendRequestItem>>(
           stream: FriendsService.instance.watchPendingRequests(),
           builder: (context, requestsSnapshot) {
-            final friendsCount = friendsSnapshot.data?.length;
-            final pendingCount = requestsSnapshot.data?.length;
-            return SizedBox(
-              width: double.infinity,
-              child: SegmentedButton<_FriendsView>(
-                segments: [
-                  ButtonSegment<_FriendsView>(
-                    value: _FriendsView.friends,
-                    icon: const Icon(Icons.people_outline),
-                    label: Text(_labelWithCount('Friends', friendsCount)),
+            return StreamBuilder<List<SharedSessionInvite>>(
+              stream: SharedSessionInviteService.instance.watchInvites(),
+              builder: (context, sessionSnapshot) {
+                final friendsCount = friendsSnapshot.data?.length;
+                final pendingCount = requestsSnapshot.data?.length;
+                final sharedCount = sessionSnapshot.data?.length;
+                final incomingFriendCount =
+                    requestsSnapshot.data
+                        ?.where(
+                          (request) =>
+                              request.direction ==
+                              FriendRequestDirection.incoming,
+                        )
+                        .length ??
+                    0;
+                final incomingSessionCount =
+                    sessionSnapshot.data
+                        ?.where(
+                          (invite) =>
+                              invite.direction ==
+                                  SharedSessionInviteDirection.incoming &&
+                              invite.status ==
+                                  SharedSessionInviteStatus.pending,
+                        )
+                        .length ??
+                    0;
+                return SizedBox(
+                  width: double.infinity,
+                  child: SegmentedButton<_FriendsView>(
+                    segments: [
+                      ButtonSegment<_FriendsView>(
+                        value: _FriendsView.friends,
+                        icon: const Icon(Icons.people_outline),
+                        label: Text(_labelWithCount('Friends', friendsCount)),
+                      ),
+                      ButtonSegment<_FriendsView>(
+                        value: _FriendsView.pending,
+                        icon: const Icon(Icons.pending_actions_outlined),
+                        label: _SegmentLabel(
+                          label: _labelWithCount('Pending', pendingCount),
+                          showDot: incomingFriendCount > 0,
+                        ),
+                      ),
+                      ButtonSegment<_FriendsView>(
+                        value: _FriendsView.sharedSessions,
+                        icon: const Icon(Icons.groups_2_outlined),
+                        label: _SegmentLabel(
+                          label: _labelWithCount('Shared', sharedCount),
+                          showDot: incomingSessionCount > 0,
+                        ),
+                      ),
+                    ],
+                    selected: <_FriendsView>{view},
+                    onSelectionChanged: (selection) =>
+                        onChanged(selection.first),
                   ),
-                  ButtonSegment<_FriendsView>(
-                    value: _FriendsView.pending,
-                    icon: const Icon(Icons.pending_actions_outlined),
-                    label: Text(_labelWithCount('Pending', pendingCount)),
-                  ),
-                ],
-                selected: <_FriendsView>{view},
-                onSelectionChanged: (selection) => onChanged(selection.first),
-              ),
+                );
+              },
             );
           },
         );
@@ -382,6 +522,34 @@ class _FriendsViewSelector extends StatelessWidget {
   String _labelWithCount(String label, int? count) {
     if (count == null || count <= 0) return label;
     return '$label $count';
+  }
+}
+
+class _SegmentLabel extends StatelessWidget {
+  const _SegmentLabel({required this.label, required this.showDot});
+
+  final String label;
+  final bool showDot;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(label),
+        if (showDot) ...[
+          const SizedBox(width: 5),
+          Container(
+            width: 7,
+            height: 7,
+            decoration: BoxDecoration(
+              color: Theme.of(context).colorScheme.error,
+              shape: BoxShape.circle,
+            ),
+          ),
+        ],
+      ],
+    );
   }
 }
 
@@ -442,6 +610,319 @@ class _FriendsList extends StatelessWidget {
           },
         );
       },
+    );
+  }
+}
+
+class _SharedSessionsList extends StatelessWidget {
+  const _SharedSessionsList({
+    required this.busyActionId,
+    required this.onAccept,
+    required this.onReject,
+    required this.onEdit,
+    required this.onJoin,
+  });
+
+  final String? busyActionId;
+  final ValueChanged<SharedSessionInvite> onAccept;
+  final ValueChanged<SharedSessionInvite> onReject;
+  final ValueChanged<SharedSessionInvite> onEdit;
+  final ValueChanged<SharedSessionInvite> onJoin;
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<List<SharedSessionInvite>>(
+      stream: SharedSessionInviteService.instance.watchInvites(),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        if (snapshot.hasError) {
+          return const _EmptyFriendsState(
+            icon: Icons.error_outline,
+            message: 'Could not load shared sessions.',
+          );
+        }
+        final invites = snapshot.data ?? const <SharedSessionInvite>[];
+        if (invites.isEmpty) {
+          return const _EmptyFriendsState(
+            icon: Icons.groups_2_outlined,
+            message: 'No shared sessions yet.',
+          );
+        }
+        final incomingPending = invites
+            .where(
+              (invite) =>
+                  invite.direction == SharedSessionInviteDirection.incoming &&
+                  invite.status == SharedSessionInviteStatus.pending,
+            )
+            .toList(growable: false);
+        final sentPending = invites
+            .where(
+              (invite) =>
+                  invite.direction == SharedSessionInviteDirection.outgoing &&
+                  invite.status == SharedSessionInviteStatus.pending,
+            )
+            .toList(growable: false);
+        final accepted = invites
+            .where(
+              (invite) => invite.status == SharedSessionInviteStatus.accepted,
+            )
+            .toList(growable: false);
+        final rejected = invites
+            .where(
+              (invite) => invite.status == SharedSessionInviteStatus.rejected,
+            )
+            .toList(growable: false);
+
+        return ListView(
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
+          children: [
+            if (incomingPending.isNotEmpty) ...[
+              _PendingSectionHeader(
+                icon: Icons.notifications_active_outlined,
+                label: 'Session invites',
+                count: incomingPending.length,
+              ),
+              ...incomingPending.map(
+                (invite) => _buildInviteCard(context, invite),
+              ),
+            ],
+            if (sentPending.isNotEmpty) ...[
+              _PendingSectionHeader(
+                icon: Icons.outgoing_mail,
+                label: 'Sent invites',
+                count: sentPending.length,
+              ),
+              ...sentPending.map((invite) => _buildInviteCard(context, invite)),
+            ],
+            if (accepted.isNotEmpty) ...[
+              _PendingSectionHeader(
+                icon: Icons.check_circle_outline,
+                label: 'Accepted sessions',
+                count: accepted.length,
+              ),
+              ...accepted.map((invite) => _buildInviteCard(context, invite)),
+            ],
+            if (rejected.isNotEmpty) ...[
+              _PendingSectionHeader(
+                icon: Icons.block_outlined,
+                label: 'Rejected invites',
+                count: rejected.length,
+              ),
+              ...rejected.map((invite) => _buildInviteCard(context, invite)),
+            ],
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildInviteCard(BuildContext context, SharedSessionInvite invite) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final isIncoming =
+        invite.direction == SharedSessionInviteDirection.incoming;
+    final isPending = invite.status == SharedSessionInviteStatus.pending;
+    final isAccepted = invite.status == SharedSessionInviteStatus.accepted;
+    final canEdit = !isIncoming || (isAccepted && invite.canInviteeEdit);
+    final canJoin = isAccepted && invite.activeParticipantUids.isNotEmpty;
+    final acceptBusy = busyActionId == 'accept-session-${invite.id}';
+    final rejectBusy = busyActionId == 'reject-session-${invite.id}';
+    final editBusy = busyActionId == 'edit-session-${invite.id}';
+    final partnerEmail = isIncoming ? invite.senderEmail : invite.receiverEmail;
+    final activeCount = invite.activeParticipantUids.length;
+    final directionLabel = isIncoming ? 'From' : 'To';
+    final statusText = isAccepted && activeCount == 1
+        ? 'Live • 1 focusing'
+        : isAccepted && activeCount > 1
+        ? 'Live • $activeCount focusing'
+        : isPending && isIncoming
+        ? 'Invite received'
+        : isPending
+        ? 'Waiting'
+        : invite.status.label;
+    final statusColor = switch (invite.status) {
+      SharedSessionInviteStatus.accepted =>
+        activeCount > 0 ? colors.primary : colors.secondary,
+      SharedSessionInviteStatus.pending => colors.tertiary,
+      SharedSessionInviteStatus.rejected => colors.error,
+      SharedSessionInviteStatus.canceled => colors.outline,
+    };
+
+    return Card(
+      margin: const EdgeInsets.only(bottom: 7),
+      elevation: 0,
+      color: colors.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(8),
+        side: BorderSide(color: colors.outlineVariant.withValues(alpha: 0.75)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Container(
+              width: 3,
+              height: 54,
+              decoration: BoxDecoration(
+                color: statusColor,
+                borderRadius: BorderRadius.circular(999),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _SharedSessionStatusLine(
+                    label: statusText,
+                    color: statusColor,
+                    accessory: invite.canInviteeEdit ? 'Editable' : 'View only',
+                  ),
+                  const SizedBox(height: 5),
+                  Text(
+                    invite.taskTitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    '${_formatSessionTime(context, invite)} • $directionLabel $partnerEmail',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colors.onSurfaceVariant,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  if (invite.lastActivityText != null) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      invite.lastActivityText!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colors.primary,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            if (isIncoming && isPending)
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    tooltip: 'Reject shared session',
+                    onPressed: rejectBusy ? null : () => onReject(invite),
+                    icon: rejectBusy
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.close),
+                  ),
+                  IconButton.filledTonal(
+                    tooltip: 'Accept shared session',
+                    onPressed: acceptBusy ? null : () => onAccept(invite),
+                    icon: acceptBusy
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.check),
+                  ),
+                ],
+              )
+            else
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (canJoin)
+                    FilledButton.tonalIcon(
+                      onPressed: () => onJoin(invite),
+                      icon: const Icon(Icons.login, size: 18),
+                      label: const Text('Join'),
+                    ),
+                  if (canEdit)
+                    IconButton(
+                      tooltip: 'Edit shared session',
+                      onPressed: editBusy ? null : () => onEdit(invite),
+                      icon: editBusy
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.edit_outlined),
+                    )
+                  else if (!canJoin)
+                    Icon(
+                      _statusIconForInvite(invite.status),
+                      color: colors.onSurfaceVariant,
+                    ),
+                ],
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SharedSessionStatusLine extends StatelessWidget {
+  const _SharedSessionStatusLine({
+    required this.label,
+    required this.color,
+    required this.accessory,
+  });
+
+  final String label;
+  final Color color;
+  final String accessory;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Row(
+      children: [
+        Container(
+          width: 7,
+          height: 7,
+          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+        ),
+        const SizedBox(width: 6),
+        Flexible(
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: color,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+        ),
+        const SizedBox(width: 6),
+        Text(
+          accessory,
+          style: theme.textTheme.labelSmall?.copyWith(
+            color: colors.onSurfaceVariant,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ],
     );
   }
 }
@@ -690,4 +1171,27 @@ IconData _statusIcon(FriendRelationshipStatus status) {
 
 String _formatDate(BuildContext context, DateTime value) {
   return MaterialLocalizations.of(context).formatCompactDate(value);
+}
+
+String _formatSessionTime(BuildContext context, SharedSessionInvite invite) {
+  final localizations = MaterialLocalizations.of(context);
+  final date = localizations.formatCompactDate(invite.scheduledStartAt);
+  final start = localizations.formatTimeOfDay(
+    TimeOfDay.fromDateTime(invite.scheduledStartAt),
+    alwaysUse24HourFormat: true,
+  );
+  final end = localizations.formatTimeOfDay(
+    TimeOfDay.fromDateTime(invite.scheduledEndAt),
+    alwaysUse24HourFormat: true,
+  );
+  return '$date $start-$end';
+}
+
+IconData _statusIconForInvite(SharedSessionInviteStatus status) {
+  return switch (status) {
+    SharedSessionInviteStatus.pending => Icons.schedule_outlined,
+    SharedSessionInviteStatus.accepted => Icons.check_circle_outline,
+    SharedSessionInviteStatus.rejected => Icons.block_outlined,
+    SharedSessionInviteStatus.canceled => Icons.cancel_outlined,
+  };
 }

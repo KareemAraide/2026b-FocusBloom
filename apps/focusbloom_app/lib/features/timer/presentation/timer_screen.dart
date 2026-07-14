@@ -19,6 +19,7 @@ import '../../../shared/state/app_life_store.dart';
 import '../../../shared/state/app_settings_store.dart';
 import '../../../shared/state/avatar_state_store.dart';
 import '../../../shared/state/focus_mode_store.dart';
+import '../../shared_sessions/data/shared_session_activity_service.dart';
 import 'timer_completion_screen.dart';
 
 class TimerScreen extends StatefulWidget {
@@ -279,6 +280,7 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
           .millisecondsSinceEpoch;
       unawaited(_persistStrictSessionSnapshotFromRemaining());
       unawaited(_logTimerStartedEventSafe(entered));
+      unawaited(_announceSharedActivity(SharedSessionActivityEvent.started));
       unawaited(_startFocusSideEffects(focusStore, sessionEndEpochMs));
       return;
     } else {
@@ -291,6 +293,7 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
           .add(_remainingDuration)
           .millisecondsSinceEpoch;
       unawaited(_persistStrictSessionSnapshotFromRemaining());
+      unawaited(_announceSharedActivity(SharedSessionActivityEvent.started));
       unawaited(_startFocusSideEffects(focusStore, sessionEndEpochMs));
       return;
     }
@@ -323,6 +326,21 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
       await _logTimerStartedEvent(entered);
     } catch (_) {
       // Non-blocking analytics/history write.
+    }
+  }
+
+  Future<void> _announceSharedActivity(SharedSessionActivityEvent event) async {
+    final linkedTaskId = _linkedTaskId;
+    if (linkedTaskId == null || linkedTaskId.isEmpty) return;
+    try {
+      final task = await TaskService.instance.getTaskById(linkedTaskId);
+      if (task == null) return;
+      await SharedSessionActivityService.instance.announce(
+        task: task,
+        event: event,
+      );
+    } catch (_) {
+      // Shared-session activity is best-effort only.
     }
   }
 
@@ -442,6 +460,7 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
     );
 
     if (!mounted) return;
+    unawaited(_announceSharedActivity(SharedSessionActivityEvent.left));
     await _clearFocusSessionSideEffects();
     _resetTimerState();
     await _showStoppedSessionNotice(
@@ -478,6 +497,7 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
     );
 
     if (!mounted) return;
+    unawaited(_announceSharedActivity(SharedSessionActivityEvent.finished));
     await _clearFocusSessionSideEffects();
     _resetTimerState();
     await _showCompletionCelebration(
@@ -545,6 +565,7 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
     }
 
     if (!mounted) return;
+    unawaited(_announceSharedActivity(SharedSessionActivityEvent.finished));
     await _clearFocusSessionSideEffects();
     _resetTimerState();
 

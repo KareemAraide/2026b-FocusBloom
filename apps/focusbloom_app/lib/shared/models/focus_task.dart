@@ -16,6 +16,9 @@ class FocusTask {
     this.completedAt,
     this.createdAt,
     this.updatedAt,
+    this.sharedSessionInviteId,
+    this.sharedSessionOwnerUid,
+    this.sharedSessionCanEdit = true,
   });
 
   final String id;
@@ -31,6 +34,13 @@ class FocusTask {
   final DateTime? completedAt;
   final DateTime? createdAt;
   final DateTime? updatedAt;
+  final String? sharedSessionInviteId;
+  final String? sharedSessionOwnerUid;
+  final bool sharedSessionCanEdit;
+
+  bool get isSharedSessionTask =>
+      sharedSessionInviteId != null || sharedSessionOwnerUid != null;
+  bool get canEditDetails => !isSharedSessionTask || sharedSessionCanEdit;
 
   FocusTask copyWith({
     String? id,
@@ -45,6 +55,9 @@ class FocusTask {
     DateTime? completedAt,
     DateTime? createdAt,
     DateTime? updatedAt,
+    String? sharedSessionInviteId,
+    String? sharedSessionOwnerUid,
+    bool? sharedSessionCanEdit,
   }) {
     return FocusTask(
       id: id ?? this.id,
@@ -59,6 +72,39 @@ class FocusTask {
       completedAt: completedAt ?? this.completedAt,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
+      sharedSessionInviteId:
+          sharedSessionInviteId ?? this.sharedSessionInviteId,
+      sharedSessionOwnerUid:
+          sharedSessionOwnerUid ?? this.sharedSessionOwnerUid,
+      sharedSessionCanEdit: sharedSessionCanEdit ?? this.sharedSessionCanEdit,
+    );
+  }
+
+  FocusTask withSharedSessionDetails({
+    required String title,
+    required String description,
+    required DateTime startAt,
+    required DateTime endAt,
+    required int workTimeSeconds,
+    required DateTime? deadlineAt,
+    required bool canEdit,
+  }) {
+    return FocusTask(
+      id: id,
+      title: title,
+      description: description,
+      startAt: startAt,
+      endAt: endAt,
+      workTimeSeconds: workTimeSeconds,
+      categoryId: categoryId,
+      deadlineAt: deadlineAt,
+      completed: completed,
+      completedAt: completedAt,
+      createdAt: createdAt,
+      updatedAt: updatedAt,
+      sharedSessionInviteId: sharedSessionInviteId,
+      sharedSessionOwnerUid: sharedSessionOwnerUid,
+      sharedSessionCanEdit: canEdit,
     );
   }
 
@@ -95,6 +141,17 @@ class FocusTask {
       completedAt: _readTimestamp(data['completedAt']),
       createdAt: _readTimestamp(data['createdAt']),
       updatedAt: _readTimestamp(data['updatedAt']),
+      sharedSessionInviteId:
+          ((data['sharedSessionInviteId'] as String?)?.trim().isNotEmpty ??
+              false)
+          ? (data['sharedSessionInviteId'] as String).trim()
+          : null,
+      sharedSessionOwnerUid:
+          ((data['sharedSessionOwnerUid'] as String?)?.trim().isNotEmpty ??
+              false)
+          ? (data['sharedSessionOwnerUid'] as String).trim()
+          : null,
+      sharedSessionCanEdit: data['sharedSessionCanEdit'] != false,
     );
   }
 
@@ -115,6 +172,8 @@ class TaskDraft {
     required this.workTimeSeconds,
     required this.categoryId,
     this.deadlineAt,
+    this.sharedFriendUids = const <String>[],
+    this.sharedSessionInviteeCanEdit = false,
   });
 
   final String title;
@@ -124,5 +183,7 @@ class TaskDraft {
   final int workTimeSeconds;
   final String categoryId;
   final DateTime? deadlineAt;
+  final List<String> sharedFriendUids;
+  final bool sharedSessionInviteeCanEdit;
   int get workTimeMinutes => (workTimeSeconds / 60).ceil();
 }

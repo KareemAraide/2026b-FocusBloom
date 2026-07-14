@@ -7,11 +7,14 @@ import '../../../shared/data/category_service.dart';
 import '../../../shared/models/focus_task.dart';
 import '../../../shared/models/task_category.dart';
 import '../../../shared/state/app_settings_store.dart';
+import '../../friends/data/friends_service.dart';
+import '../../friends/models/friend_models.dart';
 
 Future<TaskDraft?> showTaskEditorDialog({
   required BuildContext context,
   required DateTime initialStartAt,
   TaskDraft? initialDraft,
+  bool allowFriendSharing = false,
 }) {
   return showDialog<TaskDraft>(
     context: context,
@@ -19,16 +22,22 @@ Future<TaskDraft?> showTaskEditorDialog({
       return _TaskEditorDialog(
         initialStartAt: initialStartAt,
         initialDraft: initialDraft,
+        allowFriendSharing: allowFriendSharing,
       );
     },
   );
 }
 
 class _TaskEditorDialog extends StatefulWidget {
-  const _TaskEditorDialog({required this.initialStartAt, this.initialDraft});
+  const _TaskEditorDialog({
+    required this.initialStartAt,
+    this.initialDraft,
+    required this.allowFriendSharing,
+  });
 
   final DateTime initialStartAt;
   final TaskDraft? initialDraft;
+  final bool allowFriendSharing;
 
   @override
   State<_TaskEditorDialog> createState() => _TaskEditorDialogState();
@@ -41,14 +50,20 @@ class _TaskEditorDialogState extends State<_TaskEditorDialog> {
   late final TextEditingController _hoursController;
   late final TextEditingController _minutesController;
   late final TextEditingController _secondsController;
+  late final TextEditingController _friendSearchController;
 
   late DateTime _startAt;
   late DateTime _endAt;
   DateTime? _deadlineAt;
   bool _isLoadingCategories = true;
+  bool _isLoadingFriends = false;
+  bool _allowSharedFriendEditing = false;
   List<TaskCategory> _categories = const <TaskCategory>[];
+  List<FriendListItem> _friends = const <FriendListItem>[];
+  final Set<String> _selectedFriendUids = <String>{};
   String? _selectedCategoryId;
   StreamSubscription<List<TaskCategory>>? _categoriesSubscription;
+  StreamSubscription<List<FriendListItem>>? _friendsSubscription;
 
   @override
   void initState() {
@@ -70,22 +85,51 @@ class _TaskEditorDialogState extends State<_TaskEditorDialog> {
     _hoursController = TextEditingController();
     _minutesController = TextEditingController();
     _secondsController = TextEditingController();
+    _friendSearchController = TextEditingController();
     _setWorkFromDuration(initialDuration);
 
     _endAt = _startAt.add(_readWorkDuration());
     _selectedCategoryId = baseDraft?.categoryId;
     _bindCategories();
+    if (widget.allowFriendSharing) {
+      _bindFriends();
+    }
   }
 
   @override
   void dispose() {
     _categoriesSubscription?.cancel();
+    _friendsSubscription?.cancel();
     _titleController.dispose();
     _descriptionController.dispose();
     _hoursController.dispose();
     _minutesController.dispose();
     _secondsController.dispose();
+    _friendSearchController.dispose();
     super.dispose();
+  }
+
+  void _bindFriends() {
+    _isLoadingFriends = true;
+    _friendsSubscription = FriendsService.instance.watchFriends().listen(
+      (friends) {
+        if (!mounted) return;
+        setState(() {
+          _friends = friends;
+          _isLoadingFriends = false;
+          _selectedFriendUids.removeWhere(
+            (uid) => !friends.any((friend) => friend.uid == uid),
+          );
+        });
+      },
+      onError: (_) {
+        if (!mounted) return;
+        setState(() {
+          _friends = const <FriendListItem>[];
+          _isLoadingFriends = false;
+        });
+      },
+    );
   }
 
   Future<void> _bindCategories() async {
@@ -634,6 +678,9 @@ class _TaskEditorDialogState extends State<_TaskEditorDialog> {
         workTimeSeconds: workSeconds,
         categoryId: _selectedCategoryId ?? kDefaultCategoryId,
         deadlineAt: _deadlineAt,
+        sharedFriendUids: _selectedFriendUids.toList(growable: false),
+        sharedSessionInviteeCanEdit:
+            _selectedFriendUids.isNotEmpty && _allowSharedFriendEditing,
       ),
     );
   }
@@ -662,6 +709,198 @@ class _TaskEditorDialogState extends State<_TaskEditorDialog> {
           return null;
         },
       ),
+    );
+  }
+
+  Widget _buildShareWithFriendsSection(BuildContext context) {
+    final theme = Theme.of(context);
+    if (!widget.allowFriendSharing) {
+      return const SizedBox.shrink();
+    }
+    final query = _friendSearchController.text.trim().toLowerCase();
+    final selectedFriends = _friends
+        .where((friend) => _selectedFriendUids.contains(friend.uid))
+        .toList(growable: false);
+    final matchingFriends = query.isEmpty
+        ? const <FriendListItem>[]
+        : _friends
+              .where((friend) => _friendMatchesQuery(friend, query))
+              .toList(growable: false);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            Icon(
+              Icons.group_add_outlined,
+              size: 18,
+              color: theme.colorScheme.primary,
+            ),
+            const SizedBox(width: 8),
+            Text(
+              widget.initialDraft == null
+                  ? 'Share with friends'
+                  : 'Add shared partners',
+              style: theme.textTheme.labelLarge?.copyWith(
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        if (_isLoadingFriends)
+          const LinearProgressIndicator()
+        else if (_friends.isEmpty)
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              border: Border.all(color: theme.colorScheme.outlineVariant),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Text(
+              'No confirmed friends yet.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          )
+        else ...[
+          TextField(
+            controller: _friendSearchController,
+            keyboardType: TextInputType.text,
+            textInputAction: TextInputAction.search,
+            decoration: const InputDecoration(
+              labelText: 'Search by name or email',
+              prefixIcon: Icon(Icons.search),
+              border: OutlineInputBorder(),
+            ),
+            onChanged: (_) => setState(() {}),
+          ),
+          if (selectedFriends.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: selectedFriends
+                  .map(
+                    (friend) => InputChip(
+                      avatar: CircleAvatar(
+                        child: Text(_initialFor(friend.displayLabel)),
+                      ),
+                      label: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 190),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              friend.displayLabel,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            if (friend.displayLabel != friend.email)
+                              Text(
+                                friend.email,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.labelSmall,
+                              ),
+                          ],
+                        ),
+                      ),
+                      onDeleted: () {
+                        setState(() {
+                          _selectedFriendUids.remove(friend.uid);
+                        });
+                      },
+                    ),
+                  )
+                  .toList(growable: false),
+            ),
+            const SizedBox(height: 8),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              value: _allowSharedFriendEditing,
+              onChanged: (value) {
+                setState(() {
+                  _allowSharedFriendEditing = value;
+                });
+              },
+              secondary: const Icon(Icons.edit_note_outlined),
+              title: const Text('Friend can edit their copy'),
+              subtitle: const Text(
+                'They can change the accepted task details.',
+              ),
+            ),
+          ],
+          const SizedBox(height: 8),
+          if (query.isEmpty)
+            Text(
+              'Search to add a friend.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+                fontWeight: FontWeight.w600,
+              ),
+            )
+          else if (matchingFriends.isEmpty)
+            Text(
+              'No confirmed friends match this search.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+                fontWeight: FontWeight.w600,
+              ),
+            )
+          else
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: matchingFriends
+                  .map((friend) {
+                    final selected = _selectedFriendUids.contains(friend.uid);
+                    return FilterChip(
+                      selected: selected,
+                      avatar: CircleAvatar(
+                        child: Text(_initialFor(friend.displayLabel)),
+                      ),
+                      label: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 190),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              friend.displayLabel,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            if (friend.displayLabel != friend.email)
+                              Text(
+                                friend.email,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.labelSmall,
+                              ),
+                          ],
+                        ),
+                      ),
+                      onSelected: (value) {
+                        setState(() {
+                          if (value) {
+                            _selectedFriendUids.add(friend.uid);
+                          } else {
+                            _selectedFriendUids.remove(friend.uid);
+                          }
+                        });
+                      },
+                    );
+                  })
+                  .toList(growable: false),
+            ),
+        ],
+      ],
     );
   }
 
@@ -872,6 +1111,7 @@ class _TaskEditorDialogState extends State<_TaskEditorDialog> {
                     _timeBox(controller: _secondsController, label: 'SS'),
                   ],
                 ),
+                _buildShareWithFriendsSection(context),
               ],
             ),
           ),
@@ -886,4 +1126,22 @@ class _TaskEditorDialogState extends State<_TaskEditorDialog> {
       ],
     );
   }
+}
+
+String _initialFor(String email) {
+  final trimmed = email.trim();
+  if (trimmed.isEmpty) return '?';
+  return trimmed[0].toUpperCase();
+}
+
+bool _friendMatchesQuery(FriendListItem friend, String query) {
+  final normalized = query.trim().toLowerCase();
+  if (normalized.isEmpty) return false;
+  final email = friend.email.toLowerCase();
+  final emailName = email.split('@').first;
+  final displayName = friend.displayName?.toLowerCase() ?? '';
+  return friend.uid.toLowerCase().contains(normalized) ||
+      displayName.contains(normalized) ||
+      emailName.contains(normalized) ||
+      email.contains(normalized);
 }
