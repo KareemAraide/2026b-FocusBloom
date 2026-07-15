@@ -457,9 +457,6 @@ class _FriendsViewSelector extends StatelessWidget {
             return StreamBuilder<List<SharedSessionInvite>>(
               stream: SharedSessionInviteService.instance.watchInvites(),
               builder: (context, sessionSnapshot) {
-                final friendsCount = friendsSnapshot.data?.length;
-                final pendingCount = requestsSnapshot.data?.length;
-                final sharedCount = sessionSnapshot.data?.length;
                 final incomingFriendCount =
                     requestsSnapshot.data
                         ?.where(
@@ -487,13 +484,13 @@ class _FriendsViewSelector extends StatelessWidget {
                       ButtonSegment<_FriendsView>(
                         value: _FriendsView.friends,
                         icon: const Icon(Icons.people_outline),
-                        label: Text(_labelWithCount('Friends', friendsCount)),
+                        label: const Text('Friends'),
                       ),
                       ButtonSegment<_FriendsView>(
                         value: _FriendsView.pending,
                         icon: const Icon(Icons.pending_actions_outlined),
                         label: _SegmentLabel(
-                          label: _labelWithCount('Pending', pendingCount),
+                          label: 'Pending',
                           showDot: incomingFriendCount > 0,
                         ),
                       ),
@@ -501,7 +498,7 @@ class _FriendsViewSelector extends StatelessWidget {
                         value: _FriendsView.sharedSessions,
                         icon: const Icon(Icons.groups_2_outlined),
                         label: _SegmentLabel(
-                          label: _labelWithCount('Shared', sharedCount),
+                          label: 'Shared',
                           showDot: incomingSessionCount > 0,
                         ),
                       ),
@@ -517,11 +514,6 @@ class _FriendsViewSelector extends StatelessWidget {
         );
       },
     );
-  }
-
-  String _labelWithCount(String label, int? count) {
-    if (count == null || count <= 0) return label;
-    return '$label $count';
   }
 }
 
@@ -582,9 +574,16 @@ class _FriendsList extends StatelessWidget {
         }
         return ListView.builder(
           padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
-          itemCount: friends.length,
+          itemCount: friends.length + 1,
           itemBuilder: (context, index) {
-            final friend = friends[index];
+            if (index == 0) {
+              return _PendingSectionHeader(
+                icon: Icons.people_outline,
+                label: 'Friends',
+                count: friends.length,
+              );
+            }
+            final friend = friends[index - 1];
             final isBusy = busyActionId == 'remove-${friend.uid}';
             return Card(
               margin: const EdgeInsets.only(bottom: 10),
