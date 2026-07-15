@@ -10,17 +10,13 @@ import '../../../shared/data/task_service.dart';
 import '../../../shared/models/app_settings.dart';
 import '../../../shared/models/focus_task.dart';
 import '../../../shared/models/task_category.dart';
-import '../../../shared/models/timer_launch_request.dart';
 import '../../../shared/navigation/app_route_observer.dart';
 import '../../../shared/navigation/app_routes.dart';
 import '../../../shared/presentation/widgets/app_scaffold.dart';
-import '../../../shared/presentation/widgets/focus_mode_settings_dialog.dart';
 import '../../../shared/presentation/widgets/home_avatar.dart';
-import '../../../shared/presentation/widgets/task_timer_action_sheet.dart';
+import '../../../shared/presentation/screens/task_editor_screen.dart';
 import '../../../shared/state/app_settings_store.dart';
 import '../../../shared/state/avatar_state_store.dart';
-import '../../../shared/state/focus_mode_store.dart';
-import '../../calendar/presentation/task_editor_dialog.dart';
 import '../data/daily_focus_streak_service.dart';
 import 'home_task_display.dart';
 import 'home_task_search_screen.dart';
@@ -224,7 +220,7 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
   }
 
   Future<void> _openManualTask() async {
-    final draft = await showTaskEditorDialog(
+    final draft = await showTaskEditorScreen(
       context: context,
       initialStartAt: DateTime.now(),
     );
@@ -249,7 +245,7 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
   }
 
   Future<FocusTask?> _openEditTask(FocusTask task) async {
-    final draft = await showTaskEditorDialog(
+    final draft = await showTaskEditorScreen(
       context: context,
       initialStartAt: task.startAt,
       initialDraft: TaskDraft(
@@ -261,6 +257,18 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
         categoryId: task.categoryId,
         deadlineAt: task.deadlineAt,
       ),
+      onDelete: () async {
+        try {
+          await TaskService.instance.deleteTask(task.id);
+          if (!mounted) return true;
+          _showMessage('Task deleted.');
+          return true;
+        } catch (_) {
+          if (!mounted) return false;
+          _showMessage('Could not delete task.');
+          return false;
+        }
+      },
     );
     if (draft == null) return null;
     try {
@@ -287,78 +295,6 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
     } catch (_) {
       if (!mounted) return;
       _showMessage('Could not update completion state.');
-    }
-  }
-
-  Future<void> _deleteTask(FocusTask task) async {
-    try {
-      await TaskService.instance.deleteTask(task.id);
-      if (!mounted) return;
-      _showMessage('Task deleted.');
-    } catch (_) {
-      if (!mounted) return;
-      _showMessage('Could not delete task.');
-    }
-  }
-
-  Future<void> _openTaskActions(FocusTask task, {String? categoryName}) async {
-    FocusModeSettingsDraft? selectedFocusDraft;
-    final action = await showTaskTimerActionSheet(
-      context: context,
-      task: task,
-      onToggleComplete: (value) => _toggleComplete(task, value),
-      onEdit: (latestTask) => _openEditTask(latestTask),
-      onStartTimerConfigured: (draft) {
-        selectedFocusDraft = draft;
-      },
-      categoryName: categoryName,
-    );
-    if (action == null) return;
-    if (action == TaskActionResult.delete) {
-      await _deleteTask(task);
-      return;
-    }
-
-    try {
-      final latestTask = await TaskService.instance.getTaskById(task.id);
-      if (latestTask == null) {
-        if (!mounted) return;
-        _showMessage('This task no longer exists.');
-        return;
-      }
-      if (latestTask.completed) {
-        if (!mounted) return;
-        _showMessage('This task is already completed.');
-        return;
-      }
-      if (latestTask.workTimeSeconds <= 0) {
-        if (!mounted) return;
-        _showMessage('Task work time must be greater than 0.');
-        return;
-      }
-      final draft = selectedFocusDraft;
-      if (draft != null) {
-        final store = FocusModeStore.instance;
-        store.setEnabled(draft.enabled);
-        store.setStrictMode(draft.strictMode);
-        store.setUseDoNotDisturb(draft.useDoNotDisturb);
-        store.setTargetRingerMode(draft.targetRingerMode);
-        store.setBlockedApps(draft.blockedApps);
-      }
-      if (!mounted) return;
-      await Navigator.of(context).pushNamed(
-        AppRoutes.timer,
-        arguments: TimerLaunchRequest(
-          taskId: latestTask.id,
-          taskTitle: latestTask.title,
-          totalSeconds: latestTask.workTimeSeconds,
-          startImmediately: true,
-          focusModeEnabled: draft?.enabled ?? FocusModeStore.instance.enabled,
-        ),
-      );
-    } catch (_) {
-      if (!mounted) return;
-      _showMessage('Could not start timer from this task.');
     }
   }
 
@@ -449,10 +385,7 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
                             loading: loadingTasks,
                             hasError: hasTaskError,
                             categoryNameFor: _categoryNameFor,
-                            onTaskTap: (task, categoryName) => _openTaskActions(
-                              task,
-                              categoryName: categoryName,
-                            ),
+                            onTaskTap: (task, _) => _openEditTask(task),
                             onToggleComplete: _toggleComplete,
                           ),
                         ],

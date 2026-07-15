@@ -5,8 +5,8 @@ import '../../../shared/navigation/app_routes.dart';
 import '../../../shared/presentation/widgets/app_add_task_fab.dart';
 import '../../../shared/presentation/widgets/calendar_month_header.dart';
 import '../../../shared/presentation/widgets/app_scaffold.dart';
+import '../../../shared/presentation/screens/task_editor_screen.dart';
 import 'day_task_list_screen.dart';
-import 'task_editor_dialog.dart';
 
 class CalendarScreen extends StatefulWidget {
   const CalendarScreen({super.key});
@@ -76,7 +76,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
 
   Future<void> _openCreateFromCalendar() async {
     final now = DateTime.now();
-    final draft = await showTaskEditorDialog(
+    final draft = await showTaskEditorScreen(
       context: context,
       initialStartAt: now,
     );

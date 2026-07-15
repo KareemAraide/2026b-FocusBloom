@@ -8,9 +8,9 @@ import '../../../shared/data/task_service.dart';
 import '../../../shared/navigation/app_routes.dart';
 import '../../../shared/presentation/widgets/app_scaffold.dart';
 import '../../../shared/presentation/widgets/offline_notice.dart';
+import '../../../shared/presentation/screens/task_editor_screen.dart';
 import '../../../shared/state/app_settings_store.dart';
 import '../../../shared/state/app_connectivity_store.dart';
-import '../../calendar/presentation/task_editor_dialog.dart';
 import 'ai_plan_draft_screen.dart';
 
 class AiPlannerChatScreen extends StatefulWidget {
@@ -309,7 +309,7 @@ class _AiPlannerChatScreenState extends State<AiPlannerChatScreen> {
   }
 
   Future<void> _openManualTask() async {
-    final draft = await showTaskEditorDialog(
+    final draft = await showTaskEditorScreen(
       context: context,
       initialStartAt: DateTime.now(),
     );

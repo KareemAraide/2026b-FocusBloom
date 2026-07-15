@@ -5,19 +5,15 @@ import '../../../shared/data/task_service.dart';
 import '../../../shared/models/focus_task.dart';
 import '../../../shared/models/task_category.dart';
 import '../../../shared/models/task_list_filter.dart';
-import '../../../shared/models/timer_launch_request.dart';
 import '../../../shared/navigation/app_route_observer.dart';
 import '../../../shared/navigation/app_routes.dart';
 import '../../../shared/presentation/widgets/app_add_task_fab.dart';
 import '../../../shared/presentation/widgets/app_scaffold.dart';
-import '../../../shared/presentation/widgets/focus_mode_settings_dialog.dart';
 import '../../../shared/presentation/widgets/grouped_task_list_view.dart';
-import '../../../shared/presentation/widgets/task_timer_action_sheet.dart';
+import '../../../shared/presentation/screens/task_editor_screen.dart';
 import '../../../shared/presentation/widgets/task_filters_sheet.dart';
 import '../../../shared/state/app_settings_store.dart';
 import '../../../shared/state/avatar_state_store.dart';
-import '../../../shared/state/focus_mode_store.dart';
-import 'task_editor_dialog.dart';
 
 class DayTaskListScreen extends StatefulWidget {
   const DayTaskListScreen({
@@ -146,7 +142,7 @@ class _DayTaskListScreenState extends State<DayTaskListScreen> with RouteAware {
   }
 
   Future<void> _openCreate() async {
-    final draft = await showTaskEditorDialog(
+    final draft = await showTaskEditorScreen(
       context: context,
       initialStartAt: _defaultStartAtNowOrSelectedDay(),
     );
@@ -162,7 +158,7 @@ class _DayTaskListScreenState extends State<DayTaskListScreen> with RouteAware {
   }
 
   Future<FocusTask?> _openEdit(FocusTask task) async {
-    final draft = await showTaskEditorDialog(
+    final draft = await showTaskEditorScreen(
       context: context,
       initialStartAt: task.startAt,
       initialDraft: TaskDraft(
@@ -174,6 +170,18 @@ class _DayTaskListScreenState extends State<DayTaskListScreen> with RouteAware {
         categoryId: task.categoryId,
         deadlineAt: task.deadlineAt,
       ),
+      onDelete: () async {
+        try {
+          await TaskService.instance.deleteTask(task.id);
+          if (!mounted) return true;
+          _showMessage('Task deleted.');
+          return true;
+        } catch (_) {
+          if (!mounted) return false;
+          _showMessage('Could not delete task.');
+          return false;
+        }
+      },
     );
     if (draft == null) return null;
     try {
@@ -200,78 +208,6 @@ class _DayTaskListScreenState extends State<DayTaskListScreen> with RouteAware {
     } catch (_) {
       if (!mounted) return;
       _showMessage('Could not update completion state.');
-    }
-  }
-
-  Future<void> _delete(FocusTask task) async {
-    try {
-      await TaskService.instance.deleteTask(task.id);
-      if (!mounted) return;
-      _showMessage('Task deleted.');
-    } catch (_) {
-      if (!mounted) return;
-      _showMessage('Could not delete task.');
-    }
-  }
-
-  Future<void> _openTaskActions(FocusTask task, {String? categoryName}) async {
-    FocusModeSettingsDraft? selectedFocusDraft;
-    final action = await showTaskTimerActionSheet(
-      context: context,
-      task: task,
-      onToggleComplete: (value) => _toggleComplete(task, value),
-      onEdit: (latestTask) => _openEdit(latestTask),
-      onStartTimerConfigured: (draft) {
-        selectedFocusDraft = draft;
-      },
-      categoryName: categoryName,
-    );
-    if (action == null) return;
-    if (action == TaskActionResult.delete) {
-      await _delete(task);
-      return;
-    }
-
-    try {
-      final latestTask = await TaskService.instance.getTaskById(task.id);
-      if (latestTask == null) {
-        if (!mounted) return;
-        _showMessage('This task no longer exists.');
-        return;
-      }
-      if (latestTask.completed) {
-        if (!mounted) return;
-        _showMessage('This task is already completed.');
-        return;
-      }
-      if (latestTask.workTimeSeconds <= 0) {
-        if (!mounted) return;
-        _showMessage('Task work time must be greater than 0.');
-        return;
-      }
-      final draft = selectedFocusDraft;
-      if (draft != null) {
-        final store = FocusModeStore.instance;
-        store.setEnabled(draft.enabled);
-        store.setStrictMode(draft.strictMode);
-        store.setUseDoNotDisturb(draft.useDoNotDisturb);
-        store.setTargetRingerMode(draft.targetRingerMode);
-        store.setBlockedApps(draft.blockedApps);
-      }
-      if (!mounted) return;
-      await Navigator.of(context).pushNamed(
-        AppRoutes.timer,
-        arguments: TimerLaunchRequest(
-          taskId: latestTask.id,
-          taskTitle: latestTask.title,
-          totalSeconds: latestTask.workTimeSeconds,
-          startImmediately: true,
-          focusModeEnabled: draft?.enabled ?? FocusModeStore.instance.enabled,
-        ),
-      );
-    } catch (_) {
-      if (!mounted) return;
-      _showMessage('Could not start timer from this task.');
     }
   }
 
@@ -343,11 +279,7 @@ class _DayTaskListScreenState extends State<DayTaskListScreen> with RouteAware {
                                   _filter = next;
                                 });
                               },
-                              onTaskTap: (rowContext, task) => _openTaskActions(
-                                task,
-                                categoryName:
-                                    categoriesById[task.categoryId]?.name,
-                              ),
+                              onTaskTap: (rowContext, task) => _openEdit(task),
                               onToggleComplete: _toggleComplete,
                             ),
                           ),

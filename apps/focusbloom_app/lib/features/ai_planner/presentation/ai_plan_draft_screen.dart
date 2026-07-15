@@ -10,8 +10,8 @@ import '../../../shared/models/task_list_filter.dart';
 import '../../../shared/navigation/app_routes.dart';
 import '../../../shared/presentation/widgets/app_scaffold.dart';
 import '../../../shared/presentation/widgets/grouped_task_list_view.dart';
+import '../../../shared/presentation/screens/task_editor_screen.dart';
 import '../../calendar/presentation/day_task_list_screen.dart';
-import '../../calendar/presentation/task_editor_dialog.dart';
 import '../models/ai_plan_draft_item.dart';
 
 class AiPlanDraftScreen extends StatefulWidget {
@@ -55,7 +55,7 @@ class _AiPlanDraftScreenState extends State<AiPlanDraftScreen> {
   }
 
   Future<void> _editItem(AiPlanDraftItem item) async {
-    final draft = await showTaskEditorDialog(
+    final draft = await showTaskEditorScreen(
       context: context,
       initialStartAt: item.startAt,
       initialDraft: item.toTaskDraft(),
@@ -75,7 +75,7 @@ class _AiPlanDraftScreenState extends State<AiPlanDraftScreen> {
 
   Future<void> _addItem() async {
     final now = DateTime.now();
-    final draft = await showTaskEditorDialog(
+    final draft = await showTaskEditorScreen(
       context: context,
       initialStartAt: now,
     );

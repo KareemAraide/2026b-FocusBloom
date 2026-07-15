@@ -1,0 +1,2043 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../../data/category_service.dart';
+import '../../models/focus_task.dart';
+import '../../models/task_category.dart';
+import '../../state/app_settings_store.dart';
+import '../../state/focus_mode_store.dart';
+
+const _editorLightBackground = Color(0xFFF6F5F8);
+const _maxWorkDurationSeconds = (23 * 3600) + (59 * 60) + 59;
+
+Future<TaskDraft?> showTaskEditorScreen({
+  required BuildContext context,
+  required DateTime initialStartAt,
+  TaskDraft? initialDraft,
+  Future<bool> Function()? onDelete,
+}) {
+  final isEditing = initialDraft != null;
+  return Navigator.of(context).push<TaskDraft>(
+    MaterialPageRoute<TaskDraft>(
+      builder: (context) {
+        return _TaskEditorScreen(
+          initialStartAt: initialStartAt,
+          initialDraft: initialDraft,
+          screenTitle: isEditing ? 'Edit task' : 'New task',
+          submitLabel: isEditing ? 'Save Changes' : 'Create Task',
+          onDelete: onDelete,
+          introText: isEditing
+              ? 'Make the task clear, scheduled, and ready to focus.'
+              : 'Set the title, schedule, and focus time before adding it.',
+        );
+      },
+    ),
+  );
+}
+
+class _TaskEditorScreen extends StatefulWidget {
+  const _TaskEditorScreen({
+    required this.initialStartAt,
+    this.initialDraft,
+    this.screenTitle = 'Task',
+    this.submitLabel = 'Save',
+    this.onDelete,
+    this.introText = 'Make the task clear, scheduled, and ready to focus.',
+  });
+
+  final DateTime initialStartAt;
+  final TaskDraft? initialDraft;
+  final String screenTitle;
+  final String submitLabel;
+  final Future<bool> Function()? onDelete;
+  final String introText;
+
+  @override
+  State<_TaskEditorScreen> createState() => _TaskEditorScreenState();
+}
+
+class _TaskEditorScreenState extends State<_TaskEditorScreen> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _titleController;
+  late final TextEditingController _descriptionController;
+  late final TextEditingController _hoursController;
+  late final TextEditingController _minutesController;
+  late final TextEditingController _secondsController;
+
+  late DateTime _startAt;
+  late DateTime _endAt;
+  DateTime? _deadlineAt;
+  bool _focusModeEnabledForEditor = false;
+  bool _isLoadingCategories = true;
+  List<TaskCategory> _categories = const <TaskCategory>[];
+  String? _selectedCategoryId;
+  StreamSubscription<List<TaskCategory>>? _categoriesSubscription;
+
+  @override
+  void initState() {
+    super.initState();
+    final baseDraft = widget.initialDraft;
+    _startAt = baseDraft?.startAt ?? widget.initialStartAt;
+    _deadlineAt = baseDraft?.deadlineAt;
+
+    _titleController = TextEditingController(text: baseDraft?.title ?? '');
+    _descriptionController = TextEditingController(
+      text: baseDraft?.description ?? '',
+    );
+
+    final defaultSeconds =
+        AppSettingsStore.instance.settings.defaultTaskWorkTimeSeconds;
+    final initialDuration = Duration(
+      seconds: baseDraft?.workTimeSeconds ?? defaultSeconds,
+    );
+    _hoursController = TextEditingController();
+    _minutesController = TextEditingController();
+    _secondsController = TextEditingController();
+    _setWorkFromDuration(initialDuration);
+
+    _endAt = _startAt.add(_readWorkDuration());
+    _selectedCategoryId = baseDraft?.categoryId;
+    _bindCategories();
+  }
+
+  @override
+  void dispose() {
+    _categoriesSubscription?.cancel();
+    _titleController.dispose();
+    _descriptionController.dispose();
+    _hoursController.dispose();
+    _minutesController.dispose();
+    _secondsController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _bindCategories() async {
+    try {
+      await CategoryService.instance.ensureDefaultCategory();
+      _categoriesSubscription = CategoryService.instance
+          .watchCategories()
+          .listen((categories) {
+            if (!mounted) return;
+            setState(() {
+              _categories = categories;
+              _isLoadingCategories = false;
+              _selectedCategoryId = _resolveSelectedCategoryId(
+                selectedId: _selectedCategoryId,
+                categories: categories,
+              );
+            });
+          });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _isLoadingCategories = false;
+      });
+    }
+  }
+
+  String _resolveSelectedCategoryId({
+    required String? selectedId,
+    required List<TaskCategory> categories,
+  }) {
+    final current = selectedId?.trim();
+    if (current != null && current.isNotEmpty) {
+      final exists = categories.any((category) => category.id == current);
+      if (exists) return current;
+    }
+    final defaultExists = categories.any(
+      (category) => category.id == kDefaultCategoryId,
+    );
+    if (defaultExists) return kDefaultCategoryId;
+    if (categories.isNotEmpty) return categories.first.id;
+    return kDefaultCategoryId;
+  }
+
+  String _formatDate(DateTime date) {
+    final month = date.month.toString().padLeft(2, '0');
+    final day = date.day.toString().padLeft(2, '0');
+    return '${date.year}-$month-$day';
+  }
+
+  String _formatTime24(DateTime date) {
+    final h = date.hour.toString().padLeft(2, '0');
+    final m = date.minute.toString().padLeft(2, '0');
+    return '$h:$m';
+  }
+
+  bool _isDeadlineOverdue() {
+    final deadline = _deadlineAt;
+    if (deadline == null) return false;
+    return deadline.isBefore(DateTime.now());
+  }
+
+  void _setWorkFromDuration(Duration duration) {
+    final totalSeconds = duration.inSeconds
+        .clamp(0, _maxWorkDurationSeconds)
+        .toInt();
+    final hours = (totalSeconds ~/ 3600).clamp(0, 23);
+    final minutes = ((totalSeconds % 3600) ~/ 60).clamp(0, 59);
+    final seconds = (totalSeconds % 60).clamp(0, 59);
+
+    _hoursController.text = hours.toString().padLeft(2, '0');
+    _minutesController.text = minutes.toString().padLeft(2, '0');
+    _secondsController.text = seconds.toString().padLeft(2, '0');
+  }
+
+  int _readPart(TextEditingController controller) {
+    final value = int.tryParse(controller.text.trim());
+    return value ?? 0;
+  }
+
+  Duration _readWorkDuration() {
+    final hours = _readPart(_hoursController).clamp(0, 23);
+    final minutes = _readPart(_minutesController).clamp(0, 59);
+    final seconds = _readPart(_secondsController).clamp(0, 59);
+    final totalSeconds = (hours * 3600) + (minutes * 60) + seconds;
+    return totalSeconds <= 0
+        ? const Duration(minutes: 30)
+        : Duration(seconds: totalSeconds);
+  }
+
+  void _onWorkPartsChanged() {
+    setState(() {
+      _endAt = _startAt.add(_readWorkDuration());
+    });
+  }
+
+  void _onWorkPartChanged(TextEditingController controller, int maxValue) {
+    final text = controller.text.trim();
+    final value = int.tryParse(text);
+    if (value != null && value > maxValue) {
+      final next = maxValue.toString().padLeft(2, '0');
+      controller.value = TextEditingValue(
+        text: next,
+        selection: TextSelection.collapsed(offset: next.length),
+      );
+    }
+    _onWorkPartsChanged();
+  }
+
+  Future<void> _pickDate() async {
+    final now = DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _startAt,
+      firstDate: DateTime(now.year - 2),
+      lastDate: DateTime(now.year + 5),
+    );
+    if (picked == null) return;
+
+    setState(() {
+      final duration = _readWorkDuration();
+      _startAt = DateTime(
+        picked.year,
+        picked.month,
+        picked.day,
+        _startAt.hour,
+        _startAt.minute,
+      );
+      _endAt = _startAt.add(duration);
+    });
+  }
+
+  Future<TimeOfDay?> _show24hPicker(TimeOfDay initial) {
+    return showTimePicker(
+      context: context,
+      initialTime: initial,
+      builder: (context, child) {
+        return MediaQuery(
+          data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: true),
+          child: child!,
+        );
+      },
+    );
+  }
+
+  Future<void> _pickStartTime() async {
+    final picked = await _show24hPicker(
+      TimeOfDay(hour: _startAt.hour, minute: _startAt.minute),
+    );
+    if (picked == null) return;
+
+    setState(() {
+      final duration = _readWorkDuration();
+      _startAt = DateTime(
+        _startAt.year,
+        _startAt.month,
+        _startAt.day,
+        picked.hour,
+        picked.minute,
+      );
+      _endAt = _startAt.add(duration);
+    });
+  }
+
+  Future<void> _pickEndTime() async {
+    final picked = await _show24hPicker(
+      TimeOfDay(hour: _endAt.hour, minute: _endAt.minute),
+    );
+    if (picked == null) return;
+
+    setState(() {
+      _endAt = DateTime(
+        _startAt.year,
+        _startAt.month,
+        _startAt.day,
+        picked.hour,
+        picked.minute,
+      );
+      if (!_endAt.isAfter(_startAt)) {
+        _endAt = _endAt.add(const Duration(days: 1));
+      }
+      _setWorkFromDuration(_endAt.difference(_startAt));
+      _endAt = _startAt.add(_readWorkDuration());
+    });
+  }
+
+  Future<void> _pickDeadlineDate() async {
+    final now = DateTime.now();
+    final base = _deadlineAt ?? _startAt;
+    final pickedDate = await showDatePicker(
+      context: context,
+      initialDate: base,
+      firstDate: DateTime(now.year - 2),
+      lastDate: DateTime(now.year + 5),
+    );
+    if (pickedDate == null) return;
+
+    setState(() {
+      _deadlineAt = DateTime(
+        pickedDate.year,
+        pickedDate.month,
+        pickedDate.day,
+        base.hour,
+        base.minute,
+      );
+    });
+  }
+
+  Future<void> _pickDeadlineTime() async {
+    final base = _deadlineAt ?? _startAt;
+    final pickedTime = await _show24hPicker(
+      TimeOfDay(hour: base.hour, minute: base.minute),
+    );
+    if (pickedTime == null) return;
+
+    setState(() {
+      _deadlineAt = DateTime(
+        base.year,
+        base.month,
+        base.day,
+        pickedTime.hour,
+        pickedTime.minute,
+      );
+    });
+  }
+
+  Future<void> _createCategoryFlow() async {
+    final controller = TextEditingController();
+    final createdName = await showDialog<String>(
+      context: context,
+      builder: (context) {
+        return AlertDialog(
+          title: const Text('Create Category'),
+          content: TextField(
+            controller: controller,
+            autofocus: true,
+            decoration: const InputDecoration(
+              labelText: 'Category name',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () =>
+                  Navigator.of(context).pop(controller.text.trim()),
+              child: const Text('Create'),
+            ),
+          ],
+        );
+      },
+    );
+    final name = createdName?.trim() ?? '';
+    if (name.isEmpty) return;
+
+    try {
+      final category = await CategoryService.instance.createCategory(name);
+      if (!mounted) return;
+      setState(() {
+        _selectedCategoryId = category.id;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not create category.')),
+      );
+    }
+  }
+
+  Future<void> _renameCategory(TaskCategory category) async {
+    final controller = TextEditingController(text: category.name);
+    final newName = await showDialog<String>(
+      context: context,
+      builder: (context) {
+        return AlertDialog(
+          title: const Text('Rename Category'),
+          content: TextField(
+            controller: controller,
+            autofocus: true,
+            decoration: const InputDecoration(
+              labelText: 'Category name',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () =>
+                  Navigator.of(context).pop(controller.text.trim()),
+              child: const Text('Save'),
+            ),
+          ],
+        );
+      },
+    );
+    final name = newName?.trim() ?? '';
+    if (name.isEmpty) return;
+
+    try {
+      await CategoryService.instance.renameCategory(
+        categoryId: category.id,
+        rawName: name,
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not rename category.')),
+      );
+    }
+  }
+
+  Future<void> _deleteCategory(
+    TaskCategory category,
+    List<TaskCategory> currentCategories,
+  ) async {
+    if (currentCategories.length <= 1) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('At least one category is required.')),
+      );
+      return;
+    }
+
+    final candidateTargets = currentCategories
+        .where((item) => item.id != category.id)
+        .toList(growable: false);
+    if (candidateTargets.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('No target category available.')),
+      );
+      return;
+    }
+
+    bool deleteTasksInCategory = false;
+    String migrateToCategoryId = candidateTargets.first.id;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              title: const Text('Delete Category'),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Delete "${category.name}" tasks handling:'),
+                  const SizedBox(height: 8),
+                  SegmentedButton<bool>(
+                    segments: const [
+                      ButtonSegment<bool>(
+                        value: false,
+                        label: Text('Migrate tasks'),
+                      ),
+                      ButtonSegment<bool>(
+                        value: true,
+                        label: Text('Delete tasks'),
+                      ),
+                    ],
+                    selected: {deleteTasksInCategory},
+                    onSelectionChanged: (selected) {
+                      setDialogState(() {
+                        deleteTasksInCategory = selected.first;
+                      });
+                    },
+                  ),
+                  if (!deleteTasksInCategory)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4, bottom: 8),
+                      child: DropdownButtonFormField<String>(
+                        initialValue: migrateToCategoryId,
+                        decoration: const InputDecoration(
+                          labelText: 'Target category',
+                          border: OutlineInputBorder(),
+                        ),
+                        items: candidateTargets
+                            .map(
+                              (target) => DropdownMenuItem<String>(
+                                value: target.id,
+                                child: Text(target.name),
+                              ),
+                            )
+                            .toList(growable: false),
+                        onChanged: (value) {
+                          if (value == null) return;
+                          setDialogState(() {
+                            migrateToCategoryId = value;
+                          });
+                        },
+                      ),
+                    ),
+                  if (!deleteTasksInCategory)
+                    const Text(
+                      'Tasks will move to selected category before deletion.',
+                    )
+                  else
+                    const Text('All tasks in this category will be deleted.'),
+                  const SizedBox(height: 8),
+                  Text(
+                    'This action deletes the category.',
+                    style: Theme.of(
+                      context,
+                    ).textTheme.bodySmall?.copyWith(color: Colors.red),
+                  ),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(false),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.of(context).pop(true),
+                  child: const Text('Delete'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+    if (confirmed != true) return;
+
+    try {
+      await CategoryService.instance.deleteCategoryWithAction(
+        categoryId: category.id,
+        deleteTasksInCategory: deleteTasksInCategory,
+        migrateToCategoryId: deleteTasksInCategory ? null : migrateToCategoryId,
+      );
+      if (!mounted) return;
+      if (_selectedCategoryId == category.id) {
+        setState(() {
+          _selectedCategoryId = kDefaultCategoryId;
+        });
+      }
+    } catch (error) {
+      if (!mounted) return;
+      final text = error is StateError
+          ? error.message
+          : 'Could not delete category.';
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+    }
+  }
+
+  Future<void> _openManageCategories() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) {
+        return StreamBuilder<List<TaskCategory>>(
+          stream: CategoryService.instance.watchCategories(),
+          builder: (context, snapshot) {
+            final modalCategories = snapshot.data ?? const <TaskCategory>[];
+            return SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Manage Categories',
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                    const SizedBox(height: 12),
+                    if (modalCategories.isEmpty)
+                      const ListTile(dense: true, title: Text('No categories'))
+                    else
+                      SizedBox(
+                        height: 280,
+                        child: ListView.builder(
+                          itemCount: modalCategories.length,
+                          itemBuilder: (context, index) {
+                            final category = modalCategories[index];
+                            final canDelete = modalCategories.length > 1;
+                            return ListTile(
+                              title: Text(category.name),
+                              subtitle: category.isDefault
+                                  ? const Text('Default')
+                                  : null,
+                              trailing: Wrap(
+                                spacing: 4,
+                                children: [
+                                  IconButton(
+                                    tooltip: 'Rename',
+                                    onPressed: () => _renameCategory(category),
+                                    icon: const Icon(Icons.edit_outlined),
+                                  ),
+                                  IconButton(
+                                    tooltip: canDelete
+                                        ? 'Delete'
+                                        : 'At least one category is required',
+                                    onPressed: canDelete
+                                        ? () => _deleteCategory(
+                                            category,
+                                            modalCategories,
+                                          )
+                                        : null,
+                                    icon: const Icon(Icons.delete_outline),
+                                  ),
+                                ],
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    const SizedBox(height: 8),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: FilledButton.icon(
+                        onPressed: _createCategoryFlow,
+                        icon: const Icon(Icons.add),
+                        label: const Text('Create Category'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Future<void> _openBlockedAppsDrawer() async {
+    final store = FocusModeStore.instance;
+    await store.refreshDeviceState();
+    await store.refreshAvailableApps();
+    if (!mounted) return;
+
+    final selected = await showModalBottomSheet<Set<String>>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (sheetContext) {
+        final colorScheme = Theme.of(sheetContext).colorScheme;
+        final theme = Theme.of(sheetContext);
+        final searchController = TextEditingController();
+        var query = '';
+        var selectedApps = store.blockedApps;
+
+        return StatefulBuilder(
+          builder: (context, setSheetState) {
+            final normalizedQuery = query.trim().toLowerCase();
+            final filteredApps = normalizedQuery.isEmpty
+                ? store.availableApps
+                : store.availableApps
+                      .where(
+                        (app) =>
+                            app.label.toLowerCase().contains(normalizedQuery),
+                      )
+                      .toList(growable: false);
+            final canEdit = store.hasAppBlockingPermission;
+            final selectedVisibleCount = filteredApps
+                .where((app) => selectedApps.contains(app.id))
+                .length;
+
+            void selectVisible() {
+              setSheetState(() {
+                selectedApps = <String>{
+                  ...selectedApps,
+                  ...filteredApps.map((app) => app.id),
+                };
+              });
+            }
+
+            void clearVisible() {
+              final visibleIds = filteredApps.map((app) => app.id).toSet();
+              setSheetState(() {
+                selectedApps = selectedApps
+                    .where((id) => !visibleIds.contains(id))
+                    .toSet();
+              });
+            }
+
+            return SafeArea(
+              child: SizedBox(
+                height: MediaQuery.sizeOf(context).height * 0.86,
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    20,
+                    4,
+                    20,
+                    16 + MediaQuery.viewInsetsOf(context).bottom,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Blocked Apps',
+                                  style: theme.textTheme.headlineSmall
+                                      ?.copyWith(
+                                        fontWeight: FontWeight.w800,
+                                        letterSpacing: 0,
+                                      ),
+                                ),
+                                const SizedBox(height: 3),
+                                Text(
+                                  '${selectedApps.length} selected',
+                                  style: theme.textTheme.bodyMedium?.copyWith(
+                                    color: colorScheme.onSurfaceVariant,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'Close',
+                            onPressed: () => Navigator.of(context).pop(),
+                            icon: const Icon(Icons.close_rounded),
+                          ),
+                        ],
+                      ),
+                      if (!canEdit) ...[
+                        const SizedBox(height: 12),
+                        Container(
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: colorScheme.errorContainer.withValues(
+                              alpha: 0.42,
+                            ),
+                            borderRadius: BorderRadius.circular(18),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.lock_outline_rounded,
+                                color: colorScheme.onErrorContainer,
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  'Grant app blocking permission to select apps.',
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: colorScheme.onErrorContainer,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                              TextButton(
+                                onPressed: () async {
+                                  await store
+                                      .openAppBlockingPermissionSettings();
+                                  await store.refreshDeviceState(
+                                    includeAvailableApps: true,
+                                  );
+                                  setSheetState(() {});
+                                },
+                                child: const Text('Open'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 14),
+                      TextField(
+                        autofocus: true,
+                        controller: searchController,
+                        decoration: InputDecoration(
+                          hintText: 'Search apps',
+                          prefixIcon: const Icon(Icons.search_rounded),
+                          suffixIcon: query.isEmpty
+                              ? null
+                              : IconButton(
+                                  tooltip: 'Clear search',
+                                  onPressed: () {
+                                    searchController.clear();
+                                    setSheetState(() {
+                                      query = '';
+                                    });
+                                  },
+                                  icon: const Icon(Icons.close_rounded),
+                                ),
+                          filled: true,
+                          fillColor: colorScheme.surfaceContainerLowest,
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(18),
+                            borderSide: BorderSide.none,
+                          ),
+                        ),
+                        onChanged: (value) {
+                          setSheetState(() {
+                            query = value;
+                          });
+                        },
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton(
+                              onPressed: canEdit && filteredApps.isNotEmpty
+                                  ? selectVisible
+                                  : null,
+                              child: const Text('Select shown'),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: OutlinedButton(
+                              onPressed:
+                                  canEdit &&
+                                      filteredApps.isNotEmpty &&
+                                      selectedVisibleCount > 0
+                                  ? clearVisible
+                                  : null,
+                              child: const Text('Clear shown'),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Expanded(
+                        child: store.availableApps.isEmpty
+                            ? const Center(
+                                child: Text('No launchable apps found.'),
+                              )
+                            : filteredApps.isEmpty
+                            ? const Center(
+                                child: Text('No apps match your search.'),
+                              )
+                            : ListView.separated(
+                                itemCount: filteredApps.length,
+                                separatorBuilder: (context, index) =>
+                                    const SizedBox(height: 6),
+                                itemBuilder: (context, index) {
+                                  final app = filteredApps[index];
+                                  final selected = selectedApps.contains(
+                                    app.id,
+                                  );
+                                  return Material(
+                                    color: selected
+                                        ? colorScheme.primaryContainer
+                                              .withValues(alpha: 0.55)
+                                        : colorScheme.surfaceContainerLowest,
+                                    borderRadius: BorderRadius.circular(18),
+                                    child: CheckboxListTile(
+                                      enabled: canEdit,
+                                      value: selected,
+                                      contentPadding:
+                                          const EdgeInsets.symmetric(
+                                            horizontal: 12,
+                                            vertical: 3,
+                                          ),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(18),
+                                      ),
+                                      secondary: app.iconBytes == null
+                                          ? Icon(
+                                              Icons.apps_rounded,
+                                              color: canEdit
+                                                  ? colorScheme.onSurfaceVariant
+                                                  : theme.disabledColor,
+                                            )
+                                          : Opacity(
+                                              opacity: canEdit ? 1 : 0.38,
+                                              child: ClipRRect(
+                                                borderRadius:
+                                                    BorderRadius.circular(10),
+                                                child: Image.memory(
+                                                  app.iconBytes!,
+                                                  width: 30,
+                                                  height: 30,
+                                                  fit: BoxFit.cover,
+                                                  filterQuality:
+                                                      FilterQuality.medium,
+                                                ),
+                                              ),
+                                            ),
+                                      title: Text(
+                                        app.label,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                      onChanged: canEdit
+                                          ? (value) {
+                                              setSheetState(() {
+                                                final next = <String>{
+                                                  ...selectedApps,
+                                                };
+                                                if (value == true) {
+                                                  next.add(app.id);
+                                                } else {
+                                                  next.remove(app.id);
+                                                }
+                                                selectedApps = next;
+                                              });
+                                            }
+                                          : null,
+                                    ),
+                                  );
+                                },
+                              ),
+                      ),
+                      const SizedBox(height: 12),
+                      FilledButton(
+                        onPressed: canEdit
+                            ? () => Navigator.of(context).pop(selectedApps)
+                            : null,
+                        child: const Text('Apply blocked apps'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+    if (selected == null) return;
+    store.setBlockedApps(selected);
+    if (selected.isNotEmpty && !_focusModeEnabledForEditor) {
+      setState(() {
+        _focusModeEnabledForEditor = true;
+      });
+    }
+  }
+
+  String? _validateWorkParts() {
+    final hours = int.tryParse(_hoursController.text.trim());
+    final minutes = int.tryParse(_minutesController.text.trim());
+    final seconds = int.tryParse(_secondsController.text.trim());
+
+    if (hours == null || minutes == null || seconds == null) {
+      return 'Work time must be numeric.';
+    }
+    if (hours < 0 || hours > 23) {
+      return 'Hours must be 00-23.';
+    }
+    if (minutes < 0 || minutes > 59) {
+      return 'Minutes must be 00-59.';
+    }
+    if (seconds < 0 || seconds > 59) {
+      return 'Seconds must be 00-59.';
+    }
+    if ((hours * 3600) + (minutes * 60) + seconds <= 0) {
+      return 'Work time must be greater than 00:00:00.';
+    }
+    return null;
+  }
+
+  void _submit() {
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+
+    final workError = _validateWorkParts();
+    if (workError != null) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(workError)));
+      return;
+    }
+
+    final workDuration = _readWorkDuration();
+    final workSeconds = workDuration.inSeconds;
+    final resolvedEndAt = _startAt.add(workDuration);
+
+    Navigator.of(context).pop(
+      TaskDraft(
+        title: _titleController.text.trim(),
+        description: _descriptionController.text.trim(),
+        startAt: _startAt,
+        endAt: resolvedEndAt,
+        workTimeSeconds: workSeconds,
+        categoryId: _selectedCategoryId ?? kDefaultCategoryId,
+        deadlineAt: _deadlineAt,
+      ),
+    );
+  }
+
+  Future<void> _confirmDelete() async {
+    final onDelete = widget.onDelete;
+    if (onDelete == null) return;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        final colorScheme = Theme.of(dialogContext).colorScheme;
+        return AlertDialog(
+          title: const Text('Delete task?'),
+          content: const Text('This task will be removed from your schedule.'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: colorScheme.error,
+                foregroundColor: colorScheme.onError,
+              ),
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('Delete'),
+            ),
+          ],
+        );
+      },
+    );
+    if (confirmed != true) return;
+
+    final deleted = await onDelete();
+    if (!mounted || !deleted) return;
+    Navigator.of(context).pop();
+  }
+
+  Widget _timeBox({
+    required TextEditingController controller,
+    required String label,
+    required bool compact,
+    required int maxValue,
+  }) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final radius = BorderRadius.circular(18);
+    return Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            label,
+            textAlign: TextAlign.center,
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: colorScheme.onSurfaceVariant,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 0,
+            ),
+          ),
+          const SizedBox(height: 7),
+          SizedBox(
+            height: compact ? 54 : 58,
+            child: TextFormField(
+              controller: controller,
+              keyboardType: TextInputType.number,
+              textAlign: TextAlign.center,
+              style:
+                  (compact
+                          ? theme.textTheme.titleLarge
+                          : theme.textTheme.headlineSmall)
+                      ?.copyWith(fontWeight: FontWeight.w800, letterSpacing: 0),
+              inputFormatters: [
+                FilteringTextInputFormatter.digitsOnly,
+                LengthLimitingTextInputFormatter(2),
+              ],
+              decoration: InputDecoration(
+                hintText: '00',
+                counterText: '',
+                filled: true,
+                fillColor: colorScheme.surfaceContainerLowest,
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 10,
+                ),
+                errorStyle: const TextStyle(fontSize: 0, height: 0),
+                border: OutlineInputBorder(
+                  borderRadius: radius,
+                  borderSide: BorderSide.none,
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: radius,
+                  borderSide: BorderSide.none,
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: radius,
+                  borderSide: BorderSide(
+                    color: colorScheme.primary.withValues(alpha: 0.55),
+                    width: 1.2,
+                  ),
+                ),
+                errorBorder: OutlineInputBorder(
+                  borderRadius: radius,
+                  borderSide: BorderSide(color: colorScheme.error, width: 1.2),
+                ),
+                focusedErrorBorder: OutlineInputBorder(
+                  borderRadius: radius,
+                  borderSide: BorderSide(color: colorScheme.error, width: 1.2),
+                ),
+              ),
+              onChanged: (_) => _onWorkPartChanged(controller, maxValue),
+              validator: (value) {
+                if ((value ?? '').trim().isEmpty) return 'Required';
+                return null;
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  OutlineInputBorder _softFieldBorder({
+    required BorderRadius borderRadius,
+    BorderSide borderSide = BorderSide.none,
+  }) {
+    return OutlineInputBorder(
+      borderRadius: borderRadius,
+      borderSide: borderSide,
+    );
+  }
+
+  InputDecoration _fieldDecoration({
+    required String label,
+    String? hint,
+    bool prominent = false,
+    Color? fillColor,
+    EdgeInsetsGeometry? contentPadding,
+  }) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final radius = BorderRadius.circular(prominent ? 22 : 18);
+    return InputDecoration(
+      labelText: label,
+      hintText: hint,
+      filled: true,
+      fillColor: fillColor ?? colorScheme.surfaceContainerLowest,
+      contentPadding:
+          contentPadding ??
+          EdgeInsets.symmetric(
+            horizontal: prominent ? 18 : 16,
+            vertical: prominent ? 15 : 13,
+          ),
+      border: _softFieldBorder(borderRadius: radius),
+      enabledBorder: _softFieldBorder(borderRadius: radius),
+      focusedBorder: _softFieldBorder(
+        borderRadius: radius,
+        borderSide: BorderSide(
+          color: colorScheme.primary.withValues(alpha: 0.55),
+          width: 1.2,
+        ),
+      ),
+      errorBorder: _softFieldBorder(
+        borderRadius: radius,
+        borderSide: BorderSide(color: colorScheme.error, width: 1.2),
+      ),
+      focusedErrorBorder: _softFieldBorder(
+        borderRadius: radius,
+        borderSide: BorderSide(color: colorScheme.error, width: 1.2),
+      ),
+    );
+  }
+
+  InputDecoration _categoryDecoration() {
+    final colorScheme = Theme.of(context).colorScheme;
+    const radius = BorderRadius.all(Radius.circular(999));
+    return InputDecoration(
+      isDense: true,
+      filled: true,
+      fillColor: colorScheme.surfaceContainerLowest,
+      prefixIcon: Icon(
+        Icons.folder_rounded,
+        size: 18,
+        color: colorScheme.onSurfaceVariant,
+      ),
+      prefixIconConstraints: const BoxConstraints(minWidth: 42, minHeight: 44),
+      contentPadding: const EdgeInsets.fromLTRB(4, 10, 14, 10),
+      border: _softFieldBorder(borderRadius: radius),
+      enabledBorder: _softFieldBorder(borderRadius: radius),
+      focusedBorder: _softFieldBorder(
+        borderRadius: radius,
+        borderSide: BorderSide(
+          color: colorScheme.primary.withValues(alpha: 0.55),
+          width: 1.2,
+        ),
+      ),
+    );
+  }
+
+  Widget _softSelector({
+    required IconData icon,
+    required String label,
+    required String value,
+    required VoidCallback onPressed,
+    Color? tone,
+  }) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final radius = BorderRadius.circular(20);
+    final foreground = tone ?? colorScheme.onSurface;
+
+    return _PressableSurface(
+      color: colorScheme.surfaceContainerLowest,
+      borderRadius: radius,
+      onTap: onPressed,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        child: Row(
+          children: [
+            Icon(icon, size: 18, color: tone ?? colorScheme.onSurfaceVariant),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    label,
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: colorScheme.onSurfaceVariant,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 180),
+                    transitionBuilder: (child, animation) {
+                      return FadeTransition(
+                        opacity: animation,
+                        child: SlideTransition(
+                          position: Tween<Offset>(
+                            begin: const Offset(0, 0.12),
+                            end: Offset.zero,
+                          ).animate(animation),
+                          child: child,
+                        ),
+                      );
+                    },
+                    child: Text(
+                      key: ValueKey<String>('$label$value'),
+                      value,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        color: foreground,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 10),
+            Icon(
+              Icons.chevron_right_rounded,
+              color: colorScheme.onSurfaceVariant,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _scheduleTimeRange(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final useRow = constraints.maxWidth >= 430;
+        final startControl = _softSelector(
+          icon: Icons.play_arrow_rounded,
+          label: 'Start',
+          value: _formatTime24(_startAt),
+          onPressed: _pickStartTime,
+        );
+        final endControl = _softSelector(
+          icon: Icons.stop_rounded,
+          label: 'End',
+          value: _formatTime24(_endAt),
+          onPressed: _pickEndTime,
+        );
+
+        if (!useRow) {
+          return Column(
+            children: [startControl, const SizedBox(height: 10), endControl],
+          );
+        }
+
+        return Row(
+          children: [
+            Expanded(child: startControl),
+            const SizedBox(width: 10),
+            Expanded(child: endControl),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildTimeSeparator({required bool compact}) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(compact ? 5 : 8, 27, compact ? 5 : 8, 0),
+      child: Text(
+        ':',
+        style:
+            (compact
+                    ? Theme.of(context).textTheme.titleLarge
+                    : Theme.of(context).textTheme.headlineSmall)
+                ?.copyWith(fontWeight: FontWeight.w800),
+      ),
+    );
+  }
+
+  Widget _buildBasicsSection() {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final categoryDropdown = DropdownButtonFormField<String>(
+      isExpanded: true,
+      initialValue:
+          _categories.any((category) => category.id == _selectedCategoryId)
+          ? _selectedCategoryId
+          : null,
+      decoration: _categoryDecoration(),
+      items: [
+        ..._categories.map(
+          (category) => DropdownMenuItem<String>(
+            value: category.id,
+            child: Text(
+              category.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ),
+        const DropdownMenuItem<String>(
+          value: '__create__',
+          child: Text('+ Create category'),
+        ),
+      ],
+      onChanged: (value) async {
+        if (value == null) return;
+        if (value == '__create__') {
+          await _createCategoryFlow();
+          return;
+        }
+        setState(() {
+          _selectedCategoryId = value;
+        });
+      },
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        TextFormField(
+          controller: _titleController,
+          style: theme.textTheme.titleMedium?.copyWith(
+            color: colorScheme.onSurface,
+            fontWeight: FontWeight.w600,
+            letterSpacing: 0,
+          ),
+          decoration: _fieldDecoration(
+            label: 'Task name',
+            hint: 'What are you focusing on?',
+            prominent: true,
+          ),
+          textInputAction: TextInputAction.next,
+          validator: (value) {
+            final text = value?.trim() ?? '';
+            if (text.isEmpty) return 'Title is required';
+            return null;
+          },
+        ),
+        const SizedBox(height: 12),
+        TextFormField(
+          controller: _descriptionController,
+          style: theme.textTheme.bodyMedium?.copyWith(
+            color: colorScheme.onSurfaceVariant,
+            height: 1.35,
+          ),
+          decoration: _fieldDecoration(
+            label: 'Description (optional)',
+            hint: 'Optional details',
+            fillColor: colorScheme.surfaceContainerLowest.withValues(
+              alpha: 0.72,
+            ),
+          ),
+          minLines: 2,
+          maxLines: 4,
+        ),
+        const SizedBox(height: 14),
+        if (_isLoadingCategories)
+          const LinearProgressIndicator()
+        else
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Category',
+                      style: theme.textTheme.labelLarge?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Manage categories',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: _openManageCategories,
+                    icon: Icon(
+                      Icons.tune_rounded,
+                      size: 18,
+                      color: colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              categoryDropdown,
+            ],
+          ),
+      ],
+    );
+  }
+
+  void _setDeadlineEnabled(bool enabled) {
+    setState(() {
+      _deadlineAt = enabled ? (_deadlineAt ?? _startAt) : null;
+    });
+  }
+
+  Widget _buildDeadlineControl() {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final hasDeadline = _deadlineAt != null;
+    final isDeadlineOverdue = _isDeadlineOverdue();
+    final deadline = _deadlineAt;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Material(
+          color: Colors.transparent,
+          borderRadius: BorderRadius.circular(16),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(16),
+            onTap: () => _setDeadlineEnabled(!hasDeadline),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 3),
+              child: Row(
+                children: [
+                  Checkbox(
+                    value: hasDeadline,
+                    visualDensity: VisualDensity.compact,
+                    onChanged: (value) => _setDeadlineEnabled(value ?? false),
+                  ),
+                  const SizedBox(width: 4),
+                  Expanded(
+                    child: Text(
+                      'Add deadline',
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        color: colorScheme.onSurface,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        if (deadline != null) ...[
+          const SizedBox(height: 10),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final useRow = constraints.maxWidth >= 430;
+              final dateControl = _softSelector(
+                icon: Icons.flag_rounded,
+                label: 'Deadline date',
+                value: _formatDate(deadline),
+                tone: isDeadlineOverdue ? colorScheme.error : null,
+                onPressed: _pickDeadlineDate,
+              );
+              final timeControl = _softSelector(
+                icon: Icons.schedule_rounded,
+                label: 'Deadline time',
+                value: _formatTime24(deadline),
+                tone: isDeadlineOverdue ? colorScheme.error : null,
+                onPressed: _pickDeadlineTime,
+              );
+
+              if (!useRow) {
+                return Column(
+                  children: [
+                    dateControl,
+                    const SizedBox(height: 10),
+                    timeControl,
+                  ],
+                );
+              }
+
+              return Row(
+                children: [
+                  Expanded(child: dateControl),
+                  const SizedBox(width: 10),
+                  Expanded(child: timeControl),
+                ],
+              );
+            },
+          ),
+          if (isDeadlineOverdue) ...[
+            const SizedBox(height: 9),
+            Row(
+              children: [
+                Icon(
+                  Icons.warning_amber_rounded,
+                  size: 16,
+                  color: colorScheme.error,
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    'This deadline has already passed.',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colorScheme.error,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ],
+      ],
+    );
+  }
+
+  Widget _buildScheduleSection(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _softSelector(
+          icon: Icons.event_rounded,
+          label: 'Date',
+          value: _formatDate(_startAt),
+          onPressed: _pickDate,
+        ),
+        const SizedBox(height: 10),
+        _scheduleTimeRange(context),
+        const SizedBox(height: 14),
+        _buildDeadlineControl(),
+      ],
+    );
+  }
+
+  Widget _buildFocusTimeSection(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final compact = constraints.maxWidth < 360;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                _timeBox(
+                  controller: _hoursController,
+                  label: 'HH',
+                  compact: compact,
+                  maxValue: 23,
+                ),
+                _buildTimeSeparator(compact: compact),
+                _timeBox(
+                  controller: _minutesController,
+                  label: 'MM',
+                  compact: compact,
+                  maxValue: 59,
+                ),
+                _buildTimeSeparator(compact: compact),
+                _timeBox(
+                  controller: _secondsController,
+                  label: 'SS',
+                  compact: compact,
+                  maxValue: 59,
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            AnimatedSwitcher(
+              duration: const Duration(milliseconds: 180),
+              child: Text(
+                key: ValueKey<DateTime>(_endAt),
+                'Focus session ends at ${_formatTime24(_endAt)}.',
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: colorScheme.onSurfaceVariant,
+                  fontWeight: FontWeight.w600,
+                  height: 1.3,
+                ),
+              ),
+            ),
+            const SizedBox(height: 18),
+            _buildFocusModeControl(),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildFocusModeControl() {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    return AnimatedBuilder(
+      animation: FocusModeStore.instance,
+      builder: (context, _) {
+        final store = FocusModeStore.instance;
+        final enabled = _focusModeEnabledForEditor;
+        final blockedLabel = enabled
+            ? store.blockedCount == 1
+                  ? '1 app blocked'
+                  : '${store.blockedCount} apps blocked'
+            : 'App blocking off';
+
+        final cardColor = enabled
+            ? colorScheme.primaryContainer.withValues(alpha: 0.34)
+            : colorScheme.surfaceContainerLowest;
+        return Material(
+          color: cardColor,
+          borderRadius: BorderRadius.circular(20),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(20),
+            onTap: _openBlockedAppsDrawer,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.shield_outlined,
+                        size: 20,
+                        color: enabled
+                            ? colorScheme.primary
+                            : colorScheme.onSurfaceVariant,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Focus Mode',
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                color: colorScheme.onSurface,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 0,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              blockedLabel,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: colorScheme.onSurfaceVariant,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Switch(
+                        value: enabled,
+                        onChanged: (value) {
+                          setState(() {
+                            _focusModeEnabledForEditor = value;
+                          });
+                        },
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      style: TextButton.styleFrom(
+                        foregroundColor: colorScheme.primary,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 8,
+                        ),
+                        minimumSize: const Size(0, 40),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                      ),
+                      onPressed: _openBlockedAppsDrawer,
+                      icon: const Icon(Icons.search_rounded, size: 18),
+                      label: const Text('Search and choose apps'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildEditorHeader(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 10, 4, 22),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            widget.screenTitle == 'Edit task'
+                ? 'Edit Task'
+                : widget.screenTitle,
+            style: theme.textTheme.headlineMedium?.copyWith(
+              color: colorScheme.onSurface,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 0,
+              height: 1.08,
+            ),
+          ),
+          if (widget.initialDraft != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              'Update your task details',
+              style: theme.textTheme.bodyLarge?.copyWith(
+                color: colorScheme.onSurfaceVariant,
+                height: 1.32,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSpaciousFields(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _TaskEditorSection(
+          icon: Icons.edit_note_rounded,
+          title: 'Task Details',
+          child: _buildBasicsSection(),
+        ),
+        _TaskEditorSection(
+          icon: Icons.calendar_month_rounded,
+          title: 'Schedule',
+          child: _buildScheduleSection(context),
+        ),
+        _TaskEditorSection(
+          icon: Icons.timer_rounded,
+          title: 'Focus Duration',
+          child: _buildFocusTimeSection(context),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildEditorActions(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(0, 2, 0, 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (widget.onDelete != null) ...[
+            OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                foregroundColor: colorScheme.error,
+                side: BorderSide(
+                  color: colorScheme.error.withValues(alpha: 0.45),
+                ),
+                padding: const EdgeInsets.symmetric(vertical: 14),
+              ),
+              onPressed: _confirmDelete,
+              icon: const Icon(Icons.delete_outline_rounded),
+              label: const Text('Delete Task'),
+            ),
+            const SizedBox(height: 12),
+          ],
+          _TaskEditorPrimaryButton(
+            label: widget.submitLabel,
+            onPressed: _submit,
+          ),
+          const SizedBox(height: 8),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Cancel'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildScreen(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final isLight = colors.brightness == Brightness.light;
+    final background = isLight ? _editorLightBackground : colors.surface;
+    return Scaffold(
+      backgroundColor: background,
+      appBar: AppBar(
+        title: const SizedBox.shrink(),
+        backgroundColor: background,
+        surfaceTintColor: colors.surfaceTint,
+        elevation: 0,
+      ),
+      body: SafeArea(
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 720),
+            child: Form(
+              key: _formKey,
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 30),
+                children: [
+                  _buildEditorHeader(context),
+                  _buildSpaciousFields(context),
+                  _buildEditorActions(context),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return _buildScreen(context);
+  }
+}
+
+class _TaskEditorSection extends StatelessWidget {
+  const _TaskEditorSection({
+    required this.icon,
+    required this.title,
+    required this.child,
+  });
+
+  final IconData icon;
+  final String title;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final isLight = colors.brightness == Brightness.light;
+    final cardColor = isLight ? Colors.white : colors.surfaceContainerLow;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 18),
+      child: Container(
+        padding: const EdgeInsets.all(22),
+        decoration: BoxDecoration(
+          color: cardColor,
+          borderRadius: BorderRadius.circular(28),
+          boxShadow: [
+            BoxShadow(
+              color: colors.shadow.withValues(alpha: isLight ? 0.06 : 0.18),
+              blurRadius: 28,
+              offset: const Offset(0, 14),
+            ),
+          ],
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(
+                    color: colors.primaryContainer.withValues(alpha: 0.55),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Icon(icon, size: 18, color: colors.primary),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    title,
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      color: colors.onSurface,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 18),
+            child,
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PressableSurface extends StatefulWidget {
+  const _PressableSurface({
+    required this.color,
+    required this.borderRadius,
+    required this.child,
+    this.onTap,
+  });
+
+  final Color color;
+  final BorderRadius borderRadius;
+  final Widget child;
+  final VoidCallback? onTap;
+
+  @override
+  State<_PressableSurface> createState() => _PressableSurfaceState();
+}
+
+class _PressableSurfaceState extends State<_PressableSurface> {
+  bool _pressed = false;
+
+  void _setPressed(bool value) {
+    if (_pressed == value) return;
+    setState(() {
+      _pressed = value;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedScale(
+      scale: _pressed ? 0.985 : 1,
+      duration: const Duration(milliseconds: 110),
+      curve: Curves.easeOut,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        decoration: BoxDecoration(
+          color: widget.color,
+          borderRadius: widget.borderRadius,
+        ),
+        child: Material(
+          color: Colors.transparent,
+          borderRadius: widget.borderRadius,
+          child: InkWell(
+            borderRadius: widget.borderRadius,
+            onTap: widget.onTap,
+            onHighlightChanged: _setPressed,
+            child: widget.child,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TaskEditorPrimaryButton extends StatelessWidget {
+  const _TaskEditorPrimaryButton({
+    required this.label,
+    required this.onPressed,
+  });
+
+  final String label;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final textStyle = Theme.of(context).textTheme.titleSmall?.copyWith(
+      color: colorScheme.onPrimary,
+      fontWeight: FontWeight.w800,
+      letterSpacing: 0,
+    );
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [colorScheme.primary, colorScheme.tertiary],
+          begin: Alignment.centerLeft,
+          end: Alignment.centerRight,
+        ),
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: [
+          BoxShadow(
+            color: colorScheme.primary.withValues(alpha: 0.22),
+            blurRadius: 18,
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(20),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(20),
+          onTap: onPressed,
+          child: SizedBox(
+            height: 56,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  Icons.check_rounded,
+                  color: colorScheme.onPrimary,
+                  size: 20,
+                ),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: textStyle,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

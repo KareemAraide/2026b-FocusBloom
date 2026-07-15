@@ -5,6 +5,7 @@ import '../../../shared/data/task_service.dart';
 import '../../../shared/models/app_settings.dart';
 import '../../../shared/models/focus_task.dart';
 import '../../../shared/models/task_category.dart';
+import '../../../shared/presentation/screens/task_editor_screen.dart';
 import '../../../shared/utils/task_title_formatter.dart';
 import 'home_task_display.dart';
 import 'widgets/home_task_card.dart';
@@ -180,129 +181,50 @@ class _SearchTaskPanel extends StatelessWidget {
   final Map<String, TaskCategory> categoriesById;
   final String Function(FocusTask, Map<String, TaskCategory>) categoryNameFor;
 
-  String _formatTime(DateTime value) {
-    final hour = value.hour % 12 == 0 ? 12 : value.hour % 12;
-    final minute = value.minute.toString().padLeft(2, '0');
-    final suffix = value.hour >= 12 ? 'PM' : 'AM';
-    return '$hour:$minute $suffix';
-  }
-
-  String _formatDate(DateTime value) {
-    const months = <String>[
-      'Jan',
-      'Feb',
-      'Mar',
-      'Apr',
-      'May',
-      'Jun',
-      'Jul',
-      'Aug',
-      'Sep',
-      'Oct',
-      'Nov',
-      'Dec',
-    ];
-    return '${months[value.month - 1]} ${value.day}';
-  }
-
-  String _formatDuration(int seconds) {
-    final safe = seconds < 0 ? 0 : seconds;
-    final hours = safe ~/ 3600;
-    final minutes = ((safe % 3600) / 60).round();
-    if (hours > 0 && minutes > 0) return '${hours}h ${minutes}m';
-    if (hours > 0) return '${hours}h';
-    return '${minutes.clamp(1, 59)} min';
-  }
-
-  String _dueText(FocusTask task) {
-    final due = task.deadlineAt;
-    if (due == null) return 'No deadline';
-    return 'Due ${_formatDate(due)} ${_formatTime(due)}';
-  }
-
-  bool _isOverdue(FocusTask task) {
-    final due = task.deadlineAt;
-    if (due == null || task.completed) return false;
-    return due.isBefore(DateTime.now());
-  }
-
-  Future<void> _showTaskDetails(
-    BuildContext context,
-    FocusTask task,
-    String categoryName,
-  ) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    final effectiveCategory = categoryName.trim();
-    final dueColor = _isOverdue(task)
-        ? colorScheme.error
-        : colorScheme.onSurfaceVariant;
-
-    return showModalBottomSheet<void>(
+  Future<void> _openEditTask(BuildContext context, FocusTask task) async {
+    final draft = await showTaskEditorScreen(
       context: context,
-      showDragHandle: true,
-      builder: (context) {
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(24, 8, 24, 28),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  formatTaskTitle(task.title),
-                  style: theme.textTheme.titleLarge?.copyWith(
-                    fontWeight: FontWeight.w900,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Text.rich(
-                  TextSpan(
-                    children: [
-                      TextSpan(
-                        text: '${_formatDuration(task.workTimeSeconds)} - ',
-                      ),
-                      TextSpan(
-                        text: _dueText(task),
-                        style: TextStyle(color: dueColor),
-                      ),
-                    ],
-                  ),
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: colorScheme.onSurfaceVariant,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                if (effectiveCategory.isNotEmpty) ...[
-                  const SizedBox(height: 8),
-                  Text(
-                    effectiveCategory,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-                if (task.description.trim().isNotEmpty) ...[
-                  const SizedBox(height: 14),
-                  Text(
-                    task.description.trim(),
-                    style: theme.textTheme.bodyMedium,
-                  ),
-                ],
-                const SizedBox(height: 18),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: TextButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    child: const Text('Close'),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
+      initialStartAt: task.startAt,
+      initialDraft: TaskDraft(
+        title: task.title,
+        description: task.description,
+        startAt: task.startAt,
+        endAt: task.endAt,
+        workTimeSeconds: task.workTimeSeconds,
+        categoryId: task.categoryId,
+        deadlineAt: task.deadlineAt,
+      ),
+      onDelete: () async {
+        try {
+          await TaskService.instance.deleteTask(task.id);
+          if (!context.mounted) return true;
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(const SnackBar(content: Text('Task deleted.')));
+          return true;
+        } catch (_) {
+          if (!context.mounted) return false;
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Could not delete task.')),
+          );
+          return false;
+        }
       },
     );
+    if (draft == null) return;
+
+    try {
+      await TaskService.instance.updateTask(taskId: task.id, draft: draft);
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Task updated.')));
+    } catch (_) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Could not update task.')));
+    }
   }
 
   @override
@@ -359,11 +281,7 @@ class _SearchTaskPanel extends StatelessWidget {
                   task: entry.$2,
                   selectedFilter: HomeFeedFilter.all,
                   categoryName: categoryNameFor(entry.$2, categoriesById),
-                  onTap: () => _showTaskDetails(
-                    context,
-                    entry.$2,
-                    categoryNameFor(entry.$2, categoriesById),
-                  ),
+                  onTap: () => _openEditTask(context, entry.$2),
                   showCompletionControl: false,
                   onToggleComplete: (_) {},
                 ),
