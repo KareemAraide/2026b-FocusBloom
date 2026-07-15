@@ -172,6 +172,7 @@ class FocusTaskTile extends StatelessWidget {
                       ),
                     ],
                     if (task.deadlineAt != null ||
+                        task.isSharedSessionTask ||
                         (categoryName?.isNotEmpty ?? false))
                       Padding(
                         padding: const EdgeInsets.only(top: 8),
@@ -209,6 +210,13 @@ class FocusTaskTile extends StatelessWidget {
                                       : null,
                                 ),
                               ),
+                            if (task.isSharedSessionTask)
+                              ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  maxWidth: 180,
+                                ),
+                                child: _sharedSessionPill(context),
+                              ),
                           ],
                         ),
                       ),
@@ -218,6 +226,40 @@ class FocusTaskTile extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _sharedSessionPill(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: colorScheme.secondaryContainer,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            Icons.groups_2_outlined,
+            size: 14,
+            color: colorScheme.onSecondaryContainer,
+          ),
+          const SizedBox(width: 5),
+          Flexible(
+            child: Text(
+              'Shared session',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: colorScheme.onSecondaryContainer,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

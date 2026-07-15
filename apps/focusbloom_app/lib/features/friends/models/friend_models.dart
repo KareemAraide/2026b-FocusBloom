@@ -25,11 +25,18 @@ class FriendUserSummary {
     required this.uid,
     required this.email,
     this.emailLower,
+    this.displayName,
   });
 
   final String uid;
   final String email;
   final String? emailLower;
+  final String? displayName;
+
+  String get displayLabel {
+    final name = displayName?.trim();
+    return name == null || name.isEmpty ? email : name;
+  }
 
   factory FriendUserSummary.fromUserDoc(
     DocumentSnapshot<Map<String, dynamic>> doc,
@@ -40,12 +47,16 @@ class FriendUserSummary {
         : doc.id;
     final email = (data['email'] as String?)?.trim() ?? '';
     final emailLower = (data['emailLower'] as String?)?.trim();
+    final displayName = (data['displayName'] as String?)?.trim();
     return FriendUserSummary(
       uid: uid,
       email: email,
       emailLower: emailLower == null || emailLower.isEmpty
           ? normalizeFriendEmail(email)
           : emailLower,
+      displayName: displayName == null || displayName.isEmpty
+          ? null
+          : displayName,
     );
   }
 }
@@ -62,11 +73,18 @@ class FriendListItem {
     required this.uid,
     required this.email,
     required this.sinceAt,
+    this.displayName,
   });
 
   final String uid;
   final String email;
   final DateTime sinceAt;
+  final String? displayName;
+
+  String get displayLabel {
+    final name = displayName?.trim();
+    return name == null || name.isEmpty ? email : name;
+  }
 
   factory FriendListItem.fromDoc(
     QueryDocumentSnapshot<Map<String, dynamic>> doc,
@@ -78,6 +96,9 @@ class FriendListItem {
     return FriendListItem(
       uid: uid,
       email: (data['email'] as String?)?.trim() ?? 'FocusBloom user',
+      displayName: (data['displayName'] as String?)?.trim().isNotEmpty == true
+          ? (data['displayName'] as String).trim()
+          : null,
       sinceAt: (data['sinceAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
     );
   }

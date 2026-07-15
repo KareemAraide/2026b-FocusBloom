@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../../features/friends/data/friends_service.dart';
+import '../../../features/shared_sessions/data/shared_session_invite_service.dart';
 import '../../navigation/app_routes.dart';
 
 class AppDrawer extends StatelessWidget {
@@ -60,8 +62,11 @@ class AppDrawer extends StatelessWidget {
             ),
             ...items.map((item) {
               final isSelected = item.route == currentRoute;
+              final leading = Icon(item.icon);
               return ListTile(
-                leading: Icon(item.icon),
+                leading: item.route == AppRoutes.friends
+                    ? _FriendsPendingIndicator(child: leading)
+                    : leading,
                 title: Text(item.label),
                 selected: isSelected,
                 onTap: () {
@@ -80,6 +85,49 @@ class AppDrawer extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _FriendsPendingIndicator extends StatelessWidget {
+  const _FriendsPendingIndicator({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<int>(
+      stream: FriendsService.instance.watchIncomingFriendRequestCount(),
+      builder: (context, friendSnapshot) {
+        return StreamBuilder<int>(
+          stream: SharedSessionInviteService.instance
+              .watchIncomingPendingInviteCount(),
+          builder: (context, sessionSnapshot) {
+            final hasPending =
+                (friendSnapshot.data ?? 0) > 0 ||
+                (sessionSnapshot.data ?? 0) > 0;
+            if (!hasPending) return child;
+            return Stack(
+              clipBehavior: Clip.none,
+              children: [
+                child,
+                Positioned(
+                  top: -1,
+                  right: -1,
+                  child: Container(
+                    width: 9,
+                    height: 9,
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).colorScheme.error,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                ),
+              ],
+            );
+          },
+        );
+      },
     );
   }
 }

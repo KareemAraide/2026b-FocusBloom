@@ -228,6 +228,33 @@ class HistoryService {
     );
   }
 
+  Future<void> logSharedSessionActivity({
+    required String taskId,
+    required String taskTitle,
+    required String actorLabel,
+    required String action,
+  }) async {
+    final actionLabel = switch (action) {
+      'started' => 'started focusing',
+      'left' => 'left the session',
+      'finished' => 'finished the session',
+      _ => action,
+    };
+    await logEvent(
+      category: HistoryEventCategory.tasks,
+      type: 'shared_session_$action',
+      title: 'Shared session: ${taskTitle.trim()}',
+      description: '$actorLabel $actionLabel.',
+      data: <String, dynamic>{
+        'taskId': taskId,
+        'taskTitle': taskTitle.trim(),
+        'actorLabel': actorLabel,
+        'action': action,
+        'isSharedSession': true,
+      },
+    );
+  }
+
   Future<void> logTimerReward({
     required String timerSource,
     required String stopMode,

@@ -30,6 +30,11 @@ class FriendsService {
 
   String? get _email => FirebaseAuth.instance.currentUser?.email?.trim();
 
+  String? get _displayName {
+    final name = FirebaseAuth.instance.currentUser?.displayName?.trim();
+    return name == null || name.isEmpty ? null : name;
+  }
+
   String _requestIdFor(String firstUid, String secondUid) {
     final ids = <String>[firstUid, secondUid]..sort();
     return '${ids.first}_between_${ids.last}';
@@ -39,10 +44,12 @@ class FriendsService {
     final uid = _uid;
     final email = _email;
     if (uid == null || uid.isEmpty || email == null || email.isEmpty) return;
+    final displayName = _displayName;
     final publicProfile = {
       'uid': uid,
       'email': email,
       'emailLower': normalizeFriendEmail(email),
+      'displayName': ?displayName,
       'updatedAt': FieldValue.serverTimestamp(),
     };
     await _users.doc(uid).set(publicProfile, SetOptions(merge: true));
@@ -80,6 +87,16 @@ class FriendsService {
               .toList(growable: false);
           return requests..sort((a, b) => b.createdAt.compareTo(a.createdAt));
         });
+  }
+
+  Stream<int> watchIncomingFriendRequestCount() {
+    return watchPendingRequests().map((requests) {
+      return requests
+          .where(
+            (request) => request.direction == FriendRequestDirection.incoming,
+          )
+          .length;
+    });
   }
 
   Future<FriendSearchResult?> searchUserByEmail(String email) async {
@@ -122,6 +139,7 @@ class FriendsService {
   Future<void> sendFriendRequest(FriendUserSummary target) async {
     final currentUid = _requireUid();
     final currentEmail = _requireEmail();
+    final currentDisplayName = _displayName;
     if (target.uid == currentUid) {
       throw const FriendActionException(
         'You cannot send a request to yourself.',
@@ -161,8 +179,11 @@ class FriendsService {
       transaction.set(requestRef, {
         'senderUid': currentUid,
         'senderEmail': currentEmail,
+        'senderDisplayName': ?currentDisplayName,
         'receiverUid': target.uid,
         'receiverEmail': targetEmail,
+        if (target.displayName?.trim().isNotEmpty == true)
+          'receiverDisplayName': target.displayName!.trim(),
         'participantIds': <String>[currentUid, target.uid],
         'status': 'pending',
         'createdAt': FieldValue.serverTimestamp(),
@@ -172,6 +193,8 @@ class FriendsService {
         'uid': target.uid,
         'email': targetEmail,
         'emailLower': normalizeFriendEmail(targetEmail),
+        if (target.displayName?.trim().isNotEmpty == true)
+          'displayName': target.displayName!.trim(),
         'status': 'requested',
         'updatedAt': FieldValue.serverTimestamp(),
       }, SetOptions(merge: true));
@@ -179,6 +202,7 @@ class FriendsService {
         'uid': currentUid,
         'email': currentEmail,
         'emailLower': normalizeFriendEmail(currentEmail),
+        'displayName': ?currentDisplayName,
         'status': 'incoming',
         'updatedAt': FieldValue.serverTimestamp(),
       }, SetOptions(merge: true));
@@ -203,10 +227,15 @@ class FriendsService {
       final senderUid = (data['senderUid'] as String?)?.trim() ?? '';
       final senderEmail =
           (data['senderEmail'] as String?)?.trim() ?? 'FocusBloom user';
+      final senderDisplayName = (data['senderDisplayName'] as String?)?.trim();
       final receiverEmail =
           (data['receiverEmail'] as String?)?.trim().isNotEmpty == true
           ? (data['receiverEmail'] as String).trim()
           : currentEmail;
+      final receiverDisplayName =
+          (data['receiverDisplayName'] as String?)?.trim().isNotEmpty == true
+          ? (data['receiverDisplayName'] as String).trim()
+          : _displayName;
 
       transaction.set(
         _users.doc(currentUid).collection('friends').doc(senderUid),
@@ -214,6 +243,8 @@ class FriendsService {
           'uid': senderUid,
           'email': senderEmail,
           'emailLower': normalizeFriendEmail(senderEmail),
+          if (senderDisplayName != null && senderDisplayName.isNotEmpty)
+            'displayName': senderDisplayName,
           'status': 'confirmed',
           'sinceAt': FieldValue.serverTimestamp(),
           'updatedAt': FieldValue.serverTimestamp(),
@@ -226,6 +257,8 @@ class FriendsService {
           'uid': currentUid,
           'email': receiverEmail,
           'emailLower': normalizeFriendEmail(receiverEmail),
+          if (receiverDisplayName != null && receiverDisplayName.isNotEmpty)
+            'displayName': receiverDisplayName,
           'status': 'confirmed',
           'sinceAt': FieldValue.serverTimestamp(),
           'updatedAt': FieldValue.serverTimestamp(),

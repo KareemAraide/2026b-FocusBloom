@@ -14,6 +14,7 @@ import '../../../shared/presentation/screens/task_editor_screen.dart';
 import '../../../shared/presentation/widgets/task_filters_sheet.dart';
 import '../../../shared/state/app_settings_store.dart';
 import '../../../shared/state/avatar_state_store.dart';
+import '../../shared_sessions/data/shared_session_invite_service.dart';
 
 class DayTaskListScreen extends StatefulWidget {
   const DayTaskListScreen({
@@ -158,9 +159,16 @@ class _DayTaskListScreenState extends State<DayTaskListScreen> with RouteAware {
   }
 
   Future<FocusTask?> _openEdit(FocusTask task) async {
+    if (!task.canEditDetails) {
+      if (mounted) {
+        _showMessage('This shared session cannot be edited.');
+      }
+      return null;
+    }
     final draft = await showTaskEditorScreen(
       context: context,
       initialStartAt: task.startAt,
+      allowFriendSharing: true,
       initialDraft: TaskDraft(
         title: task.title,
         description: task.description,
@@ -186,6 +194,13 @@ class _DayTaskListScreenState extends State<DayTaskListScreen> with RouteAware {
     if (draft == null) return null;
     try {
       await TaskService.instance.updateTask(taskId: task.id, draft: draft);
+      if (draft.sharedFriendUids.isNotEmpty) {
+        await SharedSessionInviteService.instance.sendInvitesForTask(
+          taskId: task.id,
+          draft: draft,
+          friendUids: draft.sharedFriendUids,
+        );
+      }
       if (!mounted) return null;
       _showMessage('Task updated.');
       return TaskService.instance.getTaskById(task.id);
