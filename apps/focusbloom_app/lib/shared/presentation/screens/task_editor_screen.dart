@@ -1805,7 +1805,11 @@ class _TaskEditorScreenState extends State<_TaskEditorScreen> {
     final matchingFriends = query.isEmpty
         ? const <FriendListItem>[]
         : _friends
-              .where((friend) => _friendMatchesQuery(friend, query))
+              .where(
+                (friend) =>
+                    !_selectedFriendUids.contains(friend.uid) &&
+                    _friendMatchesQuery(friend, query),
+              )
               .toList(growable: false);
 
     if (_isLoadingFriends) {
@@ -1862,11 +1866,6 @@ class _TaskEditorScreenState extends State<_TaskEditorScreen> {
                   (friend) => InputChip(
                     avatar: _friendAvatar(friend),
                     label: _friendLabel(friend, theme.textTheme),
-                    onDeleted: () {
-                      setState(() {
-                        _selectedFriendUids.remove(friend.uid);
-                      });
-                    },
                   ),
                 )
                 .toList(growable: false),
@@ -1908,18 +1907,14 @@ class _TaskEditorScreenState extends State<_TaskEditorScreen> {
             runSpacing: 8,
             children: matchingFriends
                 .map((friend) {
-                  final selected = _selectedFriendUids.contains(friend.uid);
                   return FilterChip(
-                    selected: selected,
+                    selected: false,
                     avatar: _friendAvatar(friend),
                     label: _friendLabel(friend, theme.textTheme),
                     onSelected: (value) {
+                      if (!value) return;
                       setState(() {
-                        if (value) {
-                          _selectedFriendUids.add(friend.uid);
-                        } else {
-                          _selectedFriendUids.remove(friend.uid);
-                        }
+                        _selectedFriendUids.add(friend.uid);
                       });
                     },
                   );

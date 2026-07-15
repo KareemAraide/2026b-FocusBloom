@@ -19,6 +19,16 @@ class SharedSessionInviteException implements Exception {
   String toString() => message;
 }
 
+class SharedSessionInviteSelection {
+  const SharedSessionInviteSelection({
+    required this.friendUids,
+    required this.inviteeCanEdit,
+  });
+
+  final List<String> friendUids;
+  final bool inviteeCanEdit;
+}
+
 class SharedSessionInviteService {
   SharedSessionInviteService._();
 
@@ -91,8 +101,7 @@ class SharedSessionInviteService {
           (data) =>
               data['senderUid'] == currentUid &&
               data['taskId'] == taskId &&
-              data['status'] !=
-                  SharedSessionInviteStatus.canceled.firestoreValue,
+              _isActiveInviteStatus(data['status'] as String?),
         )
         .map((data) => (data['receiverUid'] as String?)?.trim() ?? '')
         .where((uid) => uid.isNotEmpty)
@@ -158,6 +167,52 @@ class SharedSessionInviteService {
       SetOptions(merge: true),
     );
     await batch.commit();
+  }
+
+  Future<SharedSessionInviteSelection> getOutgoingInviteSelectionForTask(
+    String taskId,
+  ) async {
+    final normalizedTaskId = taskId.trim();
+    if (normalizedTaskId.isEmpty) {
+      return const SharedSessionInviteSelection(
+        friendUids: <String>[],
+        inviteeCanEdit: false,
+      );
+    }
+    final currentUid = _requireUid();
+    final snapshot = await _invites
+        .where('participantIds', arrayContains: currentUid)
+        .get();
+    final friendUids = <String>[];
+    var inviteeCanEdit = false;
+    for (final doc in snapshot.docs) {
+      final data = doc.data();
+      if (data['senderUid'] != currentUid) continue;
+      if (data['taskId'] != normalizedTaskId) continue;
+      if (!_isActiveInviteStatus(data['status'] as String?)) continue;
+      final receiverUid = (data['receiverUid'] as String?)?.trim() ?? '';
+      if (receiverUid.isEmpty) continue;
+      friendUids.add(receiverUid);
+      inviteeCanEdit = inviteeCanEdit || data['canInviteeEdit'] == true;
+    }
+    return SharedSessionInviteSelection(
+      friendUids: friendUids.toSet().toList(growable: false),
+      inviteeCanEdit: inviteeCanEdit,
+    );
+  }
+
+  Future<void> syncInvitesForTask({
+    required String taskId,
+    required TaskDraft draft,
+    required List<String> friendUids,
+  }) async {
+    final normalizedTaskId = taskId.trim();
+    if (normalizedTaskId.isEmpty) return;
+    await sendInvitesForTask(
+      taskId: normalizedTaskId,
+      draft: draft,
+      friendUids: friendUids,
+    );
   }
 
   Future<void> acceptInvite(String inviteId) async {
@@ -314,5 +369,10 @@ class SharedSessionInviteService {
       throw const SharedSessionInviteException('Current account has no email.');
     }
     return email;
+  }
+
+  bool _isActiveInviteStatus(String? status) {
+    return status == SharedSessionInviteStatus.pending.firestoreValue ||
+        status == SharedSessionInviteStatus.accepted.firestoreValue;
   }
 }

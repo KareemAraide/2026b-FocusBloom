@@ -238,6 +238,22 @@ class _FriendsScreenState extends State<FriendsScreen> {
       _showMessage('Accept this shared session before editing it.');
       return;
     }
+    var inviteSelection = const SharedSessionInviteSelection(
+      friendUids: <String>[],
+      inviteeCanEdit: false,
+    );
+    try {
+      inviteSelection = await SharedSessionInviteService.instance
+          .getOutgoingInviteSelectionForTask(taskId);
+    } catch (_) {
+      inviteSelection = SharedSessionInviteSelection(
+        friendUids: invite.direction == SharedSessionInviteDirection.outgoing
+            ? <String>[invite.receiverUid]
+            : const <String>[],
+        inviteeCanEdit: false,
+      );
+    }
+    if (!mounted) return;
 
     final draft = await showTaskEditorScreen(
       context: context,
@@ -251,6 +267,8 @@ class _FriendsScreenState extends State<FriendsScreen> {
         workTimeSeconds: invite.workTimeSeconds,
         categoryId: invite.categoryId,
         deadlineAt: invite.deadlineAt,
+        sharedFriendUids: inviteSelection.friendUids,
+        sharedSessionInviteeCanEdit: inviteSelection.inviteeCanEdit,
       ),
     );
     if (draft == null) return;
@@ -259,11 +277,15 @@ class _FriendsScreenState extends State<FriendsScreen> {
       id: 'edit-session-${invite.id}',
       action: () async {
         await TaskService.instance.updateTask(taskId: taskId, draft: draft);
-        if (draft.sharedFriendUids.isNotEmpty) {
-          await SharedSessionInviteService.instance.sendInvitesForTask(
+        try {
+          await SharedSessionInviteService.instance.syncInvitesForTask(
             taskId: taskId,
             draft: draft,
             friendUids: draft.sharedFriendUids,
+          );
+        } catch (_) {
+          throw const FriendActionException(
+            'Task updated, but shared friends could not be changed.',
           );
         }
       },

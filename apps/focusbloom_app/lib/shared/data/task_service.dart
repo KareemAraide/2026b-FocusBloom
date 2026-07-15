@@ -155,6 +155,7 @@ class TaskService {
       'workTimeSeconds': draft.workTimeSeconds,
       'workTimeMinutes': draft.workTimeMinutes,
       'categoryId': resolvedCategoryId,
+      'canInviteeEdit': draft.sharedSessionInviteeCanEdit,
       'deadlineAt': draft.deadlineAt == null
           ? null
           : Timestamp.fromDate(draft.deadlineAt!),

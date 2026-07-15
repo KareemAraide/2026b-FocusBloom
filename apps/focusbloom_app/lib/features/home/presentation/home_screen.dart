@@ -274,6 +274,20 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
       }
       return null;
     }
+    var inviteSelection = const SharedSessionInviteSelection(
+      friendUids: <String>[],
+      inviteeCanEdit: false,
+    );
+    try {
+      inviteSelection = await SharedSessionInviteService.instance
+          .getOutgoingInviteSelectionForTask(task.id);
+    } catch (_) {
+      inviteSelection = const SharedSessionInviteSelection(
+        friendUids: <String>[],
+        inviteeCanEdit: false,
+      );
+    }
+    if (!mounted) return null;
     final draft = await showTaskEditorScreen(
       context: context,
       initialStartAt: task.startAt,
@@ -286,6 +300,8 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
         workTimeSeconds: task.workTimeSeconds,
         categoryId: task.categoryId,
         deadlineAt: task.deadlineAt,
+        sharedFriendUids: inviteSelection.friendUids,
+        sharedSessionInviteeCanEdit: inviteSelection.inviteeCanEdit,
       ),
       onDelete: () async {
         try {
@@ -303,21 +319,27 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
     if (draft == null) return null;
     try {
       await TaskService.instance.updateTask(taskId: task.id, draft: draft);
-      if (draft.sharedFriendUids.isNotEmpty) {
-        await SharedSessionInviteService.instance.sendInvitesForTask(
-          taskId: task.id,
-          draft: draft,
-          friendUids: draft.sharedFriendUids,
-        );
-      }
-      if (!mounted) return null;
-      _showMessage('Task updated.');
-      return TaskService.instance.getTaskById(task.id);
     } catch (_) {
       if (!mounted) return null;
       _showMessage('Could not update task.');
       return null;
     }
+
+    try {
+      await SharedSessionInviteService.instance.syncInvitesForTask(
+        taskId: task.id,
+        draft: draft,
+        friendUids: draft.sharedFriendUids,
+      );
+    } catch (_) {
+      if (!mounted) return null;
+      _showMessage('Task updated, but shared friends could not be changed.');
+      return TaskService.instance.getTaskById(task.id);
+    }
+
+    if (!mounted) return null;
+    _showMessage('Task updated.');
+    return TaskService.instance.getTaskById(task.id);
   }
 
   Future<void> _toggleComplete(FocusTask task, bool value) async {
