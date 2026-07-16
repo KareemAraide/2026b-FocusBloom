@@ -30,7 +30,7 @@ class AppScaffold extends StatelessWidget {
   final VoidCallback? onBlockedBack;
   final List<Widget> appBarActions;
 
-  String _formatGold(int amount) {
+  String _formatGroupedInt(int amount) {
     final isNegative = amount < 0;
     final digits = amount.abs().toString();
     final grouped = digits.replaceAllMapped(
@@ -38,6 +38,23 @@ class AppScaffold extends StatelessWidget {
       (_) => ',',
     );
     return isNegative ? '-$grouped' : grouped;
+  }
+
+  String _formatCompactBalance(int amount) {
+    final isNegative = amount < 0;
+    final absolute = amount.abs();
+    String formatted;
+    if (absolute >= 1000000000) {
+      formatted = '${absolute ~/ 1000000000}B';
+    } else if (absolute >= 1000000) {
+      formatted = '${absolute ~/ 1000000}M';
+    } else if (absolute >= 10000) {
+      final tenths = absolute ~/ 100;
+      formatted = '${tenths ~/ 10}.${tenths % 10}K';
+    } else {
+      formatted = _formatGroupedInt(absolute);
+    }
+    return isNegative ? '-$formatted' : formatted;
   }
 
   @override
@@ -52,10 +69,12 @@ class AppScaffold extends StatelessWidget {
       return Padding(
         padding: const EdgeInsets.only(right: 8),
         child: Tooltip(
-          message: 'Life and gold',
+          message:
+              'Life: ${_formatGroupedInt(life)}\n'
+              'Gold: ${_formatGroupedInt(gold)}',
           child: ConstrainedBox(
             constraints: BoxConstraints(
-              maxWidth: MediaQuery.sizeOf(context).width * 0.48,
+              maxWidth: MediaQuery.sizeOf(context).width * 0.36,
             ),
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
@@ -77,7 +96,7 @@ class AppScaffold extends StatelessWidget {
                     ),
                     const SizedBox(width: 4),
                     Text(
-                      life.toString(),
+                      _formatCompactBalance(life),
                       style: theme.textTheme.labelLarge?.copyWith(
                         fontWeight: FontWeight.w800,
                       ),
@@ -100,7 +119,7 @@ class AppScaffold extends StatelessWidget {
                     ),
                     const SizedBox(width: 4),
                     Text(
-                      _formatGold(gold),
+                      _formatCompactBalance(gold),
                       style: theme.textTheme.labelLarge?.copyWith(
                         fontWeight: FontWeight.w800,
                       ),
@@ -153,7 +172,7 @@ class AppScaffold extends StatelessWidget {
       },
       child: Scaffold(
         appBar: AppBar(
-          centerTitle: !showEconomyChip,
+          centerTitle: true,
           title: Text(title),
           actions: [
             AnimatedBuilder(
