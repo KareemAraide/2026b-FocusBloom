@@ -535,19 +535,7 @@ class _HomeBackground extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: <Color>[
-            colorScheme.surfaceContainerLowest,
-            colorScheme.surface,
-          ],
-        ),
-      ),
-      child: child,
-    );
+    return ColoredBox(color: colorScheme.surface, child: child);
   }
 }
 

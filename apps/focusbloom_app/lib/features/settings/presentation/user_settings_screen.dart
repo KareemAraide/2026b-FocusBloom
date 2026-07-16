@@ -40,7 +40,6 @@ class UserSettingsScreen extends StatefulWidget {
 }
 
 enum _SettingsSection {
-  profile,
   account,
   focusMode,
   appearance,
@@ -53,7 +52,6 @@ enum _SettingsSection {
 
 extension _SettingsSectionX on _SettingsSection {
   String get title => switch (this) {
-    _SettingsSection.profile => 'Profile',
     _SettingsSection.account => 'Account',
     _SettingsSection.focusMode => 'Focus Mode',
     _SettingsSection.appearance => 'Appearance',
@@ -65,7 +63,6 @@ extension _SettingsSectionX on _SettingsSection {
   };
 
   String get subtitle => switch (this) {
-    _SettingsSection.profile => 'Avatar, XP, level, and focus time.',
     _SettingsSection.account =>
       'Password, email, logout, reset, and delete account.',
     _SettingsSection.focusMode => 'Default focus mode rules and blocked apps.',
@@ -78,7 +75,6 @@ extension _SettingsSectionX on _SettingsSection {
   };
 
   IconData get icon => switch (this) {
-    _SettingsSection.profile => Icons.badge_outlined,
     _SettingsSection.account => Icons.person_outline,
     _SettingsSection.focusMode => Icons.center_focus_strong_outlined,
     _SettingsSection.appearance => Icons.palette_outlined,
@@ -1067,32 +1063,36 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
 
   Widget _buildSectionIndex() {
     const sections = <_SettingsSection>[
-      _SettingsSection.profile,
       _SettingsSection.account,
-      _SettingsSection.focusMode,
       _SettingsSection.appearance,
+      _SettingsSection.focusMode,
       _SettingsSection.timerDefaults,
       _SettingsSection.taskDefaults,
-      _SettingsSection.historyDefaults,
-      _SettingsSection.aiDefaults,
       _SettingsSection.homeFeedDefaults,
+      _SettingsSection.aiDefaults,
+      _SettingsSection.historyDefaults,
     ];
 
     return ListView.separated(
       padding: const EdgeInsets.all(16),
-      itemCount: sections.length,
+      itemCount: sections.length + 1,
       separatorBuilder: (_, _) => const SizedBox(height: 8),
       itemBuilder: (context, index) {
+        if (index == sections.length) {
+          return _settingsListCard(
+            icon: Icons.history_outlined,
+            title: 'History',
+            subtitle: 'View completed sessions and app activity.',
+            onTap: () => Navigator.of(context).pushNamed(AppRoutes.history),
+          );
+        }
+
         final section = sections[index];
         return _settingsListCard(
           icon: section.icon,
           title: section.title,
           subtitle: section.subtitle,
           onTap: () {
-            if (section == _SettingsSection.profile) {
-              Navigator.of(context).pushNamed(AppRoutes.profile);
-              return;
-            }
             setState(() {
               _activeSection = section;
             });
@@ -1117,12 +1117,6 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
       child: AppScaffold(
         title: activeSection?.title ?? 'User Settings',
         currentRoute: AppRoutes.settings,
-        onSelectedDrawerRouteTap: (route) {
-          if (route != AppRoutes.settings || _activeSection == null) return;
-          setState(() {
-            _activeSection = null;
-          });
-        },
         onBlockedBack: () {
           if (_activeSection == null) return;
           setState(() {

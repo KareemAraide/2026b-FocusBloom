@@ -13,6 +13,8 @@ import '../../../shared/avatar/avatar_shop_catalog.dart';
 import '../../../shared/data/history_service.dart';
 import '../../../shared/data/user_settings_service.dart';
 import '../../../shared/models/skin_package_selection_draft.dart';
+import '../../../shared/state/app_gold_store.dart';
+import '../../../shared/state/app_life_store.dart';
 import '../../../shared/state/app_settings_store.dart';
 import '../../settings/presentation/owned_skins_screen.dart';
 import '../data/profile_stats_service.dart';
@@ -99,8 +101,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
     return AppScaffold(
       title: 'Profile',
-      currentRoute: AppRoutes.settings,
-      popToRootOnBack: false,
+      currentRoute: AppRoutes.profile,
+      appBarActions: [
+        IconButton(
+          tooltip: 'User Settings',
+          onPressed: () => Navigator.of(context).pushNamed(AppRoutes.settings),
+          icon: const Icon(Icons.settings_outlined),
+        ),
+      ],
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.all(16),
@@ -132,6 +140,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       hasError: levelError,
                     ),
                     const SizedBox(height: 12),
+                    const _BalanceCard(),
+                    const SizedBox(height: 12),
                     _FocusTimeCard(value: focusTime),
                     const SizedBox(height: 12),
                     _OwnedSkinsCard(onOpen: _openOwnedSkins),
@@ -153,6 +163,118 @@ class _ProfileScreenState extends State<ProfileScreen> {
     if (hours == 0) return '${minutes}m focused';
     if (minutes == 0) return '${hours}h focused';
     return '${hours}h ${minutes}m focused';
+  }
+}
+
+class _BalanceCard extends StatelessWidget {
+  const _BalanceCard();
+
+  String _formatPrecise(double amount) {
+    final safeAmount = amount < 0 ? 0.0 : amount;
+    final fixed = safeAmount.toStringAsFixed(2);
+    final parts = fixed.split('.');
+    final groupedWhole = parts.first.replaceAllMapped(
+      RegExp(r'\B(?=(\d{3})+(?!\d))'),
+      (_) => ',',
+    );
+    final decimals = parts.length > 1 ? parts.last : '00';
+    if (decimals == '00') return groupedWhole;
+    return '$groupedWhole.$decimals';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    return AnimatedBuilder(
+      animation: Listenable.merge([
+        AppGoldStore.instance,
+        AppLifeStore.instance,
+      ]),
+      builder: (context, child) {
+        return Card(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            child: Row(
+              children: [
+                Expanded(
+                  child: _BalanceMetric(
+                    icon: Icons.favorite_rounded,
+                    iconColor: colorScheme.error,
+                    label: 'Life',
+                    value:
+                        '${_formatPrecise(AppLifeStore.instance.life)} / ${AppLifeStore.maxLife.toStringAsFixed(0)}',
+                  ),
+                ),
+                SizedBox(
+                  height: 46,
+                  child: VerticalDivider(color: colorScheme.outlineVariant),
+                ),
+                Expanded(
+                  child: _BalanceMetric(
+                    icon: Icons.monetization_on_outlined,
+                    iconColor: colorScheme.primary,
+                    label: 'Gold',
+                    value: _formatPrecise(AppGoldStore.instance.preciseGold),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _BalanceMetric extends StatelessWidget {
+  const _BalanceMetric({
+    required this.icon,
+    required this.iconColor,
+    required this.label,
+    required this.value,
+  });
+
+  final IconData icon;
+  final Color iconColor;
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Row(
+      children: [
+        Icon(icon, color: iconColor),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                label,
+                style: theme.textTheme.labelLarge?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 2),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  value,
+                  maxLines: 1,
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
   }
 }
 

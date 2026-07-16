@@ -27,7 +27,6 @@ enum _FriendsView { friends, pending, sharedSessions }
 class _FriendsScreenState extends State<FriendsScreen> {
   final _searchController = TextEditingController();
   _FriendsView _view = _FriendsView.friends;
-  FriendSearchResult? _searchResult;
   String? _searchMessage;
   bool _isSearching = false;
   String? _busyActionId;
@@ -44,13 +43,12 @@ class _FriendsScreenState extends State<FriendsScreen> {
     super.dispose();
   }
 
-  Future<void> _search() async {
+  Future<void> _addFriendByEmail() async {
     FocusScope.of(context).unfocus();
     final email = _searchController.text.trim();
     if (email.isEmpty) {
       setState(() {
-        _searchMessage = 'Enter an email to search.';
-        _searchResult = null;
+        _searchMessage = 'Enter an email to add a friend.';
       });
       return;
     }
@@ -60,7 +58,6 @@ class _FriendsScreenState extends State<FriendsScreen> {
       setState(() {
         _searchMessage =
             'Searching for friends requires an internet connection.';
-        _searchResult = null;
       });
       return;
     }
@@ -68,16 +65,46 @@ class _FriendsScreenState extends State<FriendsScreen> {
     setState(() {
       _isSearching = true;
       _searchMessage = null;
-      _searchResult = null;
     });
 
     try {
       final result = await FriendsService.instance.searchUserByEmail(email);
       if (!mounted) return;
+      if (result == null) {
+        const message = 'No FocusBloom user found with that email.';
+        setState(() {
+          _searchMessage = message;
+        });
+        _showMessage(message);
+        return;
+      }
+
+      final blockedMessage = switch (result.status) {
+        FriendRelationshipStatus.self =>
+          'You cannot send a request to yourself.',
+        FriendRelationshipStatus.friend => 'You are already friends.',
+        FriendRelationshipStatus.outgoingPending =>
+          'Friend request already sent.',
+        FriendRelationshipStatus.incomingPending =>
+          'This user already sent you a request.',
+        FriendRelationshipStatus.none => null,
+      };
+      if (blockedMessage != null) {
+        setState(() {
+          _searchMessage = blockedMessage;
+        });
+        _showMessage(blockedMessage);
+        return;
+      }
+
+      await FriendsService.instance.sendFriendRequest(result.user);
+      if (!mounted) return;
+      const message = 'Friend request sent.';
+      _searchController.clear();
       setState(() {
-        _searchResult = result;
-        _searchMessage = result == null ? 'No FocusBloom user found.' : null;
+        _searchMessage = message;
       });
+      _showMessage(message);
     } on FriendActionException catch (error) {
       if (!mounted) return;
       setState(() {
@@ -121,7 +148,6 @@ class _FriendsScreenState extends State<FriendsScreen> {
       await action();
       if (!mounted) return;
       setState(() {
-        _searchResult = null;
         _searchMessage = null;
       });
       _showMessage(successMessage);
@@ -147,14 +173,6 @@ class _FriendsScreenState extends State<FriendsScreen> {
     ScaffoldMessenger.of(
       context,
     ).showSnackBar(SnackBar(content: Text(message)));
-  }
-
-  Future<void> _sendRequest(FriendSearchResult result) async {
-    await _runAction(
-      id: 'send-${result.user.uid}',
-      action: () => FriendsService.instance.sendFriendRequest(result.user),
-      successMessage: 'Friend request sent.',
-    );
   }
 
   Future<void> _accept(FriendRequestItem request) async {
@@ -332,12 +350,11 @@ class _FriendsScreenState extends State<FriendsScreen> {
               child: TextField(
                 key: const Key('friends_search_field'),
                 controller: _searchController,
-                textInputAction: TextInputAction.search,
+                textInputAction: TextInputAction.send,
                 keyboardType: TextInputType.emailAddress,
                 autocorrect: false,
                 decoration: InputDecoration(
-                  hintText: 'Search by email',
-                  prefixIcon: const Icon(Icons.search),
+                  hintText: 'Friend email',
                   suffixIcon: _isSearching
                       ? const Padding(
                           padding: EdgeInsets.all(12),
@@ -348,14 +365,14 @@ class _FriendsScreenState extends State<FriendsScreen> {
                           ),
                         )
                       : IconButton(
-                          key: const Key('friends_search_button'),
-                          tooltip: 'Search',
-                          onPressed: _search,
-                          icon: const Icon(Icons.arrow_forward),
+                          key: const Key('friends_add_friend_button'),
+                          tooltip: 'Add friend',
+                          onPressed: _addFriendByEmail,
+                          icon: const Icon(Icons.person_add_alt_1_outlined),
                         ),
                   border: const OutlineInputBorder(),
                 ),
-                onSubmitted: (_) => _search(),
+                onSubmitted: (_) => _addFriendByEmail(),
               ),
             ),
             if (_searchMessage != null)
@@ -370,15 +387,6 @@ class _FriendsScreenState extends State<FriendsScreen> {
                       fontWeight: FontWeight.w600,
                     ),
                   ),
-                ),
-              ),
-            if (_searchResult != null)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-                child: _SearchResultTile(
-                  result: _searchResult!,
-                  isBusy: _busyActionId == 'send-${_searchResult!.user.uid}',
-                  onSendRequest: () => _sendRequest(_searchResult!),
                 ),
               ),
             Padding(
@@ -415,48 +423,6 @@ class _FriendsScreenState extends State<FriendsScreen> {
             ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-class _SearchResultTile extends StatelessWidget {
-  const _SearchResultTile({
-    required this.result,
-    required this.isBusy,
-    required this.onSendRequest,
-  });
-
-  final FriendSearchResult result;
-  final bool isBusy;
-  final VoidCallback onSendRequest;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final canSend = result.status == FriendRelationshipStatus.none;
-    return Card(
-      child: ListTile(
-        leading: CircleAvatar(child: Text(_initialFor(result.user.email))),
-        title: _EmailText(result.user.email),
-        subtitle: Text(result.status.label),
-        trailing: canSend
-            ? FilledButton.icon(
-                key: const Key('friends_send_request_button'),
-                onPressed: isBusy ? null : onSendRequest,
-                icon: isBusy
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.person_add_alt_1_outlined),
-                label: const Text('Add'),
-              )
-            : Icon(
-                _statusIcon(result.status),
-                color: theme.colorScheme.primary,
-              ),
       ),
     );
   }
@@ -502,6 +468,7 @@ class _FriendsViewSelector extends StatelessWidget {
                 return SizedBox(
                   width: double.infinity,
                   child: SegmentedButton<_FriendsView>(
+                    showSelectedIcon: false,
                     segments: [
                       ButtonSegment<_FriendsView>(
                         value: _FriendsView.friends,
@@ -1177,17 +1144,6 @@ String _initialFor(String email) {
   final trimmed = email.trim();
   if (trimmed.isEmpty) return '?';
   return trimmed[0].toUpperCase();
-}
-
-IconData _statusIcon(FriendRelationshipStatus status) {
-  return switch (status) {
-    FriendRelationshipStatus.self => Icons.account_circle_outlined,
-    FriendRelationshipStatus.none => Icons.person_add_alt_1_outlined,
-    FriendRelationshipStatus.friend => Icons.people_alt_outlined,
-    FriendRelationshipStatus.outgoingPending => Icons.schedule_send_outlined,
-    FriendRelationshipStatus.incomingPending =>
-      Icons.mark_email_unread_outlined,
-  };
 }
 
 String _formatDate(BuildContext context, DateTime value) {
