@@ -69,6 +69,50 @@ class FocusBloomApp extends StatelessWidget {
   preloadSelectedAvatarSkinPackage;
   final Future<bool> Function()? shouldResumeStrictTimerSession;
 
+  Route<dynamic>? _generateRoute(RouteSettings routeSettings) {
+    WidgetBuilder? builder;
+    switch (routeSettings.name) {
+      case AppRoutes.home:
+        builder = (_) => const HomeScreen();
+      case AppRoutes.calendar:
+        builder = (_) => const CalendarScreen();
+      case AppRoutes.shop:
+        builder = (_) => const ShopScreen();
+      case AppRoutes.history:
+        builder = (_) => const HistoryScreen();
+      case AppRoutes.friends:
+        builder = (_) => const FriendsScreen();
+      case AppRoutes.profile:
+        builder = (_) => const ProfileScreen();
+      case AppRoutes.settings:
+        builder = (_) => const UserSettingsScreen();
+      case AppRoutes.signUp:
+        builder = (_) => const SignUpScreen();
+      case AppRoutes.aiPlanner:
+        builder = (_) => const AiPlannerChatScreen();
+      case AppRoutes.timer:
+        final launchRequest = routeSettings.arguments is TimerLaunchRequest
+            ? routeSettings.arguments as TimerLaunchRequest
+            : null;
+        builder = (_) => TimerScreen(launchRequest: launchRequest);
+      default:
+        return null;
+    }
+
+    if (routeSettings.arguments == AppRouteTransition.none) {
+      return PageRouteBuilder<void>(
+        settings: routeSettings,
+        pageBuilder: (context, animation, secondaryAnimation) {
+          return builder!(context);
+        },
+        transitionDuration: Duration.zero,
+        reverseTransitionDuration: Duration.zero,
+      );
+    }
+
+    return MaterialPageRoute<void>(settings: routeSettings, builder: builder);
+  }
+
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
@@ -91,29 +135,7 @@ class FocusBloomApp extends StatelessWidget {
             ),
             useMaterial3: true,
           ),
-          routes: {
-            AppRoutes.home: (_) => const HomeScreen(),
-            AppRoutes.calendar: (_) => const CalendarScreen(),
-            AppRoutes.shop: (_) => const ShopScreen(),
-            AppRoutes.history: (_) => const HistoryScreen(),
-            AppRoutes.friends: (_) => const FriendsScreen(),
-            AppRoutes.profile: (_) => const ProfileScreen(),
-            AppRoutes.settings: (_) => const UserSettingsScreen(),
-            AppRoutes.signUp: (_) => const SignUpScreen(),
-            AppRoutes.aiPlanner: (_) => const AiPlannerChatScreen(),
-          },
-          onGenerateRoute: (settings) {
-            if (settings.name == AppRoutes.timer) {
-              final launchRequest = settings.arguments is TimerLaunchRequest
-                  ? settings.arguments as TimerLaunchRequest
-                  : null;
-              return MaterialPageRoute<void>(
-                settings: settings,
-                builder: (_) => TimerScreen(launchRequest: launchRequest),
-              );
-            }
-            return null;
-          },
+          onGenerateRoute: _generateRoute,
           navigatorObservers: [appRouteObserver],
           home: AuthSessionGate(
             authStateChanges:

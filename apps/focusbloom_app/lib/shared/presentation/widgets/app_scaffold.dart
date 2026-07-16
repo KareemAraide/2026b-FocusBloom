@@ -84,10 +84,19 @@ class AppScaffold extends StatelessWidget {
   void _openPrimaryRoute(BuildContext context, String route) {
     if (route == currentRoute) return;
     final navigator = Navigator.of(context);
-    navigator.popUntil((entry) => entry.isFirst);
-    if (route != AppRoutes.home) {
-      navigator.pushNamed(route);
+    if (route == AppRoutes.home) {
+      navigator.pushNamedAndRemoveUntil(
+        AppRoutes.home,
+        (_) => false,
+        arguments: AppRouteTransition.none,
+      );
+      return;
     }
+    if (currentRoute == AppRoutes.home) {
+      navigator.pushNamed(route, arguments: AppRouteTransition.none);
+      return;
+    }
+    navigator.pushReplacementNamed(route, arguments: AppRouteTransition.none);
   }
 
   @override
