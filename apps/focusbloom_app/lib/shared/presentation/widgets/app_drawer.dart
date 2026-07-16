@@ -38,14 +38,9 @@ class AppDrawer extends StatelessWidget {
         label: 'Shop',
       ),
       const _DrawerItem(
-        route: AppRoutes.history,
-        icon: Icons.history_outlined,
-        label: 'History',
-      ),
-      const _DrawerItem(
-        route: AppRoutes.settings,
-        icon: Icons.settings_outlined,
-        label: 'User Settings',
+        route: AppRoutes.profile,
+        icon: Icons.person_outline,
+        label: 'Profile',
       ),
     ];
 

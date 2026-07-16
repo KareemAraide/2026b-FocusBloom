@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 import '../../../shared/data/category_service.dart';
+import '../../../shared/data/cached_realtime_stream.dart';
 import '../../../shared/data/history_service.dart';
 import '../../../shared/data/task_notification_service.dart';
 import '../../../shared/models/focus_task.dart';
@@ -45,6 +46,9 @@ class SharedSessionInviteService {
 
   String? get _email => FirebaseAuth.instance.currentUser?.email?.trim();
 
+  String? _invitesStreamUid;
+  CachedRealtimeStream<List<SharedSessionInvite>>? _invitesStreamCache;
+
   Stream<List<SharedSessionInvite>> watchInvites() {
     final uid = _uid;
     if (uid == null || uid.isEmpty) {
@@ -52,6 +56,17 @@ class SharedSessionInviteService {
         const <SharedSessionInvite>[],
       );
     }
+    if (_invitesStreamUid != uid) {
+      _invitesStreamCache?.dispose();
+      _invitesStreamUid = uid;
+      _invitesStreamCache = CachedRealtimeStream<List<SharedSessionInvite>>(
+        () => _watchInvitesForUid(uid),
+      );
+    }
+    return _invitesStreamCache!.stream;
+  }
+
+  Stream<List<SharedSessionInvite>> _watchInvitesForUid(String uid) {
     return _invites.where('participantIds', arrayContains: uid).snapshots().map(
       (snapshot) {
         final invites = snapshot.docs

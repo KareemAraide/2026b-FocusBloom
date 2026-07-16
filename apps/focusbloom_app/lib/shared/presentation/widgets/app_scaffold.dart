@@ -4,7 +4,6 @@ import '../../navigation/app_routes.dart';
 import '../../state/app_connectivity_store.dart';
 import '../../state/app_gold_store.dart';
 import '../../state/app_life_store.dart';
-import 'app_drawer.dart';
 
 class AppScaffold extends StatelessWidget {
   const AppScaffold({
@@ -18,7 +17,7 @@ class AppScaffold extends StatelessWidget {
     this.lockNavigationMessage =
         'Stop the active timer before leaving this page.',
     this.onBlockedBack,
-    this.onSelectedDrawerRouteTap,
+    this.appBarActions = const <Widget>[],
   });
 
   final String title;
@@ -29,9 +28,9 @@ class AppScaffold extends StatelessWidget {
   final bool lockNavigation;
   final String lockNavigationMessage;
   final VoidCallback? onBlockedBack;
-  final ValueChanged<String>? onSelectedDrawerRouteTap;
+  final List<Widget> appBarActions;
 
-  String _formatGold(int amount) {
+  String _formatGroupedInt(int amount) {
     final isNegative = amount < 0;
     final digits = amount.abs().toString();
     final grouped = digits.replaceAllMapped(
@@ -41,37 +40,41 @@ class AppScaffold extends StatelessWidget {
     return isNegative ? '-$grouped' : grouped;
   }
 
-  void _handleSelectedDrawerRouteTap(BuildContext context, String route) {
-    final customHandler = onSelectedDrawerRouteTap;
-    if (customHandler != null) {
-      customHandler(route);
-      return;
+  String _formatCompactBalance(int amount) {
+    final isNegative = amount < 0;
+    final absolute = amount.abs();
+    String formatted;
+    if (absolute >= 1000000000) {
+      formatted = '${absolute ~/ 1000000000}B';
+    } else if (absolute >= 1000000) {
+      formatted = '${absolute ~/ 1000000}M';
+    } else if (absolute >= 10000) {
+      final tenths = absolute ~/ 100;
+      formatted = '${tenths ~/ 10}.${tenths % 10}K';
+    } else {
+      formatted = _formatGroupedInt(absolute);
     }
-
-    final isNestedSettingsPage =
-        route == AppRoutes.settings &&
-        currentRoute == AppRoutes.settings &&
-        !popToRootOnBack;
-    if (!isNestedSettingsPage) return;
-
-    Navigator.of(context).popUntil((route) => route.isFirst);
-    Navigator.of(context).pushNamed(AppRoutes.settings);
+    return isNegative ? '-$formatted' : formatted;
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isHome = currentRoute == AppRoutes.home;
+    final showEconomyChip =
+        currentRoute == AppRoutes.home || currentRoute == AppRoutes.shop;
 
     Widget economyChip({required int life, required int gold}) {
       final colorScheme = theme.colorScheme;
       return Padding(
         padding: const EdgeInsets.only(right: 8),
         child: Tooltip(
-          message: 'Life and gold',
+          message:
+              'Life: ${_formatGroupedInt(life)}\n'
+              'Gold: ${_formatGroupedInt(gold)}',
           child: ConstrainedBox(
             constraints: BoxConstraints(
-              maxWidth: MediaQuery.sizeOf(context).width * 0.48,
+              maxWidth: MediaQuery.sizeOf(context).width * 0.36,
             ),
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
@@ -93,7 +96,7 @@ class AppScaffold extends StatelessWidget {
                     ),
                     const SizedBox(width: 4),
                     Text(
-                      life.toString(),
+                      _formatCompactBalance(life),
                       style: theme.textTheme.labelLarge?.copyWith(
                         fontWeight: FontWeight.w800,
                       ),
@@ -116,7 +119,7 @@ class AppScaffold extends StatelessWidget {
                     ),
                     const SizedBox(width: 4),
                     Text(
-                      _formatGold(gold),
+                      _formatCompactBalance(gold),
                       style: theme.textTheme.labelLarge?.copyWith(
                         fontWeight: FontWeight.w800,
                       ),
@@ -181,28 +184,22 @@ class AppScaffold extends StatelessWidget {
                 return offlineChip();
               },
             ),
-            AnimatedBuilder(
-              animation: Listenable.merge([
-                AppGoldStore.instance,
-                AppLifeStore.instance,
-              ]),
-              builder: (context, child) {
-                return economyChip(
-                  life: AppLifeStore.instance.displayLife,
-                  gold: goldAmount ?? AppGoldStore.instance.displayGold,
-                );
-              },
-            ),
-          ],
-        ),
-        drawer: lockNavigation
-            ? null
-            : AppDrawer(
-                currentRoute: currentRoute,
-                onSelectedRouteTap: (route) {
-                  _handleSelectedDrawerRouteTap(context, route);
+            if (showEconomyChip)
+              AnimatedBuilder(
+                animation: Listenable.merge([
+                  AppGoldStore.instance,
+                  AppLifeStore.instance,
+                ]),
+                builder: (context, child) {
+                  return economyChip(
+                    life: AppLifeStore.instance.displayLife,
+                    gold: goldAmount ?? AppGoldStore.instance.displayGold,
+                  );
                 },
               ),
+            ...appBarActions,
+          ],
+        ),
         body: body,
       ),
     );

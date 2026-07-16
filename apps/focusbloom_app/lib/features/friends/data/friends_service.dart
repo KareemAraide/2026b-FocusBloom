@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
+import '../../../shared/data/cached_realtime_stream.dart';
 import '../models/friend_models.dart';
 
 class FriendActionException implements Exception {
@@ -27,6 +28,11 @@ class FriendsService {
       FirebaseFirestore.instance.collection('friendRequests');
 
   String? get _uid => FirebaseAuth.instance.currentUser?.uid;
+
+  String? _friendsStreamUid;
+  CachedRealtimeStream<List<FriendListItem>>? _friendsStreamCache;
+  String? _pendingRequestsStreamUid;
+  CachedRealtimeStream<List<FriendRequestItem>>? _pendingRequestsStreamCache;
 
   String? get _email => FirebaseAuth.instance.currentUser?.email?.trim();
 
@@ -61,6 +67,17 @@ class FriendsService {
     if (uid == null || uid.isEmpty) {
       return Stream<List<FriendListItem>>.value(const <FriendListItem>[]);
     }
+    if (_friendsStreamUid != uid) {
+      _friendsStreamCache?.dispose();
+      _friendsStreamUid = uid;
+      _friendsStreamCache = CachedRealtimeStream<List<FriendListItem>>(
+        () => _watchFriendsForUid(uid),
+      );
+    }
+    return _friendsStreamCache!.stream;
+  }
+
+  Stream<List<FriendListItem>> _watchFriendsForUid(String uid) {
     return _users.doc(uid).collection('friends').snapshots().map((snapshot) {
       final friends = snapshot.docs
           .where((doc) => doc.data()['status'] == 'confirmed')
@@ -75,6 +92,18 @@ class FriendsService {
     if (uid == null || uid.isEmpty) {
       return Stream<List<FriendRequestItem>>.value(const <FriendRequestItem>[]);
     }
+    if (_pendingRequestsStreamUid != uid) {
+      _pendingRequestsStreamCache?.dispose();
+      _pendingRequestsStreamUid = uid;
+      _pendingRequestsStreamCache =
+          CachedRealtimeStream<List<FriendRequestItem>>(
+            () => _watchPendingRequestsForUid(uid),
+          );
+    }
+    return _pendingRequestsStreamCache!.stream;
+  }
+
+  Stream<List<FriendRequestItem>> _watchPendingRequestsForUid(String uid) {
     return _requests
         .where('participantIds', arrayContains: uid)
         .snapshots()
