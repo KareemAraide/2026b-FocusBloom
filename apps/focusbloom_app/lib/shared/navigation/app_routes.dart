@@ -10,5 +10,3 @@ class AppRoutes {
   static const String aiPlanner = '/ai-planner';
   static const String friends = '/friends';
 }
-
-enum AppRouteTransition { none }
