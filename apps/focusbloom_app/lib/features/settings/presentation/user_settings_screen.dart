@@ -1064,13 +1064,13 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
   Widget _buildSectionIndex() {
     const sections = <_SettingsSection>[
       _SettingsSection.account,
-      _SettingsSection.focusMode,
       _SettingsSection.appearance,
+      _SettingsSection.focusMode,
       _SettingsSection.timerDefaults,
       _SettingsSection.taskDefaults,
-      _SettingsSection.historyDefaults,
-      _SettingsSection.aiDefaults,
       _SettingsSection.homeFeedDefaults,
+      _SettingsSection.aiDefaults,
+      _SettingsSection.historyDefaults,
     ];
 
     return ListView.separated(
@@ -1078,7 +1078,7 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
       itemCount: sections.length + 1,
       separatorBuilder: (_, _) => const SizedBox(height: 8),
       itemBuilder: (context, index) {
-        if (index == 0) {
+        if (index == sections.length) {
           return _settingsListCard(
             icon: Icons.history_outlined,
             title: 'History',
@@ -1087,7 +1087,7 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
           );
         }
 
-        final section = sections[index - 1];
+        final section = sections[index];
         return _settingsListCard(
           icon: section.icon,
           title: section.title,
