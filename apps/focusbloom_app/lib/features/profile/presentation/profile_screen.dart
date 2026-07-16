@@ -99,8 +99,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
     return AppScaffold(
       title: 'Profile',
-      currentRoute: AppRoutes.settings,
-      popToRootOnBack: false,
+      currentRoute: AppRoutes.profile,
+      appBarActions: [
+        IconButton(
+          tooltip: 'User Settings',
+          onPressed: () => Navigator.of(context).pushNamed(AppRoutes.settings),
+          icon: const Icon(Icons.settings_outlined),
+        ),
+      ],
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.all(16),

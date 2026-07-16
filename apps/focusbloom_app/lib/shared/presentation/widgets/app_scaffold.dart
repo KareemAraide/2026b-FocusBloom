@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
 
+import '../../../features/friends/data/friends_service.dart';
+import '../../../features/shared_sessions/data/shared_session_invite_service.dart';
 import '../../navigation/app_routes.dart';
 import '../../state/app_connectivity_store.dart';
 import '../../state/app_gold_store.dart';
 import '../../state/app_life_store.dart';
-import 'app_drawer.dart';
 
 class AppScaffold extends StatelessWidget {
   const AppScaffold({
@@ -18,7 +19,7 @@ class AppScaffold extends StatelessWidget {
     this.lockNavigationMessage =
         'Stop the active timer before leaving this page.',
     this.onBlockedBack,
-    this.onSelectedDrawerRouteTap,
+    this.appBarActions = const <Widget>[],
   });
 
   final String title;
@@ -29,7 +30,40 @@ class AppScaffold extends StatelessWidget {
   final bool lockNavigation;
   final String lockNavigationMessage;
   final VoidCallback? onBlockedBack;
-  final ValueChanged<String>? onSelectedDrawerRouteTap;
+  final List<Widget> appBarActions;
+
+  static const List<_PrimaryNavigationItem> _primaryNavigationItems = [
+    _PrimaryNavigationItem(
+      route: AppRoutes.home,
+      icon: Icons.home_outlined,
+      selectedIcon: Icons.home_rounded,
+      label: 'Home',
+    ),
+    _PrimaryNavigationItem(
+      route: AppRoutes.calendar,
+      icon: Icons.calendar_month_outlined,
+      selectedIcon: Icons.calendar_month_rounded,
+      label: 'Calendar',
+    ),
+    _PrimaryNavigationItem(
+      route: AppRoutes.friends,
+      icon: Icons.people_outlined,
+      selectedIcon: Icons.people_rounded,
+      label: 'Friends',
+    ),
+    _PrimaryNavigationItem(
+      route: AppRoutes.shop,
+      icon: Icons.shopping_bag_outlined,
+      selectedIcon: Icons.shopping_bag_rounded,
+      label: 'Shop',
+    ),
+    _PrimaryNavigationItem(
+      route: AppRoutes.profile,
+      icon: Icons.person_outline,
+      selectedIcon: Icons.person,
+      label: 'Profile',
+    ),
+  ];
 
   String _formatGold(int amount) {
     final isNegative = amount < 0;
@@ -41,27 +75,30 @@ class AppScaffold extends StatelessWidget {
     return isNegative ? '-$grouped' : grouped;
   }
 
-  void _handleSelectedDrawerRouteTap(BuildContext context, String route) {
-    final customHandler = onSelectedDrawerRouteTap;
-    if (customHandler != null) {
-      customHandler(route);
-      return;
+  int _selectedPrimaryNavigationIndex() {
+    return _primaryNavigationItems.indexWhere(
+      (item) => item.route == currentRoute,
+    );
+  }
+
+  void _openPrimaryRoute(BuildContext context, String route) {
+    if (route == currentRoute) return;
+    final navigator = Navigator.of(context);
+    navigator.popUntil((entry) => entry.isFirst);
+    if (route != AppRoutes.home) {
+      navigator.pushNamed(route);
     }
-
-    final isNestedSettingsPage =
-        route == AppRoutes.settings &&
-        currentRoute == AppRoutes.settings &&
-        !popToRootOnBack;
-    if (!isNestedSettingsPage) return;
-
-    Navigator.of(context).popUntil((route) => route.isFirst);
-    Navigator.of(context).pushNamed(AppRoutes.settings);
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isHome = currentRoute == AppRoutes.home;
+    final selectedNavigationIndex = _selectedPrimaryNavigationIndex();
+    final showPrimaryNavigation =
+        !lockNavigation && selectedNavigationIndex >= 0;
+    final showEconomyChip =
+        currentRoute == AppRoutes.home || currentRoute == AppRoutes.shop;
 
     Widget economyChip({required int life, required int gold}) {
       final colorScheme = theme.colorScheme;
@@ -181,30 +218,89 @@ class AppScaffold extends StatelessWidget {
                 return offlineChip();
               },
             ),
-            AnimatedBuilder(
-              animation: Listenable.merge([
-                AppGoldStore.instance,
-                AppLifeStore.instance,
-              ]),
-              builder: (context, child) {
-                return economyChip(
-                  life: AppLifeStore.instance.displayLife,
-                  gold: goldAmount ?? AppGoldStore.instance.displayGold,
-                );
-              },
-            ),
-          ],
-        ),
-        drawer: lockNavigation
-            ? null
-            : AppDrawer(
-                currentRoute: currentRoute,
-                onSelectedRouteTap: (route) {
-                  _handleSelectedDrawerRouteTap(context, route);
+            if (showEconomyChip)
+              AnimatedBuilder(
+                animation: Listenable.merge([
+                  AppGoldStore.instance,
+                  AppLifeStore.instance,
+                ]),
+                builder: (context, child) {
+                  return economyChip(
+                    life: AppLifeStore.instance.displayLife,
+                    gold: goldAmount ?? AppGoldStore.instance.displayGold,
+                  );
                 },
               ),
+            ...appBarActions,
+          ],
+        ),
         body: body,
+        bottomNavigationBar: showPrimaryNavigation
+            ? NavigationBar(
+                selectedIndex: selectedNavigationIndex,
+                onDestinationSelected: (index) {
+                  _openPrimaryRoute(
+                    context,
+                    _primaryNavigationItems[index].route,
+                  );
+                },
+                destinations: [
+                  for (final item in _primaryNavigationItems)
+                    NavigationDestination(
+                      icon: item.route == AppRoutes.friends
+                          ? _FriendsPendingIndicator(child: Icon(item.icon))
+                          : Icon(item.icon),
+                      selectedIcon: item.route == AppRoutes.friends
+                          ? _FriendsPendingIndicator(
+                              child: Icon(item.selectedIcon),
+                            )
+                          : Icon(item.selectedIcon),
+                      label: item.label,
+                    ),
+                ],
+              )
+            : null,
       ),
+    );
+  }
+}
+
+class _PrimaryNavigationItem {
+  const _PrimaryNavigationItem({
+    required this.route,
+    required this.icon,
+    required this.selectedIcon,
+    required this.label,
+  });
+
+  final String route;
+  final IconData icon;
+  final IconData selectedIcon;
+  final String label;
+}
+
+class _FriendsPendingIndicator extends StatelessWidget {
+  const _FriendsPendingIndicator({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<int>(
+      stream: FriendsService.instance.watchIncomingFriendRequestCount(),
+      builder: (context, friendSnapshot) {
+        return StreamBuilder<int>(
+          stream: SharedSessionInviteService.instance
+              .watchIncomingPendingInviteCount(),
+          builder: (context, sessionSnapshot) {
+            final hasPending =
+                (friendSnapshot.data ?? 0) > 0 ||
+                (sessionSnapshot.data ?? 0) > 0;
+            if (!hasPending) return child;
+            return Badge(smallSize: 9, child: child);
+          },
+        );
+      },
     );
   }
 }
