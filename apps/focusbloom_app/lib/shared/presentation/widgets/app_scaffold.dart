@@ -153,7 +153,7 @@ class AppScaffold extends StatelessWidget {
       },
       child: Scaffold(
         appBar: AppBar(
-          centerTitle: true,
+          centerTitle: !showEconomyChip,
           title: Text(title),
           actions: [
             AnimatedBuilder(
