@@ -91,58 +91,13 @@ class FriendsService {
   }
 
   Stream<List<FriendListItem>> _watchFriendsForUid(String uid) {
-    late final StreamSubscription<QuerySnapshot<Map<String, dynamic>>>
-    friendDocsSubscription;
-    late final StreamSubscription<QuerySnapshot<Map<String, dynamic>>>
-    acceptedRequestsSubscription;
-    final controller = StreamController<List<FriendListItem>>();
-    var friendDocs = const <FriendListItem>[];
-    var acceptedRequestFriends = const <FriendListItem>[];
-
-    void emitFriends() {
-      final friendsByUid = <String, FriendListItem>{};
-      for (final friend in acceptedRequestFriends) {
-        friendsByUid[friend.uid] = friend;
-      }
-      for (final friend in friendDocs) {
-        friendsByUid[friend.uid] = friend;
-      }
-      final friends = friendsByUid.values.toList(growable: false)
-        ..sort((a, b) => a.email.compareTo(b.email));
-      if (!controller.isClosed) controller.add(friends);
-    }
-
-    controller.onListen = () {
-      friendDocsSubscription = _users
-          .doc(uid)
-          .collection('friends')
-          .snapshots()
-          .listen((snapshot) {
-            friendDocs = snapshot.docs
-                .where((doc) => doc.data()['status'] == 'confirmed')
-                .map(FriendListItem.fromDoc)
-                .toList(growable: false);
-            emitFriends();
-          }, onError: controller.addError);
-      acceptedRequestsSubscription = _requests
-          .where('participantIds', arrayContains: uid)
-          .snapshots()
-          .listen((snapshot) {
-            acceptedRequestFriends = snapshot.docs
-                .where((doc) => doc.data()['status'] == 'accepted')
-                .map((doc) => _friendFromAcceptedRequest(doc, uid))
-                .whereType<FriendListItem>()
-                .toList(growable: false);
-            emitFriends();
-          }, onError: controller.addError);
-    };
-
-    controller.onCancel = () async {
-      await friendDocsSubscription.cancel();
-      await acceptedRequestsSubscription.cancel();
-    };
-
-    return controller.stream;
+    return _users.doc(uid).collection('friends').snapshots().map((snapshot) {
+      final friends = snapshot.docs
+          .where((doc) => doc.data()['status'] == 'confirmed')
+          .map(FriendListItem.fromDoc)
+          .toList(growable: false);
+      return friends..sort((a, b) => a.email.compareTo(b.email));
+    });
   }
 
   Stream<List<FriendRequestItem>> watchPendingRequests() {
@@ -469,42 +424,5 @@ class FriendsService {
       return FriendRelationshipStatus.friend;
     }
     return friendDocStatus;
-  }
-
-  FriendListItem? _friendFromAcceptedRequest(
-    QueryDocumentSnapshot<Map<String, dynamic>> doc,
-    String currentUid,
-  ) {
-    final data = doc.data();
-    final senderUid = (data['senderUid'] as String?)?.trim() ?? '';
-    final receiverUid = (data['receiverUid'] as String?)?.trim() ?? '';
-    final isSender = senderUid == currentUid;
-    final otherUid = isSender ? receiverUid : senderUid;
-    if (otherUid.isEmpty) return null;
-    final otherEmail = isSender
-        ? (data['receiverEmail'] as String?)?.trim()
-        : (data['senderEmail'] as String?)?.trim();
-    final otherDisplayName = isSender
-        ? (data['receiverDisplayName'] as String?)?.trim()
-        : (data['senderDisplayName'] as String?)?.trim();
-    final otherSkinPackageId = isSender
-        ? (data['receiverSkinPackageId'] as String?)?.trim()
-        : (data['senderSkinPackageId'] as String?)?.trim();
-    final acceptedAt = (data['acceptedAt'] as Timestamp?)?.toDate();
-    final updatedAt = (data['updatedAt'] as Timestamp?)?.toDate();
-    final createdAt = (data['createdAt'] as Timestamp?)?.toDate();
-    return FriendListItem(
-      uid: otherUid,
-      email: otherEmail == null || otherEmail.isEmpty
-          ? 'FocusBloom user'
-          : otherEmail,
-      displayName: otherDisplayName == null || otherDisplayName.isEmpty
-          ? null
-          : otherDisplayName,
-      skinPackageId: otherSkinPackageId == null || otherSkinPackageId.isEmpty
-          ? null
-          : otherSkinPackageId,
-      sinceAt: acceptedAt ?? updatedAt ?? createdAt ?? DateTime.now(),
-    );
   }
 }
