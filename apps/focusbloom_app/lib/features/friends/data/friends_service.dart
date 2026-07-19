@@ -3,7 +3,10 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
+import '../../../shared/avatar/avatar_asset_catalog.dart';
 import '../../../shared/data/cached_realtime_stream.dart';
+import '../../../shared/state/app_settings_store.dart';
+import 'friend_profile_service.dart';
 import '../models/friend_models.dart';
 
 class FriendActionException implements Exception {
@@ -43,6 +46,12 @@ class FriendsService {
     return name == null || name.isEmpty ? null : name;
   }
 
+  String get _selectedSkinPackageId {
+    return AvatarAssetCatalog.normalizedSkinPackageId(
+      AppSettingsStore.instance.settings.selectedSkinPackageId,
+    );
+  }
+
   String _requestIdFor(String firstUid, String secondUid) {
     final ids = <String>[firstUid, secondUid]..sort();
     return '${ids.first}_between_${ids.last}';
@@ -58,10 +67,12 @@ class FriendsService {
       'email': email,
       'emailLower': normalizeFriendEmail(email),
       'displayName': ?displayName,
+      'selectedSkinPackageId': _selectedSkinPackageId,
       'updatedAt': FieldValue.serverTimestamp(),
     };
     await _users.doc(uid).set(publicProfile, SetOptions(merge: true));
     await _publicProfiles.doc(uid).set(publicProfile, SetOptions(merge: true));
+    await FriendProfileService.instance.syncCurrentUserProfile();
   }
 
   Stream<List<FriendListItem>> watchFriends() {
@@ -256,10 +267,13 @@ class FriendsService {
         'senderUid': currentUid,
         'senderEmail': currentEmail,
         'senderDisplayName': ?currentDisplayName,
+        'senderSkinPackageId': _selectedSkinPackageId,
         'receiverUid': target.uid,
         'receiverEmail': targetEmail,
         if (target.displayName?.trim().isNotEmpty == true)
           'receiverDisplayName': target.displayName!.trim(),
+        if (target.skinPackageId?.trim().isNotEmpty == true)
+          'receiverSkinPackageId': target.skinPackageId!.trim(),
         'participantIds': <String>[currentUid, target.uid],
         'status': 'pending',
         'createdAt': FieldValue.serverTimestamp(),
@@ -271,6 +285,8 @@ class FriendsService {
         'emailLower': normalizeFriendEmail(targetEmail),
         if (target.displayName?.trim().isNotEmpty == true)
           'displayName': target.displayName!.trim(),
+        if (target.skinPackageId?.trim().isNotEmpty == true)
+          'selectedSkinPackageId': target.skinPackageId!.trim(),
         'status': 'requested',
         'updatedAt': FieldValue.serverTimestamp(),
       }, SetOptions(merge: true));
@@ -279,6 +295,7 @@ class FriendsService {
         'email': currentEmail,
         'emailLower': normalizeFriendEmail(currentEmail),
         'displayName': ?currentDisplayName,
+        'selectedSkinPackageId': _selectedSkinPackageId,
         'status': 'incoming',
         'updatedAt': FieldValue.serverTimestamp(),
       }, SetOptions(merge: true));
@@ -303,6 +320,14 @@ class FriendsService {
       final senderEmail =
           (data['senderEmail'] as String?)?.trim() ?? 'FocusBloom user';
       final senderDisplayName = (data['senderDisplayName'] as String?)?.trim();
+      final senderSkinPackageId = (data['senderSkinPackageId'] as String?)
+          ?.trim();
+      final receiverEmail =
+          (data['receiverEmail'] as String?)?.trim() ?? _requireEmail();
+      final receiverDisplayName = (data['receiverDisplayName'] as String?)
+          ?.trim();
+      final receiverSkinPackageId = (data['receiverSkinPackageId'] as String?)
+          ?.trim();
       transaction.set(
         _users.doc(currentUid).collection('friends').doc(senderUid),
         {
@@ -311,6 +336,24 @@ class FriendsService {
           'emailLower': normalizeFriendEmail(senderEmail),
           if (senderDisplayName != null && senderDisplayName.isNotEmpty)
             'displayName': senderDisplayName,
+          if (senderSkinPackageId != null && senderSkinPackageId.isNotEmpty)
+            'selectedSkinPackageId': senderSkinPackageId,
+          'status': 'confirmed',
+          'sinceAt': FieldValue.serverTimestamp(),
+          'updatedAt': FieldValue.serverTimestamp(),
+        },
+        SetOptions(merge: true),
+      );
+      transaction.set(
+        _users.doc(senderUid).collection('friends').doc(currentUid),
+        {
+          'uid': currentUid,
+          'email': receiverEmail,
+          'emailLower': normalizeFriendEmail(receiverEmail),
+          if (receiverDisplayName != null && receiverDisplayName.isNotEmpty)
+            'displayName': receiverDisplayName,
+          if (receiverSkinPackageId != null && receiverSkinPackageId.isNotEmpty)
+            'selectedSkinPackageId': receiverSkinPackageId,
           'status': 'confirmed',
           'sinceAt': FieldValue.serverTimestamp(),
           'updatedAt': FieldValue.serverTimestamp(),
@@ -444,6 +487,9 @@ class FriendsService {
     final otherDisplayName = isSender
         ? (data['receiverDisplayName'] as String?)?.trim()
         : (data['senderDisplayName'] as String?)?.trim();
+    final otherSkinPackageId = isSender
+        ? (data['receiverSkinPackageId'] as String?)?.trim()
+        : (data['senderSkinPackageId'] as String?)?.trim();
     final acceptedAt = (data['acceptedAt'] as Timestamp?)?.toDate();
     final updatedAt = (data['updatedAt'] as Timestamp?)?.toDate();
     final createdAt = (data['createdAt'] as Timestamp?)?.toDate();
@@ -455,6 +501,9 @@ class FriendsService {
       displayName: otherDisplayName == null || otherDisplayName.isEmpty
           ? null
           : otherDisplayName,
+      skinPackageId: otherSkinPackageId == null || otherSkinPackageId.isEmpty
+          ? null
+          : otherSkinPackageId,
       sinceAt: acceptedAt ?? updatedAt ?? createdAt ?? DateTime.now(),
     );
   }

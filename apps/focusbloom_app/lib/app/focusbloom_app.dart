@@ -9,6 +9,8 @@ import '../features/auth/presentation/sign_up_screen.dart';
 import '../features/ai_planner/presentation/ai_planner_chat_screen.dart';
 import '../features/calendar/presentation/calendar_screen.dart';
 import '../features/friends/presentation/friends_screen.dart';
+import '../features/friends/presentation/friend_detail_screen.dart';
+import '../features/friends/models/friend_models.dart';
 import '../features/history/presentation/history_screen.dart';
 import '../features/home/presentation/home_screen.dart';
 import '../features/notifications/presentation/notifications_screen.dart';
@@ -25,6 +27,7 @@ import '../shared/models/app_settings.dart';
 import '../shared/models/timer_launch_request.dart';
 import '../shared/navigation/app_route_observer.dart';
 import '../shared/navigation/app_routes.dart';
+import '../shared/navigation/main_navigation_shell.dart';
 import '../shared/platform/focus_mode_platform_service.dart';
 import '../shared/state/app_connectivity_store.dart';
 import '../shared/state/app_gold_store.dart';
@@ -83,6 +86,12 @@ class FocusBloomApp extends StatelessWidget {
         builder = (_) => const HistoryScreen();
       case AppRoutes.friends:
         builder = (_) => const FriendsScreen();
+      case AppRoutes.friendDetail:
+        final friend = routeSettings.arguments is FriendListItem
+            ? routeSettings.arguments as FriendListItem
+            : null;
+        if (friend == null) return null;
+        builder = (_) => FriendDetailScreen(friend: friend);
       case AppRoutes.notifications:
         builder = (_) => const NotificationsScreen();
       case AppRoutes.profile:
@@ -132,7 +141,7 @@ class FocusBloomApp extends StatelessWidget {
           home: AuthSessionGate(
             authStateChanges:
                 authStateChanges ?? FirebaseAuth.instance.authStateChanges(),
-            signedInHome: signedInHome ?? const HomeScreen(),
+            signedInHome: signedInHome ?? const MainNavigationShell(),
             currentUserGetter:
                 currentUserGetter ?? (() => FirebaseAuth.instance.currentUser),
             sessionValidator: sessionValidator,

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
+import '../../features/friends/data/friend_profile_service.dart';
 import '../models/app_settings.dart';
 import '../models/history_event.dart';
 import '../state/app_connectivity_store.dart';
@@ -45,6 +46,7 @@ class UserSettingsService {
         final loaded = AppSettings.fromFirestoreMap(snapshot.data());
         AppSettingsStore.instance.setSettings(loaded);
       }
+      await FriendProfileService.instance.syncCurrentUserProfile();
       startSync(uid);
     } catch (_) {
       if (AppConnectivityStore.instance.isOnline) {
@@ -92,6 +94,7 @@ class UserSettingsService {
       ...settings.toFirestoreMap(),
       'updatedAt': FieldValue.serverTimestamp(),
     }, SetOptions(merge: true));
+    await FriendProfileService.instance.syncCurrentUserProfile();
 
     if (changedFields.isEmpty) return;
     if (isReset) {
@@ -185,6 +188,13 @@ class UserSettingsService {
         before.defaultHomeFeedCustomUpcomingDays !=
             after.defaultHomeFeedCustomUpcomingDays) {
       changes.add('home feed defaults');
+    }
+    if (before.selectedSkinPackageId != after.selectedSkinPackageId) {
+      changes.add('avatar skin');
+    }
+    if (before.showLifeToFriends != after.showLifeToFriends ||
+        before.showGoldToFriends != after.showGoldToFriends) {
+      changes.add('privacy');
     }
     return changes;
   }

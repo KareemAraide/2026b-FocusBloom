@@ -41,6 +41,7 @@ class UserSettingsScreen extends StatefulWidget {
 
 enum _SettingsSection {
   account,
+  privacy,
   focusMode,
   appearance,
   timerDefaults,
@@ -53,6 +54,7 @@ enum _SettingsSection {
 extension _SettingsSectionX on _SettingsSection {
   String get title => switch (this) {
     _SettingsSection.account => 'Account',
+    _SettingsSection.privacy => 'Privacy',
     _SettingsSection.focusMode => 'Focus Mode',
     _SettingsSection.appearance => 'Appearance',
     _SettingsSection.timerDefaults => 'Timer Defaults',
@@ -65,6 +67,7 @@ extension _SettingsSectionX on _SettingsSection {
   String get subtitle => switch (this) {
     _SettingsSection.account =>
       'Password, email, logout, reset, and delete account.',
+    _SettingsSection.privacy => 'Control what friends can see.',
     _SettingsSection.focusMode => 'Default focus mode rules and blocked apps.',
     _SettingsSection.appearance => 'Theme mode and color palette.',
     _SettingsSection.timerDefaults => 'Standalone timer default duration.',
@@ -76,6 +79,7 @@ extension _SettingsSectionX on _SettingsSection {
 
   IconData get icon => switch (this) {
     _SettingsSection.account => Icons.person_outline,
+    _SettingsSection.privacy => Icons.visibility_outlined,
     _SettingsSection.focusMode => Icons.center_focus_strong_outlined,
     _SettingsSection.appearance => Icons.palette_outlined,
     _SettingsSection.timerDefaults => Icons.timer_outlined,
@@ -100,6 +104,8 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
   late HomeFeedFilter _defaultHomeFeedFilter;
   late int _defaultHomeFeedCustomUpcomingDays;
   late String _selectedSkinPackageId;
+  late bool _showLifeToFriends;
+  late bool _showGoldToFriends;
 
   late final TextEditingController _standaloneHoursController;
   late final TextEditingController _standaloneMinutesController;
@@ -198,6 +204,8 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
     _homeFeedUpcomingDaysController.text = _defaultHomeFeedCustomUpcomingDays
         .toString();
     _selectedSkinPackageId = settings.selectedSkinPackageId;
+    _showLifeToFriends = settings.showLifeToFriends;
+    _showGoldToFriends = settings.showGoldToFriends;
     _setDuration(
       Duration(seconds: settings.defaultStandaloneTimerSeconds),
       hoursController: _standaloneHoursController,
@@ -566,6 +574,8 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
             )
           : current.defaultHomeFeedCustomUpcomingDays,
       selectedSkinPackageId: _selectedSkinPackageId,
+      showLifeToFriends: _showLifeToFriends,
+      showGoldToFriends: _showGoldToFriends,
     );
   }
 
@@ -1064,6 +1074,7 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
   Widget _buildSectionIndex() {
     const sections = <_SettingsSection>[
       _SettingsSection.account,
+      _SettingsSection.privacy,
       _SettingsSection.appearance,
       _SettingsSection.focusMode,
       _SettingsSection.timerDefaults,
@@ -1276,6 +1287,43 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
                                 ],
                               );
                             },
+                          ),
+                        ],
+                        if (activeSection == _SettingsSection.privacy) ...[
+                          Card(
+                            child: Column(
+                              children: [
+                                SwitchListTile(
+                                  secondary: const Icon(Icons.favorite_rounded),
+                                  title: const Text('Show Life to Friends'),
+                                  subtitle: const Text(
+                                    'Friends can see your current life value on your profile.',
+                                  ),
+                                  value: _showLifeToFriends,
+                                  onChanged: (value) {
+                                    _saveAfterChange(() {
+                                      _showLifeToFriends = value;
+                                    });
+                                  },
+                                ),
+                                const Divider(height: 1),
+                                SwitchListTile(
+                                  secondary: const Icon(
+                                    Icons.monetization_on_outlined,
+                                  ),
+                                  title: const Text('Show Gold to Friends'),
+                                  subtitle: const Text(
+                                    'Friends can see your current gold balance on your profile.',
+                                  ),
+                                  value: _showGoldToFriends,
+                                  onChanged: (value) {
+                                    _saveAfterChange(() {
+                                      _showGoldToFriends = value;
+                                    });
+                                  },
+                                ),
+                              ],
+                            ),
                           ),
                         ],
                         if (activeSection == _SettingsSection.focusMode) ...[

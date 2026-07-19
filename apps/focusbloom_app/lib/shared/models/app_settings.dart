@@ -133,6 +133,8 @@ class AppSettings {
     required this.defaultHomeFeedFilter,
     required this.defaultHomeFeedCustomUpcomingDays,
     required this.selectedSkinPackageId,
+    required this.showLifeToFriends,
+    required this.showGoldToFriends,
   });
 
   static const int kDefaultFocusSeconds = 30 * 60;
@@ -160,6 +162,8 @@ class AppSettings {
     defaultHomeFeedFilter: HomeFeedFilter.today,
     defaultHomeFeedCustomUpcomingDays: 3,
     selectedSkinPackageId: AvatarAssetCatalog.defaultSkinPackageId,
+    showLifeToFriends: false,
+    showGoldToFriends: false,
   );
 
   final AppThemeSetting theme;
@@ -183,6 +187,8 @@ class AppSettings {
   final HomeFeedFilter defaultHomeFeedFilter;
   final int defaultHomeFeedCustomUpcomingDays;
   final String selectedSkinPackageId;
+  final bool showLifeToFriends;
+  final bool showGoldToFriends;
 
   AppSettings copyWith({
     AppThemeSetting? theme,
@@ -207,6 +213,8 @@ class AppSettings {
     HomeFeedFilter? defaultHomeFeedFilter,
     int? defaultHomeFeedCustomUpcomingDays,
     String? selectedSkinPackageId,
+    bool? showLifeToFriends,
+    bool? showGoldToFriends,
     bool clearHistoryFrom = false,
     bool clearHistoryTo = false,
   }) {
@@ -258,6 +266,8 @@ class AppSettings {
           this.defaultHomeFeedCustomUpcomingDays,
       selectedSkinPackageId:
           selectedSkinPackageId ?? this.selectedSkinPackageId,
+      showLifeToFriends: showLifeToFriends ?? this.showLifeToFriends,
+      showGoldToFriends: showGoldToFriends ?? this.showGoldToFriends,
     );
   }
 
@@ -314,6 +324,10 @@ class AppSettings {
       'skinPackageSelection': <String, dynamic>{
         'skinPackageId': selectedSkinPackageId,
       },
+      'privacy': <String, dynamic>{
+        'showLifeToFriends': showLifeToFriends,
+        'showGoldToFriends': showGoldToFriends,
+      },
     };
   }
 
@@ -328,6 +342,7 @@ class AppSettings {
     final skinPackageSelectionMap = _asStringKeyedMap(
       map['skinPackageSelection'],
     );
+    final privacyMap = _asStringKeyedMap(map['privacy']);
 
     final standaloneSeconds = _clampStandaloneSeconds(
       _readInt(
@@ -410,6 +425,8 @@ class AppSettings {
         homeFeedMap?['customUpcomingDays'],
       ),
       selectedSkinPackageId: selectedSkinPackageId,
+      showLifeToFriends: privacyMap?['showLifeToFriends'] == true,
+      showGoldToFriends: privacyMap?['showGoldToFriends'] == true,
     );
   }
 

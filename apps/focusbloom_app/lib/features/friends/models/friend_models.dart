@@ -26,12 +26,14 @@ class FriendUserSummary {
     required this.email,
     this.emailLower,
     this.displayName,
+    this.skinPackageId,
   });
 
   final String uid;
   final String email;
   final String? emailLower;
   final String? displayName;
+  final String? skinPackageId;
 
   String get displayLabel {
     final name = displayName?.trim();
@@ -57,6 +59,11 @@ class FriendUserSummary {
       displayName: displayName == null || displayName.isEmpty
           ? null
           : displayName,
+      skinPackageId:
+          ((data['selectedSkinPackageId'] as String?)?.trim().isNotEmpty ??
+              false)
+          ? (data['selectedSkinPackageId'] as String).trim()
+          : null,
     );
   }
 }
@@ -74,12 +81,14 @@ class FriendListItem {
     required this.email,
     required this.sinceAt,
     this.displayName,
+    this.skinPackageId,
   });
 
   final String uid;
   final String email;
   final DateTime sinceAt;
   final String? displayName;
+  final String? skinPackageId;
 
   String get displayLabel {
     final name = displayName?.trim();
@@ -98,6 +107,11 @@ class FriendListItem {
       email: (data['email'] as String?)?.trim() ?? 'FocusBloom user',
       displayName: (data['displayName'] as String?)?.trim().isNotEmpty == true
           ? (data['displayName'] as String).trim()
+          : null,
+      skinPackageId:
+          ((data['selectedSkinPackageId'] as String?)?.trim().isNotEmpty ??
+              false)
+          ? (data['selectedSkinPackageId'] as String).trim()
           : null,
       sinceAt: (data['sinceAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
     );

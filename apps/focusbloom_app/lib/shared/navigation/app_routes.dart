@@ -9,5 +9,6 @@ class AppRoutes {
   static const String signUp = '/sign-up';
   static const String aiPlanner = '/ai-planner';
   static const String friends = '/friends';
+  static const String friendDetail = '/friends/detail';
   static const String notifications = '/notifications';
 }

@@ -5,7 +5,6 @@ import '../../navigation/app_routes.dart';
 import '../../state/app_connectivity_store.dart';
 import '../../state/app_gold_store.dart';
 import '../../state/app_life_store.dart';
-import 'app_drawer.dart';
 
 class AppScaffold extends StatelessWidget {
   const AppScaffold({
@@ -173,10 +172,8 @@ class AppScaffold extends StatelessWidget {
         }
       },
       child: Scaffold(
-        drawer: lockNavigation ? null : AppDrawer(currentRoute: currentRoute),
         appBar: AppBar(
-          centerTitle: false,
-          titleSpacing: 0,
+          centerTitle: true,
           title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
           actions: [
             AnimatedBuilder(

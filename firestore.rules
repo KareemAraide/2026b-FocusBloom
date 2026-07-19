@@ -75,6 +75,19 @@ service cloud.firestore {
       return signedIn() && (isOwner(userId) || uid() == friendId);
     }
 
+    function isConfirmedFriend(userId) {
+      return signedIn() && (
+        (
+          exists(/databases/$(database)/documents/users/$(userId)/friends/$(uid())) &&
+          get(/databases/$(database)/documents/users/$(userId)/friends/$(uid())).data.status == 'confirmed'
+        ) ||
+        (
+          exists(/databases/$(database)/documents/users/$(uid())/friends/$(userId)) &&
+          get(/databases/$(database)/documents/users/$(uid())/friends/$(userId)).data.status == 'confirmed'
+        )
+      );
+    }
+
     match /publicUserProfiles/{profileId} {
       allow get, list: if signedIn();
       allow create, update: if publicProfileBelongsToCaller(profileId);
@@ -82,7 +95,7 @@ service cloud.firestore {
     }
 
     match /users/{userId} {
-      allow get, list: if signedIn();
+      allow get, list: if isOwner(userId);
       allow create, update, delete: if isOwner(userId);
 
       match /tasks/{taskId} {
@@ -99,6 +112,11 @@ service cloud.firestore {
 
       match /settings/{settingsId} {
         allow read, create, update, delete: if isOwner(userId);
+      }
+
+      match /friendProfile/{profileId} {
+        allow read: if isOwner(userId) || isConfirmedFriend(userId);
+        allow create, update, delete: if isOwner(userId);
       }
 
       match /avatars/{avatarId} {

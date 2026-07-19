@@ -8,6 +8,7 @@ import '../../../shared/presentation/widgets/app_scaffold.dart';
 import '../../../shared/state/app_connectivity_store.dart';
 import '../data/friends_service.dart';
 import '../models/friend_models.dart';
+import 'friend_avatar.dart';
 
 class FriendsScreen extends StatefulWidget {
   const FriendsScreen({super.key});
@@ -293,8 +294,9 @@ class _FriendsList extends StatelessWidget {
             return Card(
               margin: const EdgeInsets.only(bottom: 10),
               child: ListTile(
-                leading: CircleAvatar(
-                  child: Text(_initialFor(friend.displayLabel)),
+                leading: FriendAvatar(
+                  skinPackageId: friend.skinPackageId,
+                  size: 48,
                 ),
                 title: _PrimaryText(friend.displayLabel),
                 subtitle: Text(
@@ -315,6 +317,9 @@ class _FriendsList extends StatelessWidget {
                         )
                       : const Icon(Icons.person_remove_outlined),
                 ),
+                onTap: () => Navigator.of(
+                  context,
+                ).pushNamed(AppRoutes.friendDetail, arguments: friend),
               ),
             );
           },
@@ -415,12 +420,6 @@ class _PrimaryText extends StatelessWidget {
       ),
     );
   }
-}
-
-String _initialFor(String value) {
-  final trimmed = value.trim();
-  if (trimmed.isEmpty) return '?';
-  return trimmed[0].toUpperCase();
 }
 
 String _formatDate(BuildContext context, DateTime value) {

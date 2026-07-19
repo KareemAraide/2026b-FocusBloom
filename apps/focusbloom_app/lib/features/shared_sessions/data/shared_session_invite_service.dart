@@ -96,6 +96,24 @@ class SharedSessionInviteService {
     });
   }
 
+  Stream<List<SharedSessionInvite>> watchInvitesWithFriend(String friendUid) {
+    final normalizedFriendUid = friendUid.trim();
+    if (normalizedFriendUid.isEmpty) {
+      return Stream<List<SharedSessionInvite>>.value(
+        const <SharedSessionInvite>[],
+      );
+    }
+    return watchInvites().map((invites) {
+      return invites
+          .where(
+            (invite) =>
+                invite.senderUid == normalizedFriendUid ||
+                invite.receiverUid == normalizedFriendUid,
+          )
+          .toList(growable: false);
+    });
+  }
+
   Stream<SharedSessionFocusCount> watchFocusCountForTask(String taskId) {
     final uid = _uid;
     final normalizedTaskId = taskId.trim();

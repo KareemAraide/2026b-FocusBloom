@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
+import '../../features/friends/data/friend_profile_service.dart';
 import '../rewards/life_momentum_calculator.dart';
 import '../state/app_connectivity_store.dart';
 import '../state/app_gold_store.dart';
@@ -72,6 +73,7 @@ class UserGoldService {
             .set(publicProfile, SetOptions(merge: true));
         AppGoldStore.instance.setGold(0);
         AppLifeStore.instance.reset();
+        unawaited(FriendProfileService.instance.syncCurrentUserProfile());
         startGoldSync(uid);
         return;
       }
@@ -85,6 +87,7 @@ class UserGoldService {
           : AppLifeStore.defaultLife;
       AppGoldStore.instance.setGold(gold);
       AppLifeStore.instance.setLife(life);
+      unawaited(FriendProfileService.instance.syncCurrentUserProfile());
 
       final storedUid = data?['uid'];
       final storedEmail = data?['email'];
@@ -148,6 +151,7 @@ class UserGoldService {
           : AppLifeStore.defaultLife;
       AppGoldStore.instance.setGold(gold);
       AppLifeStore.instance.setLife(life);
+      unawaited(FriendProfileService.instance.syncCurrentUserProfile());
     });
   }
 
@@ -172,6 +176,7 @@ class UserGoldService {
   Future<double> addGold(double amount) async {
     if (amount <= 0) return 0;
     AppGoldStore.instance.addGold(amount);
+    unawaited(FriendProfileService.instance.syncCurrentUserProfile());
     unawaited(incrementCurrentUserGold(amount));
     return amount;
   }
@@ -197,6 +202,7 @@ class UserGoldService {
       actualLifeDelta: actualLifeDelta,
     );
     unawaited(_persistCurrentUserEconomy());
+    unawaited(FriendProfileService.instance.syncCurrentUserProfile());
     return result;
   }
 
@@ -229,6 +235,7 @@ class UserGoldService {
           });
       if (newBalance < 0) return false;
       AppGoldStore.instance.setGold(newBalance);
+      unawaited(FriendProfileService.instance.syncCurrentUserProfile());
       return true;
     } catch (_) {
       return false;
@@ -250,6 +257,7 @@ class UserGoldService {
         'life': AppLifeStore.instance.life,
         'updatedAt': FieldValue.serverTimestamp(),
       }, SetOptions(merge: true));
+      await FriendProfileService.instance.syncCurrentUserProfile();
     } catch (_) {
       // Keep local gold even when persistence fails temporarily.
     }
@@ -271,6 +279,7 @@ class UserGoldService {
         'life': AppLifeStore.instance.life,
         'updatedAt': FieldValue.serverTimestamp(),
       }, SetOptions(merge: true));
+      await FriendProfileService.instance.syncCurrentUserProfile();
     } catch (_) {
       // Keep local gold even when persistence fails temporarily.
     }
@@ -289,6 +298,7 @@ class UserGoldService {
           : AppLifeStore.defaultLife;
       AppGoldStore.instance.setGold(gold);
       AppLifeStore.instance.setLife(life);
+      await FriendProfileService.instance.syncCurrentUserProfile();
     } catch (_) {
       // Keep the current local value when refresh is unavailable.
     }
@@ -309,6 +319,7 @@ class UserGoldService {
         'life': AppLifeStore.instance.life,
         'updatedAt': FieldValue.serverTimestamp(),
       }, SetOptions(merge: true));
+      await FriendProfileService.instance.syncCurrentUserProfile();
     } catch (_) {
       // Keep local economy state even when persistence fails temporarily.
     }
