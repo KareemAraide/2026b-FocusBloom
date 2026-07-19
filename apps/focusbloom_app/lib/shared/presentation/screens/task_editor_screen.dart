@@ -95,6 +95,8 @@ class _TaskEditorScreenState extends State<_TaskEditorScreen> {
   List<TaskCategory> _categories = const <TaskCategory>[];
   List<FriendListItem> _friends = const <FriendListItem>[];
   final Set<String> _selectedFriendUids = <String>{};
+  final Map<String, TaskSharedPartner> _sharedPartnerPreviewsByUid =
+      <String, TaskSharedPartner>{};
   String? _selectedCategoryId;
   StreamSubscription<List<TaskCategory>>? _categoriesSubscription;
   StreamSubscription<List<FriendListItem>>? _friendsSubscription;
@@ -128,6 +130,11 @@ class _TaskEditorScreenState extends State<_TaskEditorScreen> {
     _friendSearchController = TextEditingController();
     _allowSharedFriendEditing = baseDraft?.sharedSessionInviteeCanEdit ?? false;
     _selectedFriendUids.addAll(baseDraft?.sharedFriendUids ?? const <String>[]);
+    _sharedPartnerPreviewsByUid.addEntries(
+      (baseDraft?.sharedPartnerPreviews ?? const <TaskSharedPartner>[]).map(
+        (partner) => MapEntry(partner.uid, partner),
+      ),
+    );
     _setWorkFromDuration(initialDuration);
 
     _endAt = _startAt.add(_readWorkDuration());
@@ -148,6 +155,13 @@ class _TaskEditorScreenState extends State<_TaskEditorScreen> {
     _selectedFriendUids
       ..clear()
       ..addAll(draft.sharedFriendUids);
+    _sharedPartnerPreviewsByUid
+      ..clear()
+      ..addEntries(
+        draft.sharedPartnerPreviews.map(
+          (partner) => MapEntry(partner.uid, partner),
+        ),
+      );
     _allowSharedFriendEditing = draft.sharedSessionInviteeCanEdit;
     _setWorkFromDuration(Duration(seconds: draft.workTimeSeconds));
   }
@@ -192,7 +206,9 @@ class _TaskEditorScreenState extends State<_TaskEditorScreen> {
           _friends = friends;
           _isLoadingFriends = false;
           _selectedFriendUids.removeWhere(
-            (uid) => !friends.any((friend) => friend.uid == uid),
+            (uid) =>
+                !friends.any((friend) => friend.uid == uid) &&
+                !_sharedPartnerPreviewsByUid.containsKey(uid),
           );
         });
       },
@@ -1083,6 +1099,7 @@ class _TaskEditorScreenState extends State<_TaskEditorScreen> {
       categoryId: _selectedCategoryId ?? kDefaultCategoryId,
       deadlineAt: _deadlineAt,
       sharedFriendUids: _selectedFriendUids.toList(growable: false),
+      sharedPartnerPreviews: _selectedSharedPartners(),
       sharedSessionInviteeCanEdit:
           _selectedFriendUids.isNotEmpty && _allowSharedFriendEditing,
     );
@@ -1838,27 +1855,44 @@ class _TaskEditorScreenState extends State<_TaskEditorScreen> {
   }
 
   Widget _friendAvatar(FriendListItem friend, {double radius = 14}) {
-    return CircleAvatar(
-      radius: radius,
-      child: Text(_initialFor(friend.displayLabel)),
-    );
+    return _partnerAvatar(friend.displayLabel, radius: radius);
+  }
+
+  Widget _partnerAvatar(String label, {double radius = 14}) {
+    return CircleAvatar(radius: radius, child: Text(_initialFor(label)));
   }
 
   Widget _friendLabel(FriendListItem friend, TextTheme textTheme) {
+    return _partnerLabel(
+      displayLabel: friend.displayLabel,
+      email: friend.email,
+      textTheme: textTheme,
+    );
+  }
+
+  Widget _sharedPartnerLabel(TaskSharedPartner partner, TextTheme textTheme) {
+    return _partnerLabel(
+      displayLabel: partner.displayLabel,
+      email: partner.email,
+      textTheme: textTheme,
+    );
+  }
+
+  Widget _partnerLabel({
+    required String displayLabel,
+    required String email,
+    required TextTheme textTheme,
+  }) {
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 190),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            friend.displayLabel,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-          if (friend.displayLabel != friend.email)
+          Text(displayLabel, maxLines: 1, overflow: TextOverflow.ellipsis),
+          if (displayLabel != email)
             Text(
-              friend.email,
+              email,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: textTheme.labelSmall,
@@ -1868,13 +1902,32 @@ class _TaskEditorScreenState extends State<_TaskEditorScreen> {
     );
   }
 
+  List<TaskSharedPartner> _selectedSharedPartners() {
+    final partnersByUid = <String, TaskSharedPartner>{};
+    for (final entry in _sharedPartnerPreviewsByUid.entries) {
+      if (_selectedFriendUids.contains(entry.key)) {
+        partnersByUid[entry.key] = entry.value;
+      }
+    }
+    for (final friend in _friends) {
+      if (!_selectedFriendUids.contains(friend.uid)) continue;
+      partnersByUid[friend.uid] = TaskSharedPartner(
+        uid: friend.uid,
+        email: friend.email,
+        displayName: friend.displayName,
+      );
+    }
+    return partnersByUid.values.toList(growable: false)..sort(
+      (a, b) =>
+          a.displayLabel.toLowerCase().compareTo(b.displayLabel.toLowerCase()),
+    );
+  }
+
   Widget _buildSharedSessionSection(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final query = _friendSearchController.text.trim().toLowerCase();
-    final selectedFriends = _friends
-        .where((friend) => _selectedFriendUids.contains(friend.uid))
-        .toList(growable: false);
+    final selectedPartners = _selectedSharedPartners();
     final matchingFriends = query.isEmpty
         ? const <FriendListItem>[]
         : _friends
@@ -1889,7 +1942,7 @@ class _TaskEditorScreenState extends State<_TaskEditorScreen> {
       return const LinearProgressIndicator();
     }
 
-    if (_friends.isEmpty) {
+    if (_friends.isEmpty && selectedPartners.isEmpty) {
       return Text(
         'No confirmed friends yet.',
         style: theme.textTheme.bodyMedium?.copyWith(
@@ -1929,16 +1982,16 @@ class _TaskEditorScreenState extends State<_TaskEditorScreen> {
           ),
           onChanged: (_) => setState(() {}),
         ),
-        if (selectedFriends.isNotEmpty) ...[
+        if (selectedPartners.isNotEmpty) ...[
           const SizedBox(height: 14),
           Wrap(
             spacing: 8,
             runSpacing: 8,
-            children: selectedFriends
+            children: selectedPartners
                 .map(
-                  (friend) => InputChip(
-                    avatar: _friendAvatar(friend),
-                    label: _friendLabel(friend, theme.textTheme),
+                  (partner) => InputChip(
+                    avatar: _partnerAvatar(partner.displayLabel),
+                    label: _sharedPartnerLabel(partner, theme.textTheme),
                   ),
                 )
                 .toList(growable: false),
@@ -2115,9 +2168,7 @@ class _TaskEditorScreenState extends State<_TaskEditorScreen> {
     final description = _descriptionController.text.trim();
     final deadline = _deadlineAt;
     final deadlineOverdue = _isDeadlineOverdue();
-    final selectedFriends = _friends
-        .where((friend) => _selectedFriendUids.contains(friend.uid))
-        .toList(growable: false);
+    final selectedPartners = _selectedSharedPartners();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2214,7 +2265,7 @@ class _TaskEditorScreenState extends State<_TaskEditorScreen> {
           _TaskEditorSection(
             icon: Icons.group_add_rounded,
             title: 'Shared Partners',
-            child: selectedFriends.isEmpty
+            child: selectedPartners.isEmpty
                 ? Text(
                     'No shared partners.',
                     style: theme.textTheme.bodyMedium?.copyWith(
@@ -2225,11 +2276,14 @@ class _TaskEditorScreenState extends State<_TaskEditorScreen> {
                 : Wrap(
                     spacing: 8,
                     runSpacing: 8,
-                    children: selectedFriends
+                    children: selectedPartners
                         .map(
-                          (friend) => Chip(
-                            avatar: _friendAvatar(friend),
-                            label: _friendLabel(friend, theme.textTheme),
+                          (partner) => Chip(
+                            avatar: _partnerAvatar(partner.displayLabel),
+                            label: _sharedPartnerLabel(
+                              partner,
+                              theme.textTheme,
+                            ),
                           ),
                         )
                         .toList(growable: false),

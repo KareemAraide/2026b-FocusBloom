@@ -24,10 +24,12 @@ class SharedSessionInviteSelection {
   const SharedSessionInviteSelection({
     required this.friendUids,
     required this.inviteeCanEdit,
+    this.partnerPreviews = const <TaskSharedPartner>[],
   });
 
   final List<String> friendUids;
   final bool inviteeCanEdit;
+  final List<TaskSharedPartner> partnerPreviews;
 }
 
 class SharedSessionInviteService {
@@ -104,152 +106,145 @@ class SharedSessionInviteService {
         SharedSessionFocusCount.empty,
       );
     }
-    return _invites.where('participantIds', arrayContains: uid).snapshots().map(
-      (snapshot) {
-        final sessionDocs = snapshot.docs
-            .where((doc) {
-              return _isVisibleParticipantStatus(
-                doc.data()['status'] as String?,
-              );
-            })
-            .toList(growable: false);
-        final matchingSessionKeys = <String>{};
-        for (final doc in sessionDocs) {
-          final data = doc.data();
-          final inviteStatus = data['status'] as String?;
-          final senderUid = (data['senderUid'] as String?)?.trim() ?? '';
-          final receiverUid = (data['receiverUid'] as String?)?.trim() ?? '';
-          final ownerTaskId = (data['taskId'] as String?)?.trim() ?? '';
-          final receiverTaskId =
-              (data['receiverTaskId'] as String?)?.trim() ?? '';
-          final matchesTask =
-              (senderUid == uid && ownerTaskId == normalizedTaskId) ||
-              (inviteStatus ==
-                      SharedSessionInviteStatus.accepted.firestoreValue &&
-                  receiverUid == uid &&
-                  receiverTaskId == normalizedTaskId);
-          if (matchesTask) {
-            matchingSessionKeys.add(_sessionKey(senderUid, ownerTaskId));
-          }
+    return _watchVisibleInviteDocsForUid(uid).map((docs) {
+      final sessionDocs = docs
+          .where((doc) {
+            return _isVisibleParticipantStatus(doc.data()['status'] as String?);
+          })
+          .toList(growable: false);
+      final matchingSessionKeys = <String>{};
+      for (final doc in sessionDocs) {
+        final data = doc.data();
+        final inviteStatus = data['status'] as String?;
+        final senderUid = (data['senderUid'] as String?)?.trim() ?? '';
+        final receiverUid = (data['receiverUid'] as String?)?.trim() ?? '';
+        final ownerTaskId = (data['taskId'] as String?)?.trim() ?? '';
+        final receiverTaskId =
+            (data['receiverTaskId'] as String?)?.trim() ?? '';
+        final matchesTask =
+            (senderUid == uid && ownerTaskId == normalizedTaskId) ||
+            (inviteStatus ==
+                    SharedSessionInviteStatus.accepted.firestoreValue &&
+                receiverUid == uid &&
+                receiverTaskId == normalizedTaskId);
+        if (matchesTask) {
+          matchingSessionKeys.add(_sessionKey(senderUid, ownerTaskId));
         }
-        if (matchingSessionKeys.isEmpty) return SharedSessionFocusCount.empty;
+      }
+      if (matchingSessionKeys.isEmpty) return SharedSessionFocusCount.empty;
 
-        final activeParticipantUids = <String>{};
-        final participantsByUid = <String, SharedSessionParticipant>{};
-        final participantStatusesByUid =
-            <String, SharedSessionParticipantStatus>{};
-        for (final doc in sessionDocs) {
-          final data = doc.data();
-          final inviteStatus = SharedSessionInviteStatusX.fromFirestore(
-            data['status'] as String?,
-          );
-          final senderUid = (data['senderUid'] as String?)?.trim() ?? '';
-          final receiverUid = (data['receiverUid'] as String?)?.trim() ?? '';
-          final ownerTaskId = (data['taskId'] as String?)?.trim() ?? '';
-          if (!matchingSessionKeys.contains(
-            _sessionKey(senderUid, ownerTaskId),
-          )) {
-            continue;
-          }
-          final participantProfiles = _readParticipantProfiles(
-            data['participantProfiles'],
-          );
-          for (final entry in participantProfiles.entries) {
-            final profile = entry.value;
-            _upsertParticipant(
-              participantsByUid,
-              uid: entry.key,
-              email: profile['email'],
-              displayName: profile['displayName'],
-              skinPackageId: profile['skinPackageId'],
-            );
-          }
-          _upsertParticipant(
-            participantsByUid,
-            uid: senderUid,
-            email: (data['senderEmail'] as String?)?.trim(),
-            displayName: (data['senderDisplayName'] as String?)?.trim(),
-          );
-          _upsertParticipant(
-            participantsByUid,
-            uid: receiverUid,
-            email: (data['receiverEmail'] as String?)?.trim(),
-            displayName: (data['receiverDisplayName'] as String?)?.trim(),
-          );
-          for (final participantUid in _readStringList(
-            data['participantIds'],
-          )) {
-            _upsertParticipant(participantsByUid, uid: participantUid);
-          }
-          if (senderUid.isNotEmpty) {
-            participantStatusesByUid.putIfAbsent(
-              senderUid,
-              () => SharedSessionParticipantStatus.joined,
-            );
-          }
-          activeParticipantUids.addAll(
-            _readStringList(data['activeParticipantUids']),
-          );
-          final participantStatuses = _readParticipantStatuses(
-            data['participantStatuses'],
-          );
-          participantStatusesByUid.addAll(participantStatuses);
-          _applyInviteParticipantStatuses(
-            participantStatusesByUid,
-            inviteStatus: inviteStatus,
-            senderUid: senderUid,
-            receiverUid: receiverUid,
-          );
-          final lastActivityUid =
-              (data['lastActivityUserUid'] as String?)?.trim() ?? '';
-          if (lastActivityUid.isNotEmpty &&
-              !participantStatusesByUid.containsKey(lastActivityUid)) {
-            participantStatusesByUid[lastActivityUid] =
-                SharedSessionParticipantStatusX.fromFirestore(
-                  data['lastActivityType'] as String?,
-                );
-          }
+      final activeParticipantUids = <String>{};
+      final participantsByUid = <String, SharedSessionParticipant>{};
+      final participantStatusesByUid =
+          <String, SharedSessionParticipantStatus>{};
+      for (final doc in sessionDocs) {
+        final data = doc.data();
+        final inviteStatus = SharedSessionInviteStatusX.fromFirestore(
+          data['status'] as String?,
+        );
+        final senderUid = (data['senderUid'] as String?)?.trim() ?? '';
+        final receiverUid = (data['receiverUid'] as String?)?.trim() ?? '';
+        final ownerTaskId = (data['taskId'] as String?)?.trim() ?? '';
+        if (!matchingSessionKeys.contains(
+          _sessionKey(senderUid, ownerTaskId),
+        )) {
+          continue;
         }
-        if (participantsByUid.containsKey(uid)) {
+        final participantProfiles = _readParticipantProfiles(
+          data['participantProfiles'],
+        );
+        for (final entry in participantProfiles.entries) {
+          final profile = entry.value;
           _upsertParticipant(
             participantsByUid,
-            uid: uid,
-            email: _email,
-            displayName: _displayName,
+            uid: entry.key,
+            email: profile['email'],
+            displayName: profile['displayName'],
+            skinPackageId: profile['skinPackageId'],
           );
         }
-        activeParticipantUids.removeWhere(
-          (activeUid) => !participantsByUid.containsKey(activeUid),
+        _upsertParticipant(
+          participantsByUid,
+          uid: senderUid,
+          email: (data['senderEmail'] as String?)?.trim(),
+          displayName: (data['senderDisplayName'] as String?)?.trim(),
         );
-        final participants =
-            participantsByUid.values
-                .map((participant) {
-                  var status =
-                      participantStatusesByUid[participant.uid] ??
-                      SharedSessionParticipantStatus.joined;
-                  if (activeParticipantUids.contains(participant.uid)) {
-                    status = SharedSessionParticipantStatus.focusing;
-                  } else if (status ==
-                      SharedSessionParticipantStatus.focusing) {
-                    status = SharedSessionParticipantStatus.joined;
-                  }
-                  return participant.copyWith(status: status);
-                })
-                .toList(growable: false)
-              ..sort((a, b) {
-                final statusComparison = _statusSortOrder(
-                  a.status,
-                ).compareTo(_statusSortOrder(b.status));
-                if (statusComparison != 0) return statusComparison;
-                return a.name.toLowerCase().compareTo(b.name.toLowerCase());
-              });
-        return SharedSessionFocusCount(
-          focusingCount: activeParticipantUids.length,
-          participantCount: participantsByUid.length,
-          participants: participants,
+        _upsertParticipant(
+          participantsByUid,
+          uid: receiverUid,
+          email: (data['receiverEmail'] as String?)?.trim(),
+          displayName: (data['receiverDisplayName'] as String?)?.trim(),
         );
-      },
-    );
+        for (final participantUid in _readStringList(data['participantIds'])) {
+          _upsertParticipant(participantsByUid, uid: participantUid);
+        }
+        if (senderUid.isNotEmpty) {
+          participantStatusesByUid.putIfAbsent(
+            senderUid,
+            () => SharedSessionParticipantStatus.joined,
+          );
+        }
+        activeParticipantUids.addAll(
+          _readStringList(data['activeParticipantUids']),
+        );
+        final participantStatuses = _readParticipantStatuses(
+          data['participantStatuses'],
+        );
+        participantStatusesByUid.addAll(participantStatuses);
+        _applyInviteParticipantStatuses(
+          participantStatusesByUid,
+          inviteStatus: inviteStatus,
+          senderUid: senderUid,
+          receiverUid: receiverUid,
+        );
+        final lastActivityUid =
+            (data['lastActivityUserUid'] as String?)?.trim() ?? '';
+        if (lastActivityUid.isNotEmpty &&
+            !participantStatusesByUid.containsKey(lastActivityUid)) {
+          participantStatusesByUid[lastActivityUid] =
+              SharedSessionParticipantStatusX.fromFirestore(
+                data['lastActivityType'] as String?,
+              );
+        }
+      }
+      if (participantsByUid.containsKey(uid)) {
+        _upsertParticipant(
+          participantsByUid,
+          uid: uid,
+          email: _email,
+          displayName: _displayName,
+        );
+      }
+      activeParticipantUids.removeWhere(
+        (activeUid) => !participantsByUid.containsKey(activeUid),
+      );
+      final participants =
+          participantsByUid.values
+              .map((participant) {
+                var status =
+                    participantStatusesByUid[participant.uid] ??
+                    SharedSessionParticipantStatus.joined;
+                if (activeParticipantUids.contains(participant.uid)) {
+                  status = SharedSessionParticipantStatus.focusing;
+                } else if (status == SharedSessionParticipantStatus.focusing) {
+                  status = SharedSessionParticipantStatus.joined;
+                }
+                return participant.copyWith(status: status);
+              })
+              .toList(growable: false)
+            ..sort((a, b) {
+              final statusComparison = _statusSortOrder(
+                a.status,
+              ).compareTo(_statusSortOrder(b.status));
+              if (statusComparison != 0) return statusComparison;
+              return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+            });
+      return SharedSessionFocusCount(
+        focusingCount: activeParticipantUids.length,
+        participantCount: participantsByUid.length,
+        participants: participants,
+      );
+    });
   }
 
   Future<void> sendInvitesForTask({
@@ -266,9 +261,19 @@ class SharedSessionInviteService {
         .toList(growable: false);
     if (uniqueFriendUids.isEmpty) return;
 
-    final existingInviteSnapshot = await _invites
-        .where('participantIds', arrayContains: currentUid)
-        .get();
+    final QuerySnapshot<Map<String, dynamic>> existingInviteSnapshot;
+    try {
+      existingInviteSnapshot = await _invites
+          .where('participantIds', arrayContains: currentUid)
+          .get();
+    } on FirebaseException catch (error) {
+      throw SharedSessionInviteException(
+        _firebaseErrorMessage(
+          'Could not check existing shared session invites',
+          error,
+        ),
+      );
+    }
     final existingReceiverUids = existingInviteSnapshot.docs
         .map((doc) => doc.data())
         .where(
@@ -280,26 +285,41 @@ class SharedSessionInviteService {
         .map((data) => (data['receiverUid'] as String?)?.trim() ?? '')
         .where((uid) => uid.isNotEmpty)
         .toSet();
-
     final batch = FirebaseFirestore.instance.batch();
     var hasInvite = false;
     final inviteIds = <String>[];
     final participantUids = <String>{currentUid};
+    final unconfirmedFriendUids = <String>[];
+    final pendingInviteesByUid = <String, Map<String, dynamic>>{};
     for (final friendUid in uniqueFriendUids) {
       if (existingReceiverUids.contains(friendUid)) continue;
-      final friendDoc = await _users
-          .doc(currentUid)
-          .collection('friends')
-          .doc(friendUid)
-          .get();
+      final friendDoc = await _readConfirmedFriendDoc(
+        currentUid: currentUid,
+        friendUid: friendUid,
+      );
       final friendData = friendDoc.data();
-      if (friendData?['status'] != 'confirmed') continue;
+      if (friendData?['status'] != 'confirmed') {
+        unconfirmedFriendUids.add(friendUid);
+        continue;
+      }
+      pendingInviteesByUid[friendUid] = friendData!;
+    }
+
+    final sessionParticipantUids = <String>{
+      currentUid,
+      ...existingReceiverUids,
+      ...pendingInviteesByUid.keys,
+    }.toList(growable: false)..sort();
+
+    for (final entry in pendingInviteesByUid.entries) {
+      final friendUid = entry.key;
+      final friendData = entry.value;
 
       final receiverEmail =
-          (friendData?['email'] as String?)?.trim().isNotEmpty == true
-          ? (friendData!['email'] as String).trim()
+          (friendData['email'] as String?)?.trim().isNotEmpty == true
+          ? (friendData['email'] as String).trim()
           : 'FocusBloom user';
-      final receiverDisplayName = (friendData?['displayName'] as String?)
+      final receiverDisplayName = (friendData['displayName'] as String?)
           ?.trim();
       final senderDisplayName = _displayName;
       final inviteRef = _invites.doc();
@@ -328,6 +348,7 @@ class SharedSessionInviteService {
         'scheduledEndAt': Timestamp.fromDate(draft.endAt),
         'status': SharedSessionInviteStatus.pending.firestoreValue,
         'participantIds': <String>[currentUid, friendUid],
+        'allParticipantIds': sessionParticipantUids,
         'participantStatuses': <String, String>{
           currentUid: SharedSessionParticipantStatus.joined.firestoreValue,
           friendUid: SharedSessionParticipantStatus.pending.firestoreValue,
@@ -349,7 +370,26 @@ class SharedSessionInviteService {
       });
       hasInvite = true;
     }
-    if (!hasInvite) return;
+    for (final doc in existingInviteSnapshot.docs) {
+      final data = doc.data();
+      if (data['senderUid'] != currentUid || data['taskId'] != taskId) {
+        continue;
+      }
+      if (!_isActiveInviteStatus(data['status'] as String?)) continue;
+      batch.set(doc.reference, {
+        'allParticipantIds': sessionParticipantUids,
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+      hasInvite = true;
+    }
+    if (!hasInvite) {
+      if (unconfirmedFriendUids.isNotEmpty) {
+        throw const SharedSessionInviteException(
+          'Shared invite could not be sent because the selected friend is not confirmed yet.',
+        );
+      }
+      return;
+    }
     batch.set(
       _users.doc(currentUid).collection('tasks').doc(taskId),
       {
@@ -363,7 +403,13 @@ class SharedSessionInviteService {
       },
       SetOptions(merge: true),
     );
-    await batch.commit();
+    try {
+      await batch.commit();
+    } on FirebaseException catch (error) {
+      throw SharedSessionInviteException(
+        _firebaseErrorMessage('Could not write shared session invite', error),
+      );
+    }
   }
 
   Future<SharedSessionInviteSelection> getOutgoingInviteSelectionForTask(
@@ -377,13 +423,12 @@ class SharedSessionInviteService {
       );
     }
     final currentUid = _requireUid();
-    final snapshot = await _invites
-        .where('participantIds', arrayContains: currentUid)
-        .get();
+    final docs = await _fetchVisibleInviteDocsForUid(currentUid);
     final matchingSessionKeys = <String>{};
     final friendUids = <String>{};
+    final partnerPreviewsByUid = <String, TaskSharedPartner>{};
     var inviteeCanEdit = false;
-    for (final doc in snapshot.docs) {
+    for (final doc in docs) {
       final data = doc.data();
       if (!_isActiveInviteStatus(data['status'] as String?)) continue;
       final status = data['status'] as String?;
@@ -402,7 +447,7 @@ class SharedSessionInviteService {
       inviteeCanEdit = inviteeCanEdit || data['canInviteeEdit'] == true;
     }
     if (matchingSessionKeys.isNotEmpty) {
-      for (final doc in snapshot.docs) {
+      for (final doc in docs) {
         final data = doc.data();
         if (!_isActiveInviteStatus(data['status'] as String?)) continue;
         final senderUid = (data['senderUid'] as String?)?.trim() ?? '';
@@ -415,19 +460,52 @@ class SharedSessionInviteService {
         }
         if (senderUid.isNotEmpty && senderUid != currentUid) {
           friendUids.add(senderUid);
+          _upsertTaskPartnerPreview(
+            partnerPreviewsByUid,
+            uid: senderUid,
+            email: (data['senderEmail'] as String?)?.trim(),
+            displayName: (data['senderDisplayName'] as String?)?.trim(),
+          );
         }
         if (receiverUid.isNotEmpty && receiverUid != currentUid) {
           friendUids.add(receiverUid);
+          _upsertTaskPartnerPreview(
+            partnerPreviewsByUid,
+            uid: receiverUid,
+            email: (data['receiverEmail'] as String?)?.trim(),
+            displayName: (data['receiverDisplayName'] as String?)?.trim(),
+          );
         }
         for (final participantUid in _readStringList(data['participantIds'])) {
           if (participantUid != currentUid) friendUids.add(participantUid);
         }
+        final participantProfiles = _readParticipantProfiles(
+          data['participantProfiles'],
+        );
+        for (final entry in participantProfiles.entries) {
+          if (entry.key == currentUid) continue;
+          friendUids.add(entry.key);
+          final profile = entry.value;
+          _upsertTaskPartnerPreview(
+            partnerPreviewsByUid,
+            uid: entry.key,
+            email: profile['email'],
+            displayName: profile['displayName'],
+          );
+        }
         inviteeCanEdit = inviteeCanEdit || data['canInviteeEdit'] == true;
       }
     }
+    final partnerPreviews = partnerPreviewsByUid.values.toList(growable: false)
+      ..sort(
+        (a, b) => a.displayLabel.toLowerCase().compareTo(
+          b.displayLabel.toLowerCase(),
+        ),
+      );
     return SharedSessionInviteSelection(
       friendUids: friendUids.toList(growable: false)..sort(),
       inviteeCanEdit: inviteeCanEdit,
+      partnerPreviews: partnerPreviews,
     );
   }
 
@@ -613,6 +691,149 @@ class SharedSessionInviteService {
 
   String _sessionKey(String senderUid, String ownerTaskId) {
     return '${senderUid.trim()}::${ownerTaskId.trim()}';
+  }
+
+  Future<List<QueryDocumentSnapshot<Map<String, dynamic>>>>
+  _fetchVisibleInviteDocsForUid(String uid) async {
+    final docsById = <String, QueryDocumentSnapshot<Map<String, dynamic>>>{};
+    final participantSnapshot = await _invites
+        .where('participantIds', arrayContains: uid)
+        .get();
+    for (final doc in participantSnapshot.docs) {
+      docsById[doc.id] = doc;
+    }
+
+    try {
+      final sessionSnapshot = await _invites
+          .where('allParticipantIds', arrayContains: uid)
+          .get();
+      for (final doc in sessionSnapshot.docs) {
+        docsById[doc.id] = doc;
+      }
+    } on FirebaseException catch (error) {
+      if (error.code != 'permission-denied') rethrow;
+    }
+
+    return docsById.values.toList(growable: false);
+  }
+
+  Stream<List<QueryDocumentSnapshot<Map<String, dynamic>>>>
+  _watchVisibleInviteDocsForUid(String uid) {
+    final controller =
+        StreamController<List<QueryDocumentSnapshot<Map<String, dynamic>>>>();
+    final docsBySource =
+        <String, Map<String, QueryDocumentSnapshot<Map<String, dynamic>>>>{
+          'participantIds':
+              <String, QueryDocumentSnapshot<Map<String, dynamic>>>{},
+          'allParticipantIds':
+              <String, QueryDocumentSnapshot<Map<String, dynamic>>>{},
+        };
+    StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? participantSub;
+    StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? sessionSub;
+
+    void emit() {
+      if (controller.isClosed) return;
+      final docsById = <String, QueryDocumentSnapshot<Map<String, dynamic>>>{};
+      for (final sourceDocs in docsBySource.values) {
+        docsById.addAll(sourceDocs);
+      }
+      controller.add(docsById.values.toList(growable: false));
+    }
+
+    void updateSource(
+      String source,
+      QuerySnapshot<Map<String, dynamic>> snapshot,
+    ) {
+      docsBySource[source] =
+          <String, QueryDocumentSnapshot<Map<String, dynamic>>>{
+            for (final doc in snapshot.docs) doc.id: doc,
+          };
+      emit();
+    }
+
+    void addRequiredError(Object error, StackTrace stackTrace) {
+      if (!controller.isClosed) controller.addError(error, stackTrace);
+    }
+
+    void addOptionalSessionError(Object error, StackTrace stackTrace) {
+      if (error is FirebaseException && error.code == 'permission-denied') {
+        return;
+      }
+      addRequiredError(error, stackTrace);
+    }
+
+    controller.onListen = () {
+      participantSub = _invites
+          .where('participantIds', arrayContains: uid)
+          .snapshots()
+          .listen(
+            (snapshot) => updateSource('participantIds', snapshot),
+            onError: addRequiredError,
+          );
+      sessionSub = _invites
+          .where('allParticipantIds', arrayContains: uid)
+          .snapshots()
+          .listen(
+            (snapshot) => updateSource('allParticipantIds', snapshot),
+            onError: addOptionalSessionError,
+          );
+    };
+    controller.onCancel = () async {
+      await participantSub?.cancel();
+      await sessionSub?.cancel();
+    };
+
+    return controller.stream;
+  }
+
+  void _upsertTaskPartnerPreview(
+    Map<String, TaskSharedPartner> partnersByUid, {
+    required String uid,
+    String? email,
+    String? displayName,
+  }) {
+    final normalizedUid = uid.trim();
+    if (normalizedUid.isEmpty) return;
+    final normalizedEmail = email?.trim();
+    final normalizedDisplayName = displayName?.trim();
+    final existing = partnersByUid[normalizedUid];
+    final nextEmail = normalizedEmail != null && normalizedEmail.isNotEmpty
+        ? normalizedEmail
+        : existing?.email ?? 'FocusBloom user';
+    final nextDisplayName =
+        normalizedDisplayName != null && normalizedDisplayName.isNotEmpty
+        ? normalizedDisplayName
+        : existing?.displayName;
+    partnersByUid[normalizedUid] = TaskSharedPartner(
+      uid: normalizedUid,
+      email: nextEmail,
+      displayName: nextDisplayName,
+    );
+  }
+
+  Future<DocumentSnapshot<Map<String, dynamic>>> _readConfirmedFriendDoc({
+    required String currentUid,
+    required String friendUid,
+  }) async {
+    try {
+      return await _users
+          .doc(currentUid)
+          .collection('friends')
+          .doc(friendUid)
+          .get();
+    } on FirebaseException catch (error) {
+      throw SharedSessionInviteException(
+        _firebaseErrorMessage('Could not verify selected friend', error),
+      );
+    }
+  }
+
+  String _firebaseErrorMessage(String prefix, FirebaseException error) {
+    final detail = error.message?.trim();
+    if (detail == null || detail.isEmpty) {
+      return '$prefix. Firebase error: ${error.code}.';
+    }
+    return '$prefix. Firebase error: ${error.code}: $detail';
   }
 
   List<String> _readStringList(dynamic value) {

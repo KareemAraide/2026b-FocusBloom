@@ -35,16 +35,7 @@ class SharedSessionActivityService {
     final uid = _uid;
     if (uid == null || uid.isEmpty) return;
 
-    final snapshot = await _invites
-        .where('participantIds', arrayContains: uid)
-        .get();
-    final activeDocs = <DocumentSnapshot<Map<String, dynamic>>>[
-      ...snapshot.docs.where((doc) {
-        final data = doc.data();
-        final status = data['status'] as String?;
-        return status != 'rejected' && status != 'canceled';
-      }),
-    ];
+    final activeDocs = await _fetchVisibleSessionDocsForUid(uid);
     final matchingSessionKeys = <String>{};
     for (final doc in activeDocs) {
       final data = doc.data();
@@ -87,14 +78,19 @@ class SharedSessionActivityService {
     }
     if (matchingDocs.isEmpty) return;
 
+    final allParticipantIds = _readAllParticipantIds(matchingDocs);
+    final writableMatchingDocs = matchingDocs.where((doc) {
+      return _readStringList(doc.data()?['participantIds']).contains(uid);
+    });
     final batch = FirebaseFirestore.instance.batch();
-    for (final doc in matchingDocs) {
+    for (final doc in writableMatchingDocs) {
       batch.set(
         doc.reference,
         _payload(
           uid: uid,
           event: event,
           participantStatuses: doc.data()?['participantStatuses'],
+          allParticipantIds: allParticipantIds,
         ),
         SetOptions(merge: true),
       );
@@ -112,6 +108,7 @@ class SharedSessionActivityService {
     required String uid,
     required SharedSessionActivityEvent event,
     required dynamic participantStatuses,
+    required Set<String> allParticipantIds,
   }) {
     final now = FieldValue.serverTimestamp();
     final text = switch (event) {
@@ -134,8 +131,11 @@ class SharedSessionActivityService {
       participantStatuses,
     );
     nextParticipantStatuses[uid] = _statusForEvent(event).firestoreValue;
+    final sortedParticipantIds = allParticipantIds.toList(growable: false)
+      ..sort();
     return {
       'activeParticipantUids': activeParticipantUpdate,
+      'allParticipantIds': sortedParticipantIds,
       'participantStatuses': nextParticipantStatuses,
       'lastActivityText': text,
       'lastActivityUserUid': uid,
@@ -147,6 +147,66 @@ class SharedSessionActivityService {
 
   String _sessionKey(String senderUid, String ownerTaskId) {
     return '${senderUid.trim()}::${ownerTaskId.trim()}';
+  }
+
+  Future<List<DocumentSnapshot<Map<String, dynamic>>>>
+  _fetchVisibleSessionDocsForUid(String uid) async {
+    final docsById = <String, DocumentSnapshot<Map<String, dynamic>>>{};
+    final participantSnapshot = await _invites
+        .where('participantIds', arrayContains: uid)
+        .get();
+    for (final doc in participantSnapshot.docs) {
+      docsById[doc.id] = doc;
+    }
+
+    try {
+      final sessionSnapshot = await _invites
+          .where('allParticipantIds', arrayContains: uid)
+          .get();
+      for (final doc in sessionSnapshot.docs) {
+        docsById[doc.id] = doc;
+      }
+    } on FirebaseException catch (error) {
+      if (error.code != 'permission-denied') rethrow;
+    }
+
+    return docsById.values
+        .where((doc) {
+          final data = doc.data();
+          final status = data?['status'] as String?;
+          return status != 'rejected' && status != 'canceled';
+        })
+        .toList(growable: false);
+  }
+
+  Set<String> _readAllParticipantIds(
+    Iterable<DocumentSnapshot<Map<String, dynamic>>> docs,
+  ) {
+    final participantIds = <String>{};
+    for (final doc in docs) {
+      final data = doc.data();
+      if (data == null) continue;
+      _addParticipantId(
+        participantIds,
+        (data['senderUid'] as String?)?.trim() ?? '',
+      );
+      _addParticipantId(
+        participantIds,
+        (data['receiverUid'] as String?)?.trim() ?? '',
+      );
+      for (final uid in _readStringList(data['participantIds'])) {
+        _addParticipantId(participantIds, uid);
+      }
+      for (final uid in _readStringList(data['allParticipantIds'])) {
+        _addParticipantId(participantIds, uid);
+      }
+    }
+    return participantIds;
+  }
+
+  void _addParticipantId(Set<String> participantIds, String uid) {
+    final normalizedUid = uid.trim();
+    if (normalizedUid.isNotEmpty) participantIds.add(normalizedUid);
   }
 
   SharedSessionParticipantStatus _statusForEvent(
@@ -177,5 +237,14 @@ class SharedSessionActivityService {
       statuses[uid] = status;
     }
     return statuses;
+  }
+
+  List<String> _readStringList(dynamic value) {
+    return (value as List<dynamic>?)
+            ?.whereType<String>()
+            .map((uid) => uid.trim())
+            .where((uid) => uid.isNotEmpty)
+            .toList(growable: false) ??
+        const <String>[];
   }
 }

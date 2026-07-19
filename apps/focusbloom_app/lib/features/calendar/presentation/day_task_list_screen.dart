@@ -189,6 +189,7 @@ class _DayTaskListScreenState extends State<DayTaskListScreen> with RouteAware {
         categoryId: task.categoryId,
         deadlineAt: task.deadlineAt,
         sharedFriendUids: inviteSelection.friendUids,
+        sharedPartnerPreviews: inviteSelection.partnerPreviews,
         sharedSessionInviteeCanEdit: inviteSelection.inviteeCanEdit,
       ),
       onStartFocus: task.completed
@@ -235,9 +236,10 @@ class _DayTaskListScreenState extends State<DayTaskListScreen> with RouteAware {
           debugPrint('Shared session invite sync failed: $error');
           debugPrintStack(stackTrace: stackTrace);
           if (mounted) {
-            _showMessage(
-              'Task updated, but shared friends could not be changed.',
-            );
+            final message = error is SharedSessionInviteException
+                ? 'Task updated, but ${error.message}'
+                : 'Task updated, but shared friends could not be changed.';
+            _showMessage(message);
           }
           return true;
         }

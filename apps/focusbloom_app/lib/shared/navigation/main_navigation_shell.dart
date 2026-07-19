@@ -1,11 +1,9 @@
 import 'package:flutter/material.dart';
 
 import '../../features/calendar/presentation/calendar_screen.dart';
-import '../../features/friends/data/friends_service.dart';
 import '../../features/friends/presentation/friends_screen.dart';
 import '../../features/home/presentation/home_screen.dart';
 import '../../features/profile/presentation/profile_screen.dart';
-import '../../features/shared_sessions/data/shared_session_invite_service.dart';
 import '../../features/shop/presentation/shop_screen.dart';
 import 'app_routes.dart';
 
@@ -90,14 +88,8 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
           destinations: [
             for (final destination in _destinations)
               NavigationDestination(
-                icon: destination.route == AppRoutes.friends
-                    ? _FriendsPendingIndicator(child: Icon(destination.icon))
-                    : Icon(destination.icon),
-                selectedIcon: destination.route == AppRoutes.friends
-                    ? _FriendsPendingIndicator(
-                        child: Icon(destination.selectedIcon),
-                      )
-                    : Icon(destination.selectedIcon),
+                icon: Icon(destination.icon),
+                selectedIcon: Icon(destination.selectedIcon),
                 label: destination.label,
               ),
           ],
@@ -121,30 +113,4 @@ class _MainNavigationDestination {
   final IconData icon;
   final IconData selectedIcon;
   final Widget Function() buildPage;
-}
-
-class _FriendsPendingIndicator extends StatelessWidget {
-  const _FriendsPendingIndicator({required this.child});
-
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    return StreamBuilder<int>(
-      stream: FriendsService.instance.watchIncomingFriendRequestCount(),
-      builder: (context, friendSnapshot) {
-        return StreamBuilder<int>(
-          stream: SharedSessionInviteService.instance
-              .watchIncomingPendingInviteCount(),
-          builder: (context, sessionSnapshot) {
-            final hasPending =
-                (friendSnapshot.data ?? 0) > 0 ||
-                (sessionSnapshot.data ?? 0) > 0;
-            if (!hasPending) return child;
-            return Badge(smallSize: 9, child: child);
-          },
-        );
-      },
-    );
-  }
 }

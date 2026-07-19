@@ -173,6 +173,7 @@ class TaskDraft {
     required this.categoryId,
     this.deadlineAt,
     this.sharedFriendUids = const <String>[],
+    this.sharedPartnerPreviews = const <TaskSharedPartner>[],
     this.sharedSessionInviteeCanEdit = false,
   });
 
@@ -184,6 +185,24 @@ class TaskDraft {
   final String categoryId;
   final DateTime? deadlineAt;
   final List<String> sharedFriendUids;
+  final List<TaskSharedPartner> sharedPartnerPreviews;
   final bool sharedSessionInviteeCanEdit;
   int get workTimeMinutes => (workTimeSeconds / 60).ceil();
+}
+
+class TaskSharedPartner {
+  const TaskSharedPartner({
+    required this.uid,
+    required this.email,
+    this.displayName,
+  });
+
+  final String uid;
+  final String email;
+  final String? displayName;
+
+  String get displayLabel {
+    final name = displayName?.trim();
+    return name == null || name.isEmpty ? email : name;
+  }
 }

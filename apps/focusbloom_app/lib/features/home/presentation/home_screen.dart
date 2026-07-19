@@ -252,7 +252,10 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
         debugPrint('Shared session invite failed: $error');
         debugPrintStack(stackTrace: stackTrace);
         if (!mounted) return;
-        _showMessage('Task created, but shared invite could not be sent.');
+        final message = error is SharedSessionInviteException
+            ? 'Task created, but ${error.message}'
+            : 'Task created, but shared invite could not be sent.';
+        _showMessage(message);
         return;
       }
     }
@@ -300,6 +303,7 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
         categoryId: task.categoryId,
         deadlineAt: task.deadlineAt,
         sharedFriendUids: inviteSelection.friendUids,
+        sharedPartnerPreviews: inviteSelection.partnerPreviews,
         sharedSessionInviteeCanEdit: inviteSelection.inviteeCanEdit,
       ),
       onStartFocus: task.completed

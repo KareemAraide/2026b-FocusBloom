@@ -116,14 +116,20 @@ class FriendsService {
       acceptedRequestsSubscription = _requests
           .where('participantIds', arrayContains: uid)
           .snapshots()
-          .listen((snapshot) {
-            acceptedRequestFriends = snapshot.docs
-                .where((doc) => doc.data()['status'] == 'accepted')
-                .map((doc) => _friendFromAcceptedRequest(doc, uid))
-                .whereType<FriendListItem>()
-                .toList(growable: false);
-            emitFriends();
-          }, onError: controller.addError);
+          .listen(
+            (snapshot) {
+              acceptedRequestFriends = snapshot.docs
+                  .where((doc) => doc.data()['status'] == 'accepted')
+                  .map((doc) => _friendFromAcceptedRequest(doc, uid))
+                  .whereType<FriendListItem>()
+                  .toList(growable: false);
+              emitFriends();
+            },
+            onError: (_, _) {
+              acceptedRequestFriends = const <FriendListItem>[];
+              emitFriends();
+            },
+          );
     };
 
     controller.onCancel = () async {
@@ -287,6 +293,7 @@ class FriendsService {
 
   Future<void> acceptRequest(String requestId) async {
     final currentUid = _requireUid();
+    final currentEmail = _requireEmail();
     final requestRef = _requests.doc(requestId);
 
     await FirebaseFirestore.instance.runTransaction((transaction) async {
@@ -303,6 +310,14 @@ class FriendsService {
       final senderEmail =
           (data['senderEmail'] as String?)?.trim() ?? 'FocusBloom user';
       final senderDisplayName = (data['senderDisplayName'] as String?)?.trim();
+      final receiverEmail =
+          (data['receiverEmail'] as String?)?.trim().isNotEmpty == true
+          ? (data['receiverEmail'] as String).trim()
+          : currentEmail;
+      final receiverDisplayName =
+          (data['receiverDisplayName'] as String?)?.trim().isNotEmpty == true
+          ? (data['receiverDisplayName'] as String).trim()
+          : _displayName;
       transaction.set(
         _users.doc(currentUid).collection('friends').doc(senderUid),
         {
@@ -311,6 +326,20 @@ class FriendsService {
           'emailLower': normalizeFriendEmail(senderEmail),
           if (senderDisplayName != null && senderDisplayName.isNotEmpty)
             'displayName': senderDisplayName,
+          'status': 'confirmed',
+          'sinceAt': FieldValue.serverTimestamp(),
+          'updatedAt': FieldValue.serverTimestamp(),
+        },
+        SetOptions(merge: true),
+      );
+      transaction.set(
+        _users.doc(senderUid).collection('friends').doc(currentUid),
+        {
+          'uid': currentUid,
+          'email': receiverEmail,
+          'emailLower': normalizeFriendEmail(receiverEmail),
+          if (receiverDisplayName != null && receiverDisplayName.isNotEmpty)
+            'displayName': receiverDisplayName,
           'status': 'confirmed',
           'sinceAt': FieldValue.serverTimestamp(),
           'updatedAt': FieldValue.serverTimestamp(),

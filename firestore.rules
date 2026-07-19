@@ -24,30 +24,42 @@ service cloud.firestore {
         uid() in data.participantIds;
     }
 
+    function isSessionParticipant(data) {
+      return isParticipant(data) ||
+        (
+          signedIn() &&
+          'allParticipantIds' in data &&
+          data.allParticipantIds is list &&
+          uid() in data.allParticipantIds
+        );
+    }
+
     function validParticipantPair(data) {
       return data.participantIds is list &&
         data.senderUid in data.participantIds &&
         data.receiverUid in data.participantIds &&
+        data.senderUid != data.receiverUid &&
         data.participantIds.size() >= 2;
     }
 
-    function validStatus(value) {
-      return value in ['pending', 'accepted', 'rejected', 'canceled'];
-    }
-
-    function sharedInviteCoreUnchanged() {
+    function friendRequestCoreUnchanged() {
       return request.resource.data.senderUid == resource.data.senderUid &&
         request.resource.data.receiverUid == resource.data.receiverUid &&
-        request.resource.data.taskId == resource.data.taskId &&
-        request.resource.data.senderEmail == resource.data.senderEmail &&
-        request.resource.data.receiverEmail == resource.data.receiverEmail &&
+        request.resource.data.participantIds == resource.data.participantIds &&
         request.resource.data.createdAt == resource.data.createdAt;
     }
 
-    function sharedInviteStillIncludesExistingParticipants() {
-      return request.resource.data.participantIds is list &&
-        request.resource.data.participantIds.hasAll(resource.data.participantIds) &&
-        uid() in request.resource.data.participantIds;
+    function friendRequestResponseChangedOnly() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+        'status',
+        'acceptedAt',
+        'rejectedAt',
+        'updatedAt'
+      ]);
+    }
+
+    function validFriendRequestResponse() {
+      return request.resource.data.status in ['accepted', 'rejected'];
     }
 
     function publicProfileBelongsToCaller(profileId) {
@@ -59,20 +71,92 @@ service cloud.firestore {
       return signedIn() &&
         (
           isOwner(userId) ||
-          (
-            uid() == friendId &&
-            request.resource.data.uid == uid() &&
-            request.resource.data.status in [
-              'incoming',
-              'requested',
-              'confirmed'
-            ]
-          )
-        );
+          uid() == friendId
+        ) &&
+        request.resource.data.uid == friendId &&
+        request.resource.data.status in [
+          'incoming',
+          'requested',
+          'confirmed'
+        ];
     }
 
     function canDeleteFriendRecord(userId, friendId) {
       return signedIn() && (isOwner(userId) || uid() == friendId);
+    }
+
+    function sharedInviteCoreUnchanged() {
+      return request.resource.data.senderUid == resource.data.senderUid &&
+        request.resource.data.receiverUid == resource.data.receiverUid &&
+        request.resource.data.taskId == resource.data.taskId &&
+        request.resource.data.senderEmail == resource.data.senderEmail &&
+        request.resource.data.receiverEmail == resource.data.receiverEmail &&
+        request.resource.data.participantIds == resource.data.participantIds &&
+        request.resource.data.createdAt == resource.data.createdAt;
+    }
+
+    function sharedInviteResponseChangedOnly() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+        'status',
+        'receiverTaskId',
+        'participantStatuses',
+        'acceptedAt',
+        'rejectedAt',
+        'updatedAt'
+      ]);
+    }
+
+    function validSharedInviteResponse() {
+      return request.resource.data.status in ['accepted', 'rejected'];
+    }
+
+    function sharedTaskDetailsChangedOnly() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+        'taskTitle',
+        'taskDescription',
+        'scheduledStartAt',
+        'scheduledEndAt',
+        'workTimeSeconds',
+        'workTimeMinutes',
+        'categoryId',
+        'deadlineAt',
+        'sharedTaskUpdatedAt',
+        'sharedTaskUpdatedByUid',
+        'updatedAt'
+      ]);
+    }
+
+    function sharedActivityChangedOnly() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+        'activeParticipantUids',
+        'allParticipantIds',
+        'participantStatuses',
+        'lastActivityText',
+        'lastActivityUserUid',
+        'lastActivityType',
+        'lastActivityAt',
+        'updatedAt'
+      ]);
+    }
+
+    function sharedInviteCanBeEditedByCaller() {
+      return uid() == resource.data.senderUid ||
+        (
+          uid() == resource.data.receiverUid &&
+          resource.data.status == 'accepted' &&
+          resource.data.canInviteeEdit == true
+        );
+    }
+
+    function sharedActivityAllowedForCaller() {
+      return isParticipant(resource.data) &&
+        (
+          resource.data.status == 'accepted' ||
+          (
+            resource.data.status == 'pending' &&
+            uid() == resource.data.senderUid
+          )
+        );
     }
 
     match /publicUserProfiles/{profileId} {
@@ -118,32 +202,29 @@ service cloud.firestore {
     }
 
     match /friendRequests/{requestId} {
-      allow get, list: if isParticipant(resource.data);
+      allow get: if signedIn();
+      allow list: if isParticipant(resource.data);
 
       allow create: if signedIn() &&
         request.resource.data.senderUid == uid() &&
-        request.resource.data.receiverUid is string &&
+        isString(request.resource.data.receiverUid) &&
         request.resource.data.receiverUid != uid() &&
         request.resource.data.status == 'pending' &&
         validParticipantPair(request.resource.data);
 
       allow update: if isParticipant(resource.data) &&
         isParticipant(request.resource.data) &&
-        request.resource.data.senderUid == resource.data.senderUid &&
-        request.resource.data.receiverUid == resource.data.receiverUid &&
-        request.resource.data.participantIds == resource.data.participantIds &&
-        validStatus(request.resource.data.status);
+        uid() == resource.data.receiverUid &&
+        resource.data.status == 'pending' &&
+        friendRequestCoreUnchanged() &&
+        friendRequestResponseChangedOnly() &&
+        validFriendRequestResponse();
 
       allow delete: if isParticipant(resource.data);
     }
 
     match /sharedSessionInvites/{inviteId} {
-      allow get, list: if signedIn() &&
-        (
-          resource.data.senderUid == uid() ||
-          resource.data.receiverUid == uid() ||
-          isParticipant(resource.data)
-        );
+      allow read: if isSessionParticipant(resource.data);
 
       allow create: if signedIn() &&
         request.resource.data.senderUid == uid() &&
@@ -155,8 +236,23 @@ service cloud.firestore {
       allow update: if isParticipant(resource.data) &&
         isParticipant(request.resource.data) &&
         sharedInviteCoreUnchanged() &&
-        sharedInviteStillIncludesExistingParticipants() &&
-        validStatus(request.resource.data.status);
+        (
+          (
+            uid() == resource.data.receiverUid &&
+            resource.data.status == 'pending' &&
+            sharedInviteResponseChangedOnly() &&
+            validSharedInviteResponse()
+          ) ||
+          (
+            sharedInviteCanBeEditedByCaller() &&
+            resource.data.status in ['pending', 'accepted'] &&
+            sharedTaskDetailsChangedOnly()
+          ) ||
+          (
+            sharedActivityAllowedForCaller() &&
+            sharedActivityChangedOnly()
+          )
+        );
 
       allow delete: if isParticipant(resource.data);
     }
