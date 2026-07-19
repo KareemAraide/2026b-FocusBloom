@@ -46,6 +46,9 @@ class SharedSessionInviteService {
 
   String? get _email => FirebaseAuth.instance.currentUser?.email?.trim();
 
+  String? get _displayName =>
+      FirebaseAuth.instance.currentUser?.displayName?.trim();
+
   String? _invitesStreamUid;
   CachedRealtimeStream<List<SharedSessionInvite>>? _invitesStreamCache;
 
@@ -91,6 +94,162 @@ class SharedSessionInviteService {
           )
           .length;
     });
+  }
+
+  Stream<SharedSessionFocusCount> watchFocusCountForTask(String taskId) {
+    final uid = _uid;
+    final normalizedTaskId = taskId.trim();
+    if (uid == null || uid.isEmpty || normalizedTaskId.isEmpty) {
+      return Stream<SharedSessionFocusCount>.value(
+        SharedSessionFocusCount.empty,
+      );
+    }
+    return _invites.where('participantIds', arrayContains: uid).snapshots().map(
+      (snapshot) {
+        final sessionDocs = snapshot.docs
+            .where((doc) {
+              return _isVisibleParticipantStatus(
+                doc.data()['status'] as String?,
+              );
+            })
+            .toList(growable: false);
+        final matchingSessionKeys = <String>{};
+        for (final doc in sessionDocs) {
+          final data = doc.data();
+          final inviteStatus = data['status'] as String?;
+          final senderUid = (data['senderUid'] as String?)?.trim() ?? '';
+          final receiverUid = (data['receiverUid'] as String?)?.trim() ?? '';
+          final ownerTaskId = (data['taskId'] as String?)?.trim() ?? '';
+          final receiverTaskId =
+              (data['receiverTaskId'] as String?)?.trim() ?? '';
+          final matchesTask =
+              (senderUid == uid && ownerTaskId == normalizedTaskId) ||
+              (inviteStatus ==
+                      SharedSessionInviteStatus.accepted.firestoreValue &&
+                  receiverUid == uid &&
+                  receiverTaskId == normalizedTaskId);
+          if (matchesTask) {
+            matchingSessionKeys.add(_sessionKey(senderUid, ownerTaskId));
+          }
+        }
+        if (matchingSessionKeys.isEmpty) return SharedSessionFocusCount.empty;
+
+        final activeParticipantUids = <String>{};
+        final participantsByUid = <String, SharedSessionParticipant>{};
+        final participantStatusesByUid =
+            <String, SharedSessionParticipantStatus>{};
+        for (final doc in sessionDocs) {
+          final data = doc.data();
+          final inviteStatus = SharedSessionInviteStatusX.fromFirestore(
+            data['status'] as String?,
+          );
+          final senderUid = (data['senderUid'] as String?)?.trim() ?? '';
+          final receiverUid = (data['receiverUid'] as String?)?.trim() ?? '';
+          final ownerTaskId = (data['taskId'] as String?)?.trim() ?? '';
+          if (!matchingSessionKeys.contains(
+            _sessionKey(senderUid, ownerTaskId),
+          )) {
+            continue;
+          }
+          final participantProfiles = _readParticipantProfiles(
+            data['participantProfiles'],
+          );
+          for (final entry in participantProfiles.entries) {
+            final profile = entry.value;
+            _upsertParticipant(
+              participantsByUid,
+              uid: entry.key,
+              email: profile['email'],
+              displayName: profile['displayName'],
+              skinPackageId: profile['skinPackageId'],
+            );
+          }
+          _upsertParticipant(
+            participantsByUid,
+            uid: senderUid,
+            email: (data['senderEmail'] as String?)?.trim(),
+            displayName: (data['senderDisplayName'] as String?)?.trim(),
+          );
+          _upsertParticipant(
+            participantsByUid,
+            uid: receiverUid,
+            email: (data['receiverEmail'] as String?)?.trim(),
+            displayName: (data['receiverDisplayName'] as String?)?.trim(),
+          );
+          for (final participantUid in _readStringList(
+            data['participantIds'],
+          )) {
+            _upsertParticipant(participantsByUid, uid: participantUid);
+          }
+          if (senderUid.isNotEmpty) {
+            participantStatusesByUid.putIfAbsent(
+              senderUid,
+              () => SharedSessionParticipantStatus.joined,
+            );
+          }
+          activeParticipantUids.addAll(
+            _readStringList(data['activeParticipantUids']),
+          );
+          final participantStatuses = _readParticipantStatuses(
+            data['participantStatuses'],
+          );
+          participantStatusesByUid.addAll(participantStatuses);
+          _applyInviteParticipantStatuses(
+            participantStatusesByUid,
+            inviteStatus: inviteStatus,
+            senderUid: senderUid,
+            receiverUid: receiverUid,
+          );
+          final lastActivityUid =
+              (data['lastActivityUserUid'] as String?)?.trim() ?? '';
+          if (lastActivityUid.isNotEmpty &&
+              !participantStatusesByUid.containsKey(lastActivityUid)) {
+            participantStatusesByUid[lastActivityUid] =
+                SharedSessionParticipantStatusX.fromFirestore(
+                  data['lastActivityType'] as String?,
+                );
+          }
+        }
+        if (participantsByUid.containsKey(uid)) {
+          _upsertParticipant(
+            participantsByUid,
+            uid: uid,
+            email: _email,
+            displayName: _displayName,
+          );
+        }
+        activeParticipantUids.removeWhere(
+          (activeUid) => !participantsByUid.containsKey(activeUid),
+        );
+        final participants =
+            participantsByUid.values
+                .map((participant) {
+                  var status =
+                      participantStatusesByUid[participant.uid] ??
+                      SharedSessionParticipantStatus.joined;
+                  if (activeParticipantUids.contains(participant.uid)) {
+                    status = SharedSessionParticipantStatus.focusing;
+                  } else if (status ==
+                      SharedSessionParticipantStatus.focusing) {
+                    status = SharedSessionParticipantStatus.joined;
+                  }
+                  return participant.copyWith(status: status);
+                })
+                .toList(growable: false)
+              ..sort((a, b) {
+                final statusComparison = _statusSortOrder(
+                  a.status,
+                ).compareTo(_statusSortOrder(b.status));
+                if (statusComparison != 0) return statusComparison;
+                return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+              });
+        return SharedSessionFocusCount(
+          focusingCount: activeParticipantUids.length,
+          participantCount: participantsByUid.length,
+          participants: participants,
+        );
+      },
+    );
   }
 
   Future<void> sendInvitesForTask({
@@ -140,14 +299,21 @@ class SharedSessionInviteService {
           (friendData?['email'] as String?)?.trim().isNotEmpty == true
           ? (friendData!['email'] as String).trim()
           : 'FocusBloom user';
+      final receiverDisplayName = (friendData?['displayName'] as String?)
+          ?.trim();
+      final senderDisplayName = _displayName;
       final inviteRef = _invites.doc();
       inviteIds.add(inviteRef.id);
       participantUids.add(friendUid);
       batch.set(inviteRef, {
         'senderUid': currentUid,
         'senderEmail': currentEmail,
+        if (senderDisplayName != null && senderDisplayName.isNotEmpty)
+          'senderDisplayName': senderDisplayName,
         'receiverUid': friendUid,
         'receiverEmail': receiverEmail,
+        if (receiverDisplayName != null && receiverDisplayName.isNotEmpty)
+          'receiverDisplayName': receiverDisplayName,
         'taskId': taskId,
         'taskTitle': draft.title.trim(),
         'taskDescription': draft.description.trim(),
@@ -162,6 +328,22 @@ class SharedSessionInviteService {
         'scheduledEndAt': Timestamp.fromDate(draft.endAt),
         'status': SharedSessionInviteStatus.pending.firestoreValue,
         'participantIds': <String>[currentUid, friendUid],
+        'participantStatuses': <String, String>{
+          currentUid: SharedSessionParticipantStatus.joined.firestoreValue,
+          friendUid: SharedSessionParticipantStatus.pending.firestoreValue,
+        },
+        'participantProfiles': <String, Map<String, String>>{
+          currentUid: <String, String>{
+            'email': currentEmail,
+            if (senderDisplayName != null && senderDisplayName.isNotEmpty)
+              'displayName': senderDisplayName,
+          },
+          friendUid: <String, String>{
+            'email': receiverEmail,
+            if (receiverDisplayName != null && receiverDisplayName.isNotEmpty)
+              'displayName': receiverDisplayName,
+          },
+        },
         'createdAt': FieldValue.serverTimestamp(),
         'updatedAt': FieldValue.serverTimestamp(),
       });
@@ -198,20 +380,53 @@ class SharedSessionInviteService {
     final snapshot = await _invites
         .where('participantIds', arrayContains: currentUid)
         .get();
-    final friendUids = <String>[];
+    final matchingSessionKeys = <String>{};
+    final friendUids = <String>{};
     var inviteeCanEdit = false;
     for (final doc in snapshot.docs) {
       final data = doc.data();
-      if (data['senderUid'] != currentUid) continue;
-      if (data['taskId'] != normalizedTaskId) continue;
       if (!_isActiveInviteStatus(data['status'] as String?)) continue;
+      final status = data['status'] as String?;
+      final senderUid = (data['senderUid'] as String?)?.trim() ?? '';
       final receiverUid = (data['receiverUid'] as String?)?.trim() ?? '';
-      if (receiverUid.isEmpty) continue;
-      friendUids.add(receiverUid);
+      final ownerTaskId = (data['taskId'] as String?)?.trim() ?? '';
+      final receiverTaskId = (data['receiverTaskId'] as String?)?.trim() ?? '';
+      final matchesOwnerTask =
+          senderUid == currentUid && ownerTaskId == normalizedTaskId;
+      final matchesReceiverTask =
+          status == SharedSessionInviteStatus.accepted.firestoreValue &&
+          receiverUid == currentUid &&
+          receiverTaskId == normalizedTaskId;
+      if (!matchesOwnerTask && !matchesReceiverTask) continue;
+      matchingSessionKeys.add(_sessionKey(senderUid, ownerTaskId));
       inviteeCanEdit = inviteeCanEdit || data['canInviteeEdit'] == true;
     }
+    if (matchingSessionKeys.isNotEmpty) {
+      for (final doc in snapshot.docs) {
+        final data = doc.data();
+        if (!_isActiveInviteStatus(data['status'] as String?)) continue;
+        final senderUid = (data['senderUid'] as String?)?.trim() ?? '';
+        final receiverUid = (data['receiverUid'] as String?)?.trim() ?? '';
+        final ownerTaskId = (data['taskId'] as String?)?.trim() ?? '';
+        if (!matchingSessionKeys.contains(
+          _sessionKey(senderUid, ownerTaskId),
+        )) {
+          continue;
+        }
+        if (senderUid.isNotEmpty && senderUid != currentUid) {
+          friendUids.add(senderUid);
+        }
+        if (receiverUid.isNotEmpty && receiverUid != currentUid) {
+          friendUids.add(receiverUid);
+        }
+        for (final participantUid in _readStringList(data['participantIds'])) {
+          if (participantUid != currentUid) friendUids.add(participantUid);
+        }
+        inviteeCanEdit = inviteeCanEdit || data['canInviteeEdit'] == true;
+      }
+    }
     return SharedSessionInviteSelection(
-      friendUids: friendUids.toSet().toList(growable: false),
+      friendUids: friendUids.toList(growable: false)..sort(),
       inviteeCanEdit: inviteeCanEdit,
     );
   }
@@ -389,5 +604,138 @@ class SharedSessionInviteService {
   bool _isActiveInviteStatus(String? status) {
     return status == SharedSessionInviteStatus.pending.firestoreValue ||
         status == SharedSessionInviteStatus.accepted.firestoreValue;
+  }
+
+  bool _isVisibleParticipantStatus(String? status) {
+    return status == SharedSessionInviteStatus.pending.firestoreValue ||
+        status == SharedSessionInviteStatus.accepted.firestoreValue;
+  }
+
+  String _sessionKey(String senderUid, String ownerTaskId) {
+    return '${senderUid.trim()}::${ownerTaskId.trim()}';
+  }
+
+  List<String> _readStringList(dynamic value) {
+    return (value as List<dynamic>?)
+            ?.whereType<String>()
+            .map((uid) => uid.trim())
+            .where((uid) => uid.isNotEmpty)
+            .toList(growable: false) ??
+        const <String>[];
+  }
+
+  Map<String, SharedSessionParticipantStatus> _readParticipantStatuses(
+    dynamic value,
+  ) {
+    if (value is! Map) return const <String, SharedSessionParticipantStatus>{};
+    final statuses = <String, SharedSessionParticipantStatus>{};
+    for (final entry in value.entries) {
+      final uid = entry.key is String ? (entry.key as String).trim() : '';
+      if (uid.isEmpty) continue;
+      statuses[uid] = SharedSessionParticipantStatusX.fromFirestore(
+        entry.value is String ? entry.value as String : null,
+      );
+    }
+    return statuses;
+  }
+
+  void _applyInviteParticipantStatuses(
+    Map<String, SharedSessionParticipantStatus> statusesByUid, {
+    required SharedSessionInviteStatus inviteStatus,
+    required String senderUid,
+    required String receiverUid,
+  }) {
+    if (senderUid.isNotEmpty) {
+      statusesByUid.putIfAbsent(
+        senderUid,
+        () => SharedSessionParticipantStatus.joined,
+      );
+    }
+    if (receiverUid.isEmpty) return;
+    if (inviteStatus == SharedSessionInviteStatus.pending) {
+      statusesByUid[receiverUid] = SharedSessionParticipantStatus.pending;
+      return;
+    }
+    final receiverStatus = statusesByUid[receiverUid];
+    if (receiverStatus == null ||
+        receiverStatus == SharedSessionParticipantStatus.pending) {
+      statusesByUid[receiverUid] = SharedSessionParticipantStatus.joined;
+    }
+  }
+
+  Map<String, Map<String, String?>> _readParticipantProfiles(dynamic value) {
+    if (value is! Map) return const <String, Map<String, String?>>{};
+    final profiles = <String, Map<String, String?>>{};
+    for (final entry in value.entries) {
+      final uid = entry.key is String ? (entry.key as String).trim() : '';
+      final profile = entry.value;
+      if (uid.isEmpty || profile is! Map) continue;
+      profiles[uid] = <String, String?>{
+        'email': profile['email'] is String
+            ? (profile['email'] as String).trim()
+            : null,
+        'displayName': profile['displayName'] is String
+            ? (profile['displayName'] as String).trim()
+            : null,
+        'skinPackageId': profile['skinPackageId'] is String
+            ? (profile['skinPackageId'] as String).trim()
+            : null,
+      };
+    }
+    return profiles;
+  }
+
+  void _upsertParticipant(
+    Map<String, SharedSessionParticipant> participantsByUid, {
+    required String uid,
+    String? email,
+    String? displayName,
+    String? skinPackageId,
+  }) {
+    final normalizedUid = uid.trim();
+    if (normalizedUid.isEmpty) return;
+    final normalizedEmail = email?.trim();
+    final normalizedDisplayName = displayName?.trim();
+    final normalizedSkinPackageId = skinPackageId?.trim();
+    final name =
+        normalizedDisplayName != null && normalizedDisplayName.isNotEmpty
+        ? normalizedDisplayName
+        : normalizedEmail != null && normalizedEmail.isNotEmpty
+        ? normalizedEmail
+        : 'FocusBloom user';
+    final existing = participantsByUid[normalizedUid];
+    if (existing == null) {
+      participantsByUid[normalizedUid] = SharedSessionParticipant(
+        uid: normalizedUid,
+        name: name,
+        email: normalizedEmail?.isEmpty == true ? null : normalizedEmail,
+        skinPackageId: normalizedSkinPackageId?.isEmpty == true
+            ? null
+            : normalizedSkinPackageId,
+      );
+      return;
+    }
+    participantsByUid[normalizedUid] = existing.copyWith(
+      name: existing.name == 'FocusBloom user' ? name : existing.name,
+      email:
+          existing.email ??
+          (normalizedEmail?.isEmpty == true ? null : normalizedEmail),
+      skinPackageId:
+          existing.skinPackageId ??
+          (normalizedSkinPackageId?.isEmpty == true
+              ? null
+              : normalizedSkinPackageId),
+    );
+  }
+
+  int _statusSortOrder(SharedSessionParticipantStatus status) {
+    return switch (status) {
+      SharedSessionParticipantStatus.focusing => 0,
+      SharedSessionParticipantStatus.joined => 1,
+      SharedSessionParticipantStatus.pending => 2,
+      SharedSessionParticipantStatus.finished => 3,
+      SharedSessionParticipantStatus.left => 4,
+      SharedSessionParticipantStatus.declined => 5,
+    };
   }
 }

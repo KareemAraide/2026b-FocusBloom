@@ -304,10 +304,16 @@ class TaskService {
           latestTasks = value;
           emit();
         }, onError: controller.addError);
-        updateSub = _watchSharedSessionUpdates(uid).listen((value) {
-          latestUpdates = value;
-          emit();
-        }, onError: controller.addError);
+        updateSub = _watchSharedSessionUpdates(uid).listen(
+          (value) {
+            latestUpdates = value;
+            emit();
+          },
+          onError: (_) {
+            latestUpdates = const <String, Map<String, dynamic>>{};
+            emit();
+          },
+        );
       },
       onCancel: () async {
         await taskSub?.cancel();

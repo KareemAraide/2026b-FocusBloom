@@ -29,6 +29,78 @@ extension SharedSessionInviteStatusX on SharedSessionInviteStatus {
   }
 }
 
+enum SharedSessionParticipantStatus {
+  pending,
+  joined,
+  focusing,
+  finished,
+  declined,
+  left,
+}
+
+extension SharedSessionParticipantStatusX on SharedSessionParticipantStatus {
+  String get firestoreValue => switch (this) {
+    SharedSessionParticipantStatus.pending => 'pending',
+    SharedSessionParticipantStatus.joined => 'joined',
+    SharedSessionParticipantStatus.focusing => 'focusing',
+    SharedSessionParticipantStatus.finished => 'finished',
+    SharedSessionParticipantStatus.declined => 'declined',
+    SharedSessionParticipantStatus.left => 'left',
+  };
+
+  String get label => switch (this) {
+    SharedSessionParticipantStatus.pending => 'Pending',
+    SharedSessionParticipantStatus.joined => 'Joined',
+    SharedSessionParticipantStatus.focusing => 'Focusing',
+    SharedSessionParticipantStatus.finished => 'Finished',
+    SharedSessionParticipantStatus.declined => 'Declined',
+    SharedSessionParticipantStatus.left => 'Left',
+  };
+
+  static SharedSessionParticipantStatus fromFirestore(String? value) {
+    return switch (value) {
+      'pending' => SharedSessionParticipantStatus.pending,
+      'joined' || 'waiting' => SharedSessionParticipantStatus.joined,
+      'focusing' || 'started' => SharedSessionParticipantStatus.focusing,
+      'finished' => SharedSessionParticipantStatus.finished,
+      'declined' || 'rejected' => SharedSessionParticipantStatus.declined,
+      'left' => SharedSessionParticipantStatus.left,
+      _ => SharedSessionParticipantStatus.joined,
+    };
+  }
+}
+
+class SharedSessionParticipant {
+  const SharedSessionParticipant({
+    required this.uid,
+    required this.name,
+    this.email,
+    this.skinPackageId,
+    this.status = SharedSessionParticipantStatus.joined,
+  });
+
+  final String uid;
+  final String name;
+  final String? email;
+  final String? skinPackageId;
+  final SharedSessionParticipantStatus status;
+
+  SharedSessionParticipant copyWith({
+    String? name,
+    String? email,
+    String? skinPackageId,
+    SharedSessionParticipantStatus? status,
+  }) {
+    return SharedSessionParticipant(
+      uid: uid,
+      name: name ?? this.name,
+      email: email ?? this.email,
+      skinPackageId: skinPackageId ?? this.skinPackageId,
+      status: status ?? this.status,
+    );
+  }
+}
+
 class SharedSessionInvite {
   const SharedSessionInvite({
     required this.id,
@@ -140,4 +212,23 @@ class SharedSessionInvite {
     if (startAt == null || endAt == null) return 30 * 60;
     return endAt.difference(startAt).inSeconds.clamp(1, 24 * 60 * 60);
   }
+}
+
+class SharedSessionFocusCount {
+  const SharedSessionFocusCount({
+    required this.focusingCount,
+    required this.participantCount,
+    this.participants = const <SharedSessionParticipant>[],
+  });
+
+  static const empty = SharedSessionFocusCount(
+    focusingCount: 0,
+    participantCount: 0,
+  );
+
+  final int focusingCount;
+  final int participantCount;
+  final List<SharedSessionParticipant> participants;
+
+  bool get hasSharedParticipants => participantCount > 1;
 }

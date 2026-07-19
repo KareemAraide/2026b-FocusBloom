@@ -10,6 +10,7 @@ import '../../../shared/data/task_service.dart';
 import '../../../shared/models/app_settings.dart';
 import '../../../shared/models/focus_task.dart';
 import '../../../shared/models/task_category.dart';
+import '../../../shared/models/timer_launch_request.dart';
 import '../../../shared/navigation/app_route_observer.dart';
 import '../../../shared/navigation/app_routes.dart';
 import '../../../shared/presentation/widgets/app_scaffold.dart';
@@ -17,6 +18,7 @@ import '../../../shared/presentation/widgets/home_avatar.dart';
 import '../../../shared/presentation/screens/task_editor_screen.dart';
 import '../../../shared/state/app_settings_store.dart';
 import '../../../shared/state/avatar_state_store.dart';
+import '../../../shared/state/focus_mode_store.dart';
 import '../../shared_sessions/data/shared_session_invite_service.dart';
 import '../data/daily_focus_streak_service.dart';
 import 'home_task_display.dart';
@@ -246,7 +248,9 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
         if (!mounted) return;
         _showMessage('Task created and shared session invite sent.');
         return;
-      } catch (_) {
+      } catch (error, stackTrace) {
+        debugPrint('Shared session invite failed: $error');
+        debugPrintStack(stackTrace: stackTrace);
         if (!mounted) return;
         _showMessage('Task created, but shared invite could not be sent.');
         return;
@@ -268,12 +272,6 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
   }
 
   Future<FocusTask?> _openEditTask(FocusTask task) async {
-    if (!task.canEditDetails) {
-      if (mounted) {
-        _showMessage('This shared session cannot be edited.');
-      }
-      return null;
-    }
     var inviteSelection = const SharedSessionInviteSelection(
       friendUids: <String>[],
       inviteeCanEdit: false,
@@ -288,10 +286,11 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
       );
     }
     if (!mounted) return null;
-    final draft = await showTaskEditorScreen(
+    await showTaskEditorScreen(
       context: context,
       initialStartAt: task.startAt,
       allowFriendSharing: true,
+      canEdit: task.canEditDetails,
       initialDraft: TaskDraft(
         title: task.title,
         description: task.description,
@@ -303,6 +302,20 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
         sharedFriendUids: inviteSelection.friendUids,
         sharedSessionInviteeCanEdit: inviteSelection.inviteeCanEdit,
       ),
+      onStartFocus: task.completed
+          ? null
+          : () {
+              Navigator.of(context).pushNamed(
+                AppRoutes.timer,
+                arguments: TimerLaunchRequest(
+                  taskId: task.id,
+                  taskTitle: task.title,
+                  totalSeconds: task.workTimeSeconds,
+                  startImmediately: true,
+                  focusModeEnabled: FocusModeStore.instance.enabled,
+                ),
+              );
+            },
       onDelete: () async {
         try {
           await TaskService.instance.deleteTask(task.id);
@@ -315,30 +328,35 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
           return false;
         }
       },
+      onSave: (draft) async {
+        try {
+          await TaskService.instance.updateTask(taskId: task.id, draft: draft);
+        } catch (_) {
+          if (mounted) _showMessage('Could not update task.');
+          return false;
+        }
+
+        try {
+          await SharedSessionInviteService.instance.syncInvitesForTask(
+            taskId: task.id,
+            draft: draft,
+            friendUids: draft.sharedFriendUids,
+          );
+        } catch (error, stackTrace) {
+          debugPrint('Shared session invite sync failed: $error');
+          debugPrintStack(stackTrace: stackTrace);
+          if (mounted) {
+            _showMessage(
+              'Task updated, but shared friends could not be changed.',
+            );
+          }
+          return true;
+        }
+
+        if (mounted) _showMessage('Task updated.');
+        return true;
+      },
     );
-    if (draft == null) return null;
-    try {
-      await TaskService.instance.updateTask(taskId: task.id, draft: draft);
-    } catch (_) {
-      if (!mounted) return null;
-      _showMessage('Could not update task.');
-      return null;
-    }
-
-    try {
-      await SharedSessionInviteService.instance.syncInvitesForTask(
-        taskId: task.id,
-        draft: draft,
-        friendUids: draft.sharedFriendUids,
-      );
-    } catch (_) {
-      if (!mounted) return null;
-      _showMessage('Task updated, but shared friends could not be changed.');
-      return TaskService.instance.getTaskById(task.id);
-    }
-
-    if (!mounted) return null;
-    _showMessage('Task updated.');
     return TaskService.instance.getTaskById(task.id);
   }
 

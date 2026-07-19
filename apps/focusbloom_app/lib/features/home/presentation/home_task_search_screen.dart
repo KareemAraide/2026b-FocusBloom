@@ -5,7 +5,10 @@ import '../../../shared/data/task_service.dart';
 import '../../../shared/models/app_settings.dart';
 import '../../../shared/models/focus_task.dart';
 import '../../../shared/models/task_category.dart';
+import '../../../shared/models/timer_launch_request.dart';
+import '../../../shared/navigation/app_routes.dart';
 import '../../../shared/presentation/screens/task_editor_screen.dart';
+import '../../../shared/state/focus_mode_store.dart';
 import '../../../shared/utils/task_title_formatter.dart';
 import 'home_task_display.dart';
 import 'widgets/home_task_card.dart';
@@ -182,9 +185,10 @@ class _SearchTaskPanel extends StatelessWidget {
   final String Function(FocusTask, Map<String, TaskCategory>) categoryNameFor;
 
   Future<void> _openEditTask(BuildContext context, FocusTask task) async {
-    final draft = await showTaskEditorScreen(
+    await showTaskEditorScreen(
       context: context,
       initialStartAt: task.startAt,
+      canEdit: task.canEditDetails,
       initialDraft: TaskDraft(
         title: task.title,
         description: task.description,
@@ -194,6 +198,20 @@ class _SearchTaskPanel extends StatelessWidget {
         categoryId: task.categoryId,
         deadlineAt: task.deadlineAt,
       ),
+      onStartFocus: task.completed
+          ? null
+          : () {
+              Navigator.of(context).pushNamed(
+                AppRoutes.timer,
+                arguments: TimerLaunchRequest(
+                  taskId: task.id,
+                  taskTitle: task.title,
+                  totalSeconds: task.workTimeSeconds,
+                  startImmediately: true,
+                  focusModeEnabled: FocusModeStore.instance.enabled,
+                ),
+              );
+            },
       onDelete: () async {
         try {
           await TaskService.instance.deleteTask(task.id);
@@ -210,21 +228,23 @@ class _SearchTaskPanel extends StatelessWidget {
           return false;
         }
       },
+      onSave: (draft) async {
+        try {
+          await TaskService.instance.updateTask(taskId: task.id, draft: draft);
+          if (!context.mounted) return true;
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(const SnackBar(content: Text('Task updated.')));
+          return true;
+        } catch (_) {
+          if (!context.mounted) return false;
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Could not update task.')),
+          );
+          return false;
+        }
+      },
     );
-    if (draft == null) return;
-
-    try {
-      await TaskService.instance.updateTask(taskId: task.id, draft: draft);
-      if (!context.mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Task updated.')));
-    } catch (_) {
-      if (!context.mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Could not update task.')));
-    }
   }
 
   @override

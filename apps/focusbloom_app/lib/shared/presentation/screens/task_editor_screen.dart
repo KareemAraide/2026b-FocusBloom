@@ -19,7 +19,10 @@ Future<TaskDraft?> showTaskEditorScreen({
   required DateTime initialStartAt,
   TaskDraft? initialDraft,
   bool allowFriendSharing = false,
+  bool canEdit = true,
+  VoidCallback? onStartFocus,
   Future<bool> Function()? onDelete,
+  Future<bool> Function(TaskDraft draft)? onSave,
 }) {
   final isEditing = initialDraft != null;
   return Navigator.of(context).push<TaskDraft>(
@@ -29,11 +32,14 @@ Future<TaskDraft?> showTaskEditorScreen({
           initialStartAt: initialStartAt,
           initialDraft: initialDraft,
           allowFriendSharing: allowFriendSharing,
-          screenTitle: isEditing ? 'Edit task' : 'New task',
-          submitLabel: isEditing ? 'Save Changes' : 'Create Task',
+          canEdit: canEdit,
+          onStartFocus: onStartFocus,
+          screenTitle: isEditing ? 'Task details' : 'New task',
+          submitLabel: isEditing ? 'Save' : 'Create Task',
           onDelete: onDelete,
+          onSave: onSave,
           introText: isEditing
-              ? 'Make the task clear, scheduled, and ready to focus.'
+              ? 'Review this task before making changes.'
               : 'Set the title, schedule, and focus time before adding it.',
         );
       },
@@ -46,18 +52,24 @@ class _TaskEditorScreen extends StatefulWidget {
     required this.initialStartAt,
     this.initialDraft,
     this.allowFriendSharing = false,
+    this.canEdit = true,
+    this.onStartFocus,
     this.screenTitle = 'Task',
     this.submitLabel = 'Save',
     this.onDelete,
+    this.onSave,
     this.introText = 'Make the task clear, scheduled, and ready to focus.',
   });
 
   final DateTime initialStartAt;
   final TaskDraft? initialDraft;
   final bool allowFriendSharing;
+  final bool canEdit;
+  final VoidCallback? onStartFocus;
   final String screenTitle;
   final String submitLabel;
   final Future<bool> Function()? onDelete;
+  final Future<bool> Function(TaskDraft draft)? onSave;
   final String introText;
 
   @override
@@ -86,11 +98,17 @@ class _TaskEditorScreenState extends State<_TaskEditorScreen> {
   String? _selectedCategoryId;
   StreamSubscription<List<TaskCategory>>? _categoriesSubscription;
   StreamSubscription<List<FriendListItem>>? _friendsSubscription;
+  late TaskDraft? _savedDraft;
+  late bool _isEditMode;
+  bool _isSaving = false;
 
   @override
   void initState() {
     super.initState();
     final baseDraft = widget.initialDraft;
+    _savedDraft = baseDraft;
+    _isEditMode =
+        baseDraft == null || (widget.canEdit && widget.onSave == null);
     _startAt = baseDraft?.startAt ?? widget.initialStartAt;
     _deadlineAt = baseDraft?.deadlineAt;
 
@@ -118,6 +136,38 @@ class _TaskEditorScreenState extends State<_TaskEditorScreen> {
     if (widget.allowFriendSharing) {
       _bindFriends();
     }
+  }
+
+  void _applyDraftToFields(TaskDraft draft) {
+    _titleController.text = draft.title;
+    _descriptionController.text = draft.description;
+    _startAt = draft.startAt;
+    _endAt = draft.endAt;
+    _deadlineAt = draft.deadlineAt;
+    _selectedCategoryId = draft.categoryId;
+    _selectedFriendUids
+      ..clear()
+      ..addAll(draft.sharedFriendUids);
+    _allowSharedFriendEditing = draft.sharedSessionInviteeCanEdit;
+    _setWorkFromDuration(Duration(seconds: draft.workTimeSeconds));
+  }
+
+  void _enterEditMode() {
+    setState(() {
+      _isEditMode = true;
+    });
+  }
+
+  void _cancelEditMode() {
+    final draft = _savedDraft;
+    if (draft == null) {
+      Navigator.of(context).pop();
+      return;
+    }
+    setState(() {
+      _applyDraftToFields(draft);
+      _isEditMode = false;
+    });
   }
 
   @override
@@ -1009,35 +1059,58 @@ class _TaskEditorScreenState extends State<_TaskEditorScreen> {
     return null;
   }
 
-  void _submit() {
-    if (!(_formKey.currentState?.validate() ?? false)) return;
+  TaskDraft? _buildValidatedDraft() {
+    if (!(_formKey.currentState?.validate() ?? false)) return null;
 
     final workError = _validateWorkParts();
     if (workError != null) {
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text(workError)));
-      return;
+      return null;
     }
 
     final workDuration = _readWorkDuration();
     final workSeconds = workDuration.inSeconds;
     final resolvedEndAt = _startAt.add(workDuration);
 
-    Navigator.of(context).pop(
-      TaskDraft(
-        title: _titleController.text.trim(),
-        description: _descriptionController.text.trim(),
-        startAt: _startAt,
-        endAt: resolvedEndAt,
-        workTimeSeconds: workSeconds,
-        categoryId: _selectedCategoryId ?? kDefaultCategoryId,
-        deadlineAt: _deadlineAt,
-        sharedFriendUids: _selectedFriendUids.toList(growable: false),
-        sharedSessionInviteeCanEdit:
-            _selectedFriendUids.isNotEmpty && _allowSharedFriendEditing,
-      ),
+    return TaskDraft(
+      title: _titleController.text.trim(),
+      description: _descriptionController.text.trim(),
+      startAt: _startAt,
+      endAt: resolvedEndAt,
+      workTimeSeconds: workSeconds,
+      categoryId: _selectedCategoryId ?? kDefaultCategoryId,
+      deadlineAt: _deadlineAt,
+      sharedFriendUids: _selectedFriendUids.toList(growable: false),
+      sharedSessionInviteeCanEdit:
+          _selectedFriendUids.isNotEmpty && _allowSharedFriendEditing,
     );
+  }
+
+  Future<void> _submit() async {
+    if (_isSaving) return;
+    final draft = _buildValidatedDraft();
+    if (draft == null) return;
+
+    final onSave = widget.onSave;
+    if (onSave == null || widget.initialDraft == null) {
+      Navigator.of(context).pop(draft);
+      return;
+    }
+
+    setState(() {
+      _isSaving = true;
+    });
+    final saved = await onSave(draft);
+    if (!mounted) return;
+    setState(() {
+      _isSaving = false;
+      if (saved) {
+        _savedDraft = draft;
+        _isEditMode = false;
+      }
+    });
   }
 
   Future<void> _confirmDelete() async {
@@ -1880,8 +1953,8 @@ class _TaskEditorScreenState extends State<_TaskEditorScreen> {
               });
             },
             secondary: const Icon(Icons.edit_note_outlined),
-            title: const Text('Friend can edit their copy'),
-            subtitle: const Text('They can change accepted task details.'),
+            title: const Text('Allow friends to edit'),
+            subtitle: const Text('Friends can edit this shared task.'),
           ),
         ],
         const SizedBox(height: 12),
@@ -1934,8 +2007,10 @@ class _TaskEditorScreenState extends State<_TaskEditorScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            widget.screenTitle == 'Edit task'
+            _isEditMode && widget.initialDraft != null
                 ? 'Edit Task'
+                : widget.screenTitle == 'Task details'
+                ? 'Task Details'
                 : widget.screenTitle,
             style: theme.textTheme.headlineMedium?.copyWith(
               color: colorScheme.onSurface,
@@ -1944,7 +2019,7 @@ class _TaskEditorScreenState extends State<_TaskEditorScreen> {
               height: 1.08,
             ),
           ),
-          if (widget.initialDraft != null) ...[
+          if (widget.initialDraft != null && _isEditMode) ...[
             const SizedBox(height: 8),
             Text(
               'Update your task details',
@@ -1957,6 +2032,210 @@ class _TaskEditorScreenState extends State<_TaskEditorScreen> {
           ],
         ],
       ),
+    );
+  }
+
+  String _categoryNameForCurrentTask() {
+    final selectedId = _selectedCategoryId;
+    if (selectedId == null || selectedId.isEmpty) return 'General';
+    for (final category in _categories) {
+      if (category.id == selectedId) return category.name;
+    }
+    if (selectedId == kDefaultCategoryId) return 'General';
+    return 'Category';
+  }
+
+  String _formatDurationLabel() {
+    final duration = _readWorkDuration();
+    final hours = duration.inHours;
+    final minutes = duration.inMinutes.remainder(60);
+    final seconds = duration.inSeconds.remainder(60);
+    final parts = <String>[];
+    if (hours > 0) parts.add('${hours}h');
+    if (minutes > 0) parts.add('${minutes}m');
+    if (seconds > 0 || parts.isEmpty) parts.add('${seconds}s');
+    return parts.join(' ');
+  }
+
+  Widget _detailRow({
+    required IconData icon,
+    required String label,
+    required String value,
+    Color? valueColor,
+  }) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(
+              color: colors.surfaceContainerHighest.withValues(alpha: 0.72),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Icon(icon, size: 18, color: colors.onSurfaceVariant),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: colors.onSurfaceVariant,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  value,
+                  style: theme.textTheme.bodyLarge?.copyWith(
+                    color: valueColor ?? colors.onSurface,
+                    fontWeight: FontWeight.w700,
+                    height: 1.25,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDetailsView(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final description = _descriptionController.text.trim();
+    final deadline = _deadlineAt;
+    final deadlineOverdue = _isDeadlineOverdue();
+    final selectedFriends = _friends
+        .where((friend) => _selectedFriendUids.contains(friend.uid))
+        .toList(growable: false);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _TaskEditorSection(
+          icon: Icons.task_alt_rounded,
+          title: 'Overview',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                _titleController.text.trim().isEmpty
+                    ? 'Untitled task'
+                    : _titleController.text.trim(),
+                style: theme.textTheme.headlineSmall?.copyWith(
+                  color: colors.onSurface,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0,
+                  height: 1.12,
+                ),
+              ),
+              if (description.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Text(
+                  description,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: colors.onSurfaceVariant,
+                    height: 1.4,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+              const SizedBox(height: 18),
+              _detailRow(
+                icon: Icons.folder_rounded,
+                label: 'Category',
+                value: _categoryNameForCurrentTask(),
+              ),
+            ],
+          ),
+        ),
+        _TaskEditorSection(
+          icon: Icons.calendar_month_rounded,
+          title: 'Schedule',
+          child: Column(
+            children: [
+              _detailRow(
+                icon: Icons.event_rounded,
+                label: 'Date',
+                value: _formatDate(_startAt),
+              ),
+              _detailRow(
+                icon: Icons.schedule_rounded,
+                label: 'Time',
+                value: '${_formatTime24(_startAt)} - ${_formatTime24(_endAt)}',
+              ),
+              _detailRow(
+                icon: Icons.timer_rounded,
+                label: 'Focus duration',
+                value: _formatDurationLabel(),
+              ),
+              if (deadline != null)
+                _detailRow(
+                  icon: Icons.flag_rounded,
+                  label: 'Deadline',
+                  value:
+                      '${_formatDate(deadline)} at ${_formatTime24(deadline)}',
+                  valueColor: deadlineOverdue ? colors.error : null,
+                ),
+            ],
+          ),
+        ),
+        _TaskEditorSection(
+          icon: Icons.shield_outlined,
+          title: 'Focus Mode',
+          child: AnimatedBuilder(
+            animation: FocusModeStore.instance,
+            builder: (context, _) {
+              final store = FocusModeStore.instance;
+              final blockedLabel = _focusModeEnabledForEditor
+                  ? store.blockedCount == 1
+                        ? 'Enabled - 1 app blocked'
+                        : 'Enabled - ${store.blockedCount} apps blocked'
+                  : 'Off';
+              return _detailRow(
+                icon: Icons.block_rounded,
+                label: 'App blocking',
+                value: blockedLabel,
+              );
+            },
+          ),
+        ),
+        if (widget.allowFriendSharing)
+          _TaskEditorSection(
+            icon: Icons.group_add_rounded,
+            title: 'Shared Partners',
+            child: selectedFriends.isEmpty
+                ? Text(
+                    'No shared partners.',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: colors.onSurfaceVariant,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  )
+                : Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: selectedFriends
+                        .map(
+                          (friend) => Chip(
+                            avatar: _friendAvatar(friend),
+                            label: _friendLabel(friend, theme.textTheme),
+                          ),
+                        )
+                        .toList(growable: false),
+                  ),
+          ),
+      ],
     );
   }
 
@@ -1992,37 +2271,52 @@ class _TaskEditorScreenState extends State<_TaskEditorScreen> {
   }
 
   Widget _buildEditorActions(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
+    if (!_isEditMode) return const SizedBox.shrink();
+    final isExistingTask = widget.initialDraft != null;
+    final cancelAction = _isSaving
+        ? null
+        : isExistingTask
+        ? _cancelEditMode
+        : () => Navigator.of(context).pop();
     return Padding(
       padding: const EdgeInsets.fromLTRB(0, 2, 0, 24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      child: Row(
         children: [
-          if (widget.onDelete != null) ...[
-            OutlinedButton.icon(
+          Expanded(
+            child: OutlinedButton(
+              onPressed: cancelAction,
               style: OutlinedButton.styleFrom(
-                foregroundColor: colorScheme.error,
-                side: BorderSide(
-                  color: colorScheme.error.withValues(alpha: 0.45),
+                padding: const EdgeInsets.symmetric(vertical: 16),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(20),
                 ),
-                padding: const EdgeInsets.symmetric(vertical: 14),
               ),
-              onPressed: _confirmDelete,
-              icon: const Icon(Icons.delete_outline_rounded),
-              label: const Text('Delete Task'),
+              child: const Text('Cancel'),
             ),
-            const SizedBox(height: 12),
-          ],
-          _TaskEditorPrimaryButton(
-            label: widget.submitLabel,
-            onPressed: _submit,
           ),
-          const SizedBox(height: 8),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Cancel'),
+          const SizedBox(width: 12),
+          Expanded(
+            child: _TaskEditorPrimaryButton(
+              label: _isSaving ? 'Saving...' : widget.submitLabel,
+              onPressed: _submit,
+            ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildStartFocusAction(BuildContext context) {
+    final onStartFocus = widget.onStartFocus;
+    if (_isEditMode || widget.initialDraft == null || onStartFocus == null) {
+      return const SizedBox.shrink();
+    }
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(0, 2, 0, 24),
+      child: _TaskEditorPrimaryButton(
+        icon: Icons.play_arrow_rounded,
+        label: 'Start Focus',
+        onPressed: onStartFocus,
       ),
     );
   }
@@ -2034,10 +2328,33 @@ class _TaskEditorScreenState extends State<_TaskEditorScreen> {
     return Scaffold(
       backgroundColor: background,
       appBar: AppBar(
-        title: const SizedBox.shrink(),
+        title: Text(
+          _isEditMode
+              ? widget.initialDraft == null
+                    ? 'New Task'
+                    : 'Edit Task'
+              : 'Task Details',
+        ),
         backgroundColor: background,
         surfaceTintColor: colors.surfaceTint,
         elevation: 0,
+        actions: [
+          if (!_isEditMode && widget.initialDraft != null) ...[
+            if (widget.canEdit)
+              IconButton(
+                tooltip: 'Edit task',
+                onPressed: _enterEditMode,
+                icon: const Icon(Icons.edit_outlined),
+              ),
+            if (widget.onDelete != null)
+              IconButton(
+                tooltip: 'Delete task',
+                onPressed: _confirmDelete,
+                icon: const Icon(Icons.delete_outline_rounded),
+              ),
+          ],
+          const SizedBox(width: 8),
+        ],
       ),
       body: SafeArea(
         child: Align(
@@ -2050,7 +2367,11 @@ class _TaskEditorScreenState extends State<_TaskEditorScreen> {
                 padding: const EdgeInsets.fromLTRB(20, 0, 20, 30),
                 children: [
                   _buildEditorHeader(context),
-                  _buildSpaciousFields(context),
+                  if (_isEditMode)
+                    _buildSpaciousFields(context)
+                  else
+                    _buildDetailsView(context),
+                  _buildStartFocusAction(context),
                   _buildEditorActions(context),
                 ],
               ),
@@ -2193,10 +2514,12 @@ class _TaskEditorPrimaryButton extends StatelessWidget {
   const _TaskEditorPrimaryButton({
     required this.label,
     required this.onPressed,
+    this.icon = Icons.check_rounded,
   });
 
   final String label;
   final VoidCallback onPressed;
+  final IconData icon;
 
   @override
   Widget build(BuildContext context) {
@@ -2234,11 +2557,7 @@ class _TaskEditorPrimaryButton extends StatelessWidget {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(
-                  Icons.check_rounded,
-                  color: colorScheme.onPrimary,
-                  size: 20,
-                ),
+                Icon(icon, color: colorScheme.onPrimary, size: 20),
                 const SizedBox(width: 8),
                 Flexible(
                   child: Text(

@@ -113,6 +113,7 @@ class FriendRequestItem {
     required this.otherUid,
     required this.otherEmail,
     required this.createdAt,
+    this.otherDisplayName,
   });
 
   final String id;
@@ -120,6 +121,12 @@ class FriendRequestItem {
   final String otherUid;
   final String otherEmail;
   final DateTime createdAt;
+  final String? otherDisplayName;
+
+  String get displayLabel {
+    final name = otherDisplayName?.trim();
+    return name == null || name.isEmpty ? otherEmail : name;
+  }
 
   factory FriendRequestItem.fromDoc({
     required QueryDocumentSnapshot<Map<String, dynamic>> doc,
@@ -132,6 +139,9 @@ class FriendRequestItem {
     final receiverUid = (data['receiverUid'] as String?)?.trim() ?? '';
     final receiverEmail =
         (data['receiverEmail'] as String?)?.trim() ?? 'FocusBloom user';
+    final senderDisplayName = (data['senderDisplayName'] as String?)?.trim();
+    final receiverDisplayName = (data['receiverDisplayName'] as String?)
+        ?.trim();
     final isIncoming = receiverUid == currentUid;
     return FriendRequestItem(
       id: doc.id,
@@ -140,6 +150,7 @@ class FriendRequestItem {
           : FriendRequestDirection.outgoing,
       otherUid: isIncoming ? senderUid : receiverUid,
       otherEmail: isIncoming ? senderEmail : receiverEmail,
+      otherDisplayName: isIncoming ? senderDisplayName : receiverDisplayName,
       createdAt: (data['createdAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
     );
   }

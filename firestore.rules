@@ -1,0 +1,168 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function uid() {
+      return request.auth.uid;
+    }
+
+    function isOwner(userId) {
+      return signedIn() && uid() == userId;
+    }
+
+    function isString(value) {
+      return value is string && value.size() > 0;
+    }
+
+    function isParticipant(data) {
+      return signedIn() &&
+        data.participantIds is list &&
+        uid() in data.participantIds;
+    }
+
+    function validParticipantPair(data) {
+      return data.participantIds is list &&
+        data.senderUid in data.participantIds &&
+        data.receiverUid in data.participantIds &&
+        data.participantIds.size() >= 2;
+    }
+
+    function validStatus(value) {
+      return value in ['pending', 'accepted', 'rejected', 'canceled'];
+    }
+
+    function sharedInviteCoreUnchanged() {
+      return request.resource.data.senderUid == resource.data.senderUid &&
+        request.resource.data.receiverUid == resource.data.receiverUid &&
+        request.resource.data.taskId == resource.data.taskId &&
+        request.resource.data.senderEmail == resource.data.senderEmail &&
+        request.resource.data.receiverEmail == resource.data.receiverEmail &&
+        request.resource.data.createdAt == resource.data.createdAt;
+    }
+
+    function sharedInviteStillIncludesExistingParticipants() {
+      return request.resource.data.participantIds is list &&
+        request.resource.data.participantIds.hasAll(resource.data.participantIds) &&
+        uid() in request.resource.data.participantIds;
+    }
+
+    function publicProfileBelongsToCaller(profileId) {
+      return isOwner(profileId) &&
+        request.resource.data.uid == profileId;
+    }
+
+    function canWriteFriendRecord(userId, friendId) {
+      return signedIn() &&
+        (
+          isOwner(userId) ||
+          (
+            uid() == friendId &&
+            request.resource.data.uid == uid() &&
+            request.resource.data.status in [
+              'incoming',
+              'requested',
+              'confirmed'
+            ]
+          )
+        );
+    }
+
+    function canDeleteFriendRecord(userId, friendId) {
+      return signedIn() && (isOwner(userId) || uid() == friendId);
+    }
+
+    match /publicUserProfiles/{profileId} {
+      allow get, list: if signedIn();
+      allow create, update: if publicProfileBelongsToCaller(profileId);
+      allow delete: if isOwner(profileId);
+    }
+
+    match /users/{userId} {
+      allow get, list: if signedIn();
+      allow create, update, delete: if isOwner(userId);
+
+      match /tasks/{taskId} {
+        allow read, create, update, delete: if isOwner(userId);
+      }
+
+      match /categories/{categoryId} {
+        allow read, create, update, delete: if isOwner(userId);
+      }
+
+      match /history/{historyId} {
+        allow read, create, update, delete: if isOwner(userId);
+      }
+
+      match /settings/{settingsId} {
+        allow read, create, update, delete: if isOwner(userId);
+      }
+
+      match /avatars/{avatarId} {
+        allow read, create, update, delete: if isOwner(userId);
+      }
+
+      match /rateLimits/{rateLimitId} {
+        allow read: if isOwner(userId);
+        allow create, update, delete: if false;
+      }
+
+      match /friends/{friendId} {
+        allow read, list: if isOwner(userId);
+        allow create, update: if canWriteFriendRecord(userId, friendId);
+        allow delete: if canDeleteFriendRecord(userId, friendId);
+      }
+    }
+
+    match /friendRequests/{requestId} {
+      allow get, list: if isParticipant(resource.data);
+
+      allow create: if signedIn() &&
+        request.resource.data.senderUid == uid() &&
+        request.resource.data.receiverUid is string &&
+        request.resource.data.receiverUid != uid() &&
+        request.resource.data.status == 'pending' &&
+        validParticipantPair(request.resource.data);
+
+      allow update: if isParticipant(resource.data) &&
+        isParticipant(request.resource.data) &&
+        request.resource.data.senderUid == resource.data.senderUid &&
+        request.resource.data.receiverUid == resource.data.receiverUid &&
+        request.resource.data.participantIds == resource.data.participantIds &&
+        validStatus(request.resource.data.status);
+
+      allow delete: if isParticipant(resource.data);
+    }
+
+    match /sharedSessionInvites/{inviteId} {
+      allow get, list: if signedIn() &&
+        (
+          resource.data.senderUid == uid() ||
+          resource.data.receiverUid == uid() ||
+          isParticipant(resource.data)
+        );
+
+      allow create: if signedIn() &&
+        request.resource.data.senderUid == uid() &&
+        isString(request.resource.data.receiverUid) &&
+        request.resource.data.receiverUid != uid() &&
+        request.resource.data.status == 'pending' &&
+        validParticipantPair(request.resource.data);
+
+      allow update: if isParticipant(resource.data) &&
+        isParticipant(request.resource.data) &&
+        sharedInviteCoreUnchanged() &&
+        sharedInviteStillIncludesExistingParticipants() &&
+        validStatus(request.resource.data.status);
+
+      allow delete: if isParticipant(resource.data);
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

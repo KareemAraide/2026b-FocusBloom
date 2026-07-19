@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 
+import '../../../features/notifications/presentation/notification_bell_button.dart';
 import '../../navigation/app_routes.dart';
 import '../../state/app_connectivity_store.dart';
 import '../../state/app_gold_store.dart';
 import '../../state/app_life_store.dart';
+import 'app_drawer.dart';
 
 class AppScaffold extends StatelessWidget {
   const AppScaffold({
@@ -18,6 +20,7 @@ class AppScaffold extends StatelessWidget {
         'Stop the active timer before leaving this page.',
     this.onBlockedBack,
     this.appBarActions = const <Widget>[],
+    this.showNotificationsAction = true,
   });
 
   final String title;
@@ -29,6 +32,7 @@ class AppScaffold extends StatelessWidget {
   final String lockNavigationMessage;
   final VoidCallback? onBlockedBack;
   final List<Widget> appBarActions;
+  final bool showNotificationsAction;
 
   String _formatGroupedInt(int amount) {
     final isNegative = amount < 0;
@@ -60,72 +64,70 @@ class AppScaffold extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final screenWidth = MediaQuery.sizeOf(context).width;
     final isHome = currentRoute == AppRoutes.home;
     final showEconomyChip =
         currentRoute == AppRoutes.home || currentRoute == AppRoutes.shop;
 
     Widget economyChip({required int life, required int gold}) {
       final colorScheme = theme.colorScheme;
-      return Padding(
-        padding: const EdgeInsets.only(right: 8),
-        child: Tooltip(
-          message:
-              'Life: ${_formatGroupedInt(life)}\n'
-              'Gold: ${_formatGroupedInt(gold)}',
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxWidth: MediaQuery.sizeOf(context).width * 0.36,
+      final maxWidth = screenWidth < 360 ? 104.0 : 128.0;
+      return Tooltip(
+        message:
+            'Life: ${_formatGroupedInt(life)}\n'
+            'Gold: ${_formatGroupedInt(gold)}',
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: maxWidth),
+          child: Container(
+            height: 34,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            decoration: BoxDecoration(
+              color: colorScheme.surfaceContainer,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: colorScheme.outlineVariant),
             ),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
-              decoration: BoxDecoration(
-                color: colorScheme.surfaceContainer,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: colorScheme.outlineVariant),
-              ),
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerRight,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.favorite_rounded,
-                      size: 16,
-                      color: colorScheme.error,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerRight,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.favorite_rounded,
+                    size: 15,
+                    color: colorScheme.error,
+                  ),
+                  const SizedBox(width: 3),
+                  Text(
+                    _formatCompactBalance(life),
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      fontWeight: FontWeight.w800,
                     ),
-                    const SizedBox(width: 4),
-                    Text(
-                      _formatCompactBalance(life),
-                      style: theme.textTheme.labelLarge?.copyWith(
-                        fontWeight: FontWeight.w800,
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    child: SizedBox(
+                      height: 16,
+                      child: VerticalDivider(
+                        width: 1,
+                        thickness: 1,
+                        color: colorScheme.outlineVariant,
                       ),
                     ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 7),
-                      child: SizedBox(
-                        height: 18,
-                        child: VerticalDivider(
-                          width: 1,
-                          thickness: 1,
-                          color: colorScheme.outlineVariant,
-                        ),
-                      ),
+                  ),
+                  Icon(
+                    Icons.monetization_on_outlined,
+                    size: 15,
+                    color: colorScheme.primary,
+                  ),
+                  const SizedBox(width: 3),
+                  Text(
+                    _formatCompactBalance(gold),
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      fontWeight: FontWeight.w800,
                     ),
-                    Icon(
-                      Icons.monetization_on_outlined,
-                      size: 16,
-                      color: colorScheme.primary,
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      _formatCompactBalance(gold),
-                      style: theme.textTheme.labelLarge?.copyWith(
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
           ),
@@ -171,9 +173,11 @@ class AppScaffold extends StatelessWidget {
         }
       },
       child: Scaffold(
+        drawer: lockNavigation ? null : AppDrawer(currentRoute: currentRoute),
         appBar: AppBar(
-          centerTitle: true,
-          title: Text(title),
+          centerTitle: false,
+          titleSpacing: 0,
+          title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
           actions: [
             AnimatedBuilder(
               animation: AppConnectivityStore.instance,
@@ -197,7 +201,12 @@ class AppScaffold extends StatelessWidget {
                   );
                 },
               ),
+            if (showEconomyChip && appBarActions.isNotEmpty)
+              const SizedBox(width: 4),
             ...appBarActions,
+            if (showNotificationsAction)
+              NotificationBellButton(enabled: !lockNavigation),
+            const SizedBox(width: 8),
           ],
         ),
         body: body,

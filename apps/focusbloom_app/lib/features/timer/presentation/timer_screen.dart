@@ -20,6 +20,8 @@ import '../../../shared/state/app_settings_store.dart';
 import '../../../shared/state/avatar_state_store.dart';
 import '../../../shared/state/focus_mode_store.dart';
 import '../../shared_sessions/data/shared_session_activity_service.dart';
+import '../../shared_sessions/data/shared_session_invite_service.dart';
+import '../../shared_sessions/models/shared_session_invite.dart';
 import 'timer_completion_screen.dart';
 
 class TimerScreen extends StatefulWidget {
@@ -112,6 +114,11 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
 
     final remainingSeconds = snapshot.remainingSeconds;
     if (remainingSeconds <= 0) {
+      setState(() {
+        _linkedTaskId = snapshot.linkedTaskId;
+        _linkedTaskTitle = snapshot.linkedTaskTitle;
+      });
+      await _announceSharedActivity(SharedSessionActivityEvent.finished);
       await FocusTimerSessionStore.instance.clear();
       _showMessage(
         'Previous strict focus session expired while app was closed.',
@@ -149,6 +156,7 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
     });
     AvatarStateStore.instance.setFocused();
     _startTicker();
+    unawaited(_announceSharedActivity(SharedSessionActivityEvent.started));
     final endAtEpochMs = DateTime.now()
         .add(Duration(seconds: remainingSeconds))
         .millisecondsSinceEpoch;
@@ -159,6 +167,7 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
     final store = FocusModeStore.instance;
     if (!store.strictMode) {
       _timer?.cancel();
+      await _announceSharedActivity(SharedSessionActivityEvent.left);
       await store.endFocusSession();
       await FocusTimerSessionStore.instance.clear();
       if (mounted) {
@@ -280,7 +289,8 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
           .millisecondsSinceEpoch;
       unawaited(_persistStrictSessionSnapshotFromRemaining());
       unawaited(_logTimerStartedEventSafe(entered));
-      unawaited(_announceSharedActivity(SharedSessionActivityEvent.started));
+      await _announceSharedActivity(SharedSessionActivityEvent.started);
+      if (!mounted) return;
       unawaited(_startFocusSideEffects(focusStore, sessionEndEpochMs));
       return;
     } else {
@@ -293,7 +303,8 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
           .add(_remainingDuration)
           .millisecondsSinceEpoch;
       unawaited(_persistStrictSessionSnapshotFromRemaining());
-      unawaited(_announceSharedActivity(SharedSessionActivityEvent.started));
+      await _announceSharedActivity(SharedSessionActivityEvent.started);
+      if (!mounted) return;
       unawaited(_startFocusSideEffects(focusStore, sessionEndEpochMs));
       return;
     }
@@ -339,8 +350,9 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
         task: task,
         event: event,
       );
-    } catch (_) {
-      // Shared-session activity is best-effort only.
+    } catch (error, stackTrace) {
+      debugPrint('Shared session activity sync failed: $error');
+      debugPrintStack(stackTrace: stackTrace);
     }
   }
 
@@ -373,6 +385,7 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
       _isRunning = false;
     });
     AvatarStateStore.instance.setIdle();
+    unawaited(_announceSharedActivity(SharedSessionActivityEvent.waiting));
   }
 
   void _resetTimerState({bool keepAvatarFocused = false}) {
@@ -868,6 +881,12 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
                     ),
                   ),
                 ],
+                if (_hasLinkedTask) ...[
+                  Center(
+                    child: _SharedSessionFocusCountPill(taskId: _linkedTaskId!),
+                  ),
+                  const SizedBox(height: 12),
+                ],
 
                 Center(
                   child: AnimatedContainer(
@@ -1040,6 +1059,306 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
       ),
     );
   }
+}
+
+class _SharedSessionFocusCountPill extends StatelessWidget {
+  const _SharedSessionFocusCountPill({required this.taskId});
+
+  final String taskId;
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<SharedSessionFocusCount>(
+      stream: SharedSessionInviteService.instance.watchFocusCountForTask(
+        taskId,
+      ),
+      builder: (context, snapshot) {
+        final count = snapshot.data ?? SharedSessionFocusCount.empty;
+        if (!count.hasSharedParticipants) {
+          return const SizedBox.shrink();
+        }
+        final theme = Theme.of(context);
+        final colors = theme.colorScheme;
+        return Semantics(
+          button: true,
+          label: 'Show shared session participants',
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(999),
+              onTap: () => _showSharedSessionParticipants(context),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: colors.secondaryContainer.withValues(alpha: 0.82),
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(
+                    color: colors.outlineVariant.withValues(alpha: 0.72),
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.groups_2_outlined,
+                      size: 18,
+                      color: colors.onSecondaryContainer,
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      '${count.focusingCount}/${count.participantCount} Focusing',
+                      style: theme.textTheme.labelLarge?.copyWith(
+                        color: colors.onSecondaryContainer,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  void _showSharedSessionParticipants(BuildContext context) {
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      useSafeArea: true,
+      builder: (context) => _SharedSessionParticipantsSheet(taskId: taskId),
+    );
+  }
+}
+
+class _SharedSessionParticipantsSheet extends StatelessWidget {
+  const _SharedSessionParticipantsSheet({required this.taskId});
+
+  final String taskId;
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<SharedSessionFocusCount>(
+      stream: SharedSessionInviteService.instance.watchFocusCountForTask(
+        taskId,
+      ),
+      builder: (context, snapshot) {
+        final count = snapshot.data ?? SharedSessionFocusCount.empty;
+        return _SharedSessionParticipantsContent(count: count);
+      },
+    );
+  }
+}
+
+class _SharedSessionParticipantsContent extends StatelessWidget {
+  const _SharedSessionParticipantsContent({required this.count});
+
+  final SharedSessionFocusCount count;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final participants = count.participants;
+    final maxListHeight = MediaQuery.sizeOf(context).height * 0.48;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Shared Session',
+            style: theme.textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.w900,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '${count.focusingCount}/${count.participantCount} currently focusing',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: colors.onSurfaceVariant,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 14),
+          if (participants.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 18),
+              child: Text(
+                'Participant details are not available yet.',
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: colors.onSurfaceVariant,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            )
+          else
+            ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: maxListHeight),
+              child: ListView.separated(
+                shrinkWrap: true,
+                itemCount: participants.length,
+                separatorBuilder: (context, index) => const Divider(height: 18),
+                itemBuilder: (context, index) {
+                  return _SharedSessionParticipantRow(
+                    participant: participants[index],
+                  );
+                },
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SharedSessionParticipantRow extends StatelessWidget {
+  const _SharedSessionParticipantRow({required this.participant});
+
+  final SharedSessionParticipant participant;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final email = participant.email?.trim();
+    final showEmail =
+        email != null &&
+        email.isNotEmpty &&
+        email.toLowerCase() != participant.name.toLowerCase();
+    return Row(
+      children: [
+        HomeAvatar(
+          size: 44,
+          showFrame: true,
+          animateMotion: false,
+          animateStateSwap: false,
+          skinPackageId:
+              participant.skinPackageId ??
+              AvatarAssetCatalog.defaultSkinPackageId,
+          stateOverride: _avatarStateForParticipantStatus(participant.status),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                participant.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodyLarge?.copyWith(
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              if (showEmail) ...[
+                const SizedBox(height: 2),
+                Text(
+                  email,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colors.onSurfaceVariant,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(width: 10),
+        _SharedSessionParticipantStatusChip(status: participant.status),
+      ],
+    );
+  }
+}
+
+class _SharedSessionParticipantStatusChip extends StatelessWidget {
+  const _SharedSessionParticipantStatusChip({required this.status});
+
+  final SharedSessionParticipantStatus status;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final (background, foreground, icon) = switch (status) {
+      SharedSessionParticipantStatus.pending => (
+        colors.surfaceContainerHighest,
+        colors.onSurfaceVariant,
+        Icons.schedule_send_outlined,
+      ),
+      SharedSessionParticipantStatus.joined => (
+        colors.secondaryContainer,
+        colors.onSecondaryContainer,
+        Icons.person_outline,
+      ),
+      SharedSessionParticipantStatus.focusing => (
+        colors.primaryContainer,
+        colors.onPrimaryContainer,
+        Icons.play_circle_outline,
+      ),
+      SharedSessionParticipantStatus.finished => (
+        colors.tertiaryContainer,
+        colors.onTertiaryContainer,
+        Icons.task_alt,
+      ),
+      SharedSessionParticipantStatus.declined => (
+        colors.errorContainer,
+        colors.onErrorContainer,
+        Icons.person_remove_outlined,
+      ),
+      SharedSessionParticipantStatus.left => (
+        colors.errorContainer,
+        colors.onErrorContainer,
+        Icons.logout,
+      ),
+    };
+    return Container(
+      constraints: const BoxConstraints(maxWidth: 112),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 15, color: foreground),
+          const SizedBox(width: 4),
+          Flexible(
+            child: Text(
+              status.label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: foreground,
+                fontWeight: FontWeight.w900,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+AvatarVisualState _avatarStateForParticipantStatus(
+  SharedSessionParticipantStatus status,
+) {
+  return switch (status) {
+    SharedSessionParticipantStatus.pending => AvatarVisualState.idle,
+    SharedSessionParticipantStatus.joined => AvatarVisualState.idle,
+    SharedSessionParticipantStatus.focusing => AvatarVisualState.focused,
+    SharedSessionParticipantStatus.finished => AvatarVisualState.celebrating,
+    SharedSessionParticipantStatus.declined => AvatarVisualState.sad,
+    SharedSessionParticipantStatus.left => AvatarVisualState.sad,
+  };
 }
 
 class _StopActionButtons extends StatelessWidget {

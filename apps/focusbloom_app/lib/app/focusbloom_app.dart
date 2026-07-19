@@ -10,6 +10,8 @@ import '../features/ai_planner/presentation/ai_planner_chat_screen.dart';
 import '../features/calendar/presentation/calendar_screen.dart';
 import '../features/friends/presentation/friends_screen.dart';
 import '../features/history/presentation/history_screen.dart';
+import '../features/home/presentation/home_screen.dart';
+import '../features/notifications/presentation/notifications_screen.dart';
 import '../features/profile/presentation/profile_screen.dart';
 import '../features/settings/presentation/user_settings_screen.dart';
 import '../features/shop/presentation/shop_screen.dart';
@@ -23,7 +25,6 @@ import '../shared/models/app_settings.dart';
 import '../shared/models/timer_launch_request.dart';
 import '../shared/navigation/app_route_observer.dart';
 import '../shared/navigation/app_routes.dart';
-import '../shared/navigation/main_navigation_shell.dart';
 import '../shared/platform/focus_mode_platform_service.dart';
 import '../shared/state/app_connectivity_store.dart';
 import '../shared/state/app_gold_store.dart';
@@ -73,7 +74,7 @@ class FocusBloomApp extends StatelessWidget {
     WidgetBuilder? builder;
     switch (routeSettings.name) {
       case AppRoutes.home:
-        builder = (_) => const MainNavigationShell();
+        builder = (_) => const HomeScreen();
       case AppRoutes.calendar:
         builder = (_) => const CalendarScreen();
       case AppRoutes.shop:
@@ -82,6 +83,8 @@ class FocusBloomApp extends StatelessWidget {
         builder = (_) => const HistoryScreen();
       case AppRoutes.friends:
         builder = (_) => const FriendsScreen();
+      case AppRoutes.notifications:
+        builder = (_) => const NotificationsScreen();
       case AppRoutes.profile:
         builder = (_) => const ProfileScreen();
       case AppRoutes.settings:
@@ -129,7 +132,7 @@ class FocusBloomApp extends StatelessWidget {
           home: AuthSessionGate(
             authStateChanges:
                 authStateChanges ?? FirebaseAuth.instance.authStateChanges(),
-            signedInHome: signedInHome ?? const MainNavigationShell(),
+            signedInHome: signedInHome ?? const HomeScreen(),
             currentUserGetter:
                 currentUserGetter ?? (() => FirebaseAuth.instance.currentUser),
             sessionValidator: sessionValidator,
