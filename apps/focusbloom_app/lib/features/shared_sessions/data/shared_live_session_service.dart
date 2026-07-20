@@ -167,8 +167,19 @@ class SharedLiveSessionService {
     final uid = _requireUid();
     await _root.child(sessionId).child('members').child(uid).update({
       'ready': false,
-      'online': true,
+      'online': false,
       'status': SharedSessionParticipantStatus.joined.firestoreValue,
+      'lastSeenMs': ServerValue.timestamp,
+      'updatedAtMs': ServerValue.timestamp,
+    });
+  }
+
+  Future<void> touchPresence(String sessionId) async {
+    final uid = _requireUid();
+    await _root.child(sessionId).child('members').child(uid).update({
+      'online': true,
+      'avatarState': _currentAvatarState.name,
+      'skinPackageId': AppSettingsStore.instance.settings.selectedSkinPackageId,
       'lastSeenMs': ServerValue.timestamp,
       'updatedAtMs': ServerValue.timestamp,
     });

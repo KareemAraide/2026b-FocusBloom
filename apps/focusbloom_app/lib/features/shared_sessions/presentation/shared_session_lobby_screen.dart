@@ -42,6 +42,10 @@ class _SharedSessionLobbyScreenState extends State<SharedSessionLobbyScreen> {
   @override
   void dispose() {
     _presenceTimer?.cancel();
+    final sessionId = _sessionId;
+    if (!_navigatedToTimer && sessionId != null && sessionId.isNotEmpty) {
+      unawaited(SharedSessionTimerService.instance.leaveLobby(sessionId));
+    }
     super.dispose();
   }
 
@@ -90,13 +94,9 @@ class _SharedSessionLobbyScreenState extends State<SharedSessionLobbyScreen> {
 
   void _startPresenceHeartbeat(String sessionId) {
     _presenceTimer?.cancel();
-    unawaited(
-      SharedSessionTimerService.instance.touchPresence(sessionId),
-    );
+    unawaited(SharedSessionTimerService.instance.touchPresence(sessionId));
     _presenceTimer = Timer.periodic(const Duration(seconds: 20), (_) {
-      unawaited(
-        SharedSessionTimerService.instance.touchPresence(sessionId),
-      );
+      unawaited(SharedSessionTimerService.instance.touchPresence(sessionId));
     });
   }
 
@@ -307,8 +307,7 @@ class _LobbyContent extends StatelessWidget {
               children: [
                 for (final member in visibleMembers) ...[
                   _LobbyMemberTile(member: member),
-                  if (member != visibleMembers.last)
-                    const Divider(height: 18),
+                  if (member != visibleMembers.last) const Divider(height: 18),
                 ],
               ],
             ),

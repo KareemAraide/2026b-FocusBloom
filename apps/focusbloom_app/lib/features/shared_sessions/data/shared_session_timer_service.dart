@@ -328,7 +328,13 @@ class SharedSessionTimerService {
     String uid,
   ) {
     if (session.status != SharedSessionTimerStatus.lobby) return false;
-    if (session.memberFor(uid) == null && session.ownerUid != uid) {
+    final currentMember = session.memberFor(uid);
+    if (currentMember == null && session.ownerUid != uid) {
+      return false;
+    }
+    if (currentMember != null &&
+        currentMember.online &&
+        !currentMember.isOffline) {
       return false;
     }
     return session.members.any((member) {
@@ -510,6 +516,7 @@ class SharedSessionTimerService {
 
   Future<void> touchPresence(String sessionId) async {
     final uid = _requireUid();
+    await SharedLiveSessionService.instance.touchPresence(sessionId);
     await _sharedSessions.doc(sessionId).set({
       'members': {
         uid: {
