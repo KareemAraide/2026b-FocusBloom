@@ -112,11 +112,10 @@ class SharedSessionTimerService {
               if (session.status != SharedSessionTimerStatus.lobby) {
                 continue;
               }
-              if (session.ownerUid == uid) continue;
               final member = session.memberFor(uid);
-              if (member == null ||
-                  member.status == SharedSessionParticipantStatus.declined ||
-                  member.status == SharedSessionParticipantStatus.left) {
+              if (member == null && session.ownerUid != uid) continue;
+              if (member?.status == SharedSessionParticipantStatus.declined ||
+                  member?.status == SharedSessionParticipantStatus.left) {
                 continue;
               }
               sessionIds.add(doc.id);
@@ -329,8 +328,9 @@ class SharedSessionTimerService {
     String uid,
   ) {
     if (session.status != SharedSessionTimerStatus.lobby) return false;
-    if (session.ownerUid == uid) return false;
-    if (session.memberFor(uid) == null) return false;
+    if (session.memberFor(uid) == null && session.ownerUid != uid) {
+      return false;
+    }
     return session.members.any((member) {
       if (member.uid == uid) return false;
       if (!member.online || member.isOffline) return false;
