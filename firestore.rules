@@ -24,6 +24,12 @@ service cloud.firestore {
         uid() in data.participantIds;
     }
 
+    function isSharedSessionMember(data) {
+      return signedIn() &&
+        data.memberIds is list &&
+        uid() in data.memberIds;
+    }
+
     function validParticipantPair(data) {
       return data.participantIds is list &&
         data.senderUid in data.participantIds &&
@@ -177,6 +183,22 @@ service cloud.firestore {
         validStatus(request.resource.data.status);
 
       allow delete: if isParticipant(resource.data);
+    }
+
+    match /sharedSessions/{sessionId} {
+      allow get, list: if isSharedSessionMember(resource.data);
+
+      allow create: if signedIn() &&
+        request.resource.data.ownerUid == uid() &&
+        request.resource.data.memberIds is list &&
+        uid() in request.resource.data.memberIds;
+
+      allow update: if isSharedSessionMember(resource.data) &&
+        isSharedSessionMember(request.resource.data) &&
+        request.resource.data.ownerUid == resource.data.ownerUid &&
+        request.resource.data.ownerTaskId == resource.data.ownerTaskId;
+
+      allow delete: if signedIn() && resource.data.ownerUid == uid();
     }
 
     match /{document=**} {

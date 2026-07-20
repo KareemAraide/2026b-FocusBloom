@@ -18,6 +18,7 @@ import '../../../shared/navigation/app_routes.dart';
 import '../../../shared/presentation/widgets/app_scaffold.dart';
 import '../../../shared/presentation/widgets/change_email_dialog.dart';
 import '../../../shared/presentation/widgets/change_password_dialog.dart';
+import '../../../shared/presentation/widgets/change_profile_name_dialog.dart';
 import '../../../shared/presentation/widgets/delete_account_dialog.dart';
 import '../../../shared/presentation/widgets/filter_dropdowns.dart';
 import '../../../shared/presentation/widgets/focus_mode_settings_dialog.dart';
@@ -106,6 +107,7 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
   late String _selectedSkinPackageId;
   late bool _showLifeToFriends;
   late bool _showGoldToFriends;
+  late bool _showOwnedSkinsToFriends;
 
   late final TextEditingController _standaloneHoursController;
   late final TextEditingController _standaloneMinutesController;
@@ -206,6 +208,7 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
     _selectedSkinPackageId = settings.selectedSkinPackageId;
     _showLifeToFriends = settings.showLifeToFriends;
     _showGoldToFriends = settings.showGoldToFriends;
+    _showOwnedSkinsToFriends = settings.showOwnedSkinsToFriends;
     _setDuration(
       Duration(seconds: settings.defaultStandaloneTimerSeconds),
       hoursController: _standaloneHoursController,
@@ -576,6 +579,7 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
       selectedSkinPackageId: _selectedSkinPackageId,
       showLifeToFriends: _showLifeToFriends,
       showGoldToFriends: _showGoldToFriends,
+      showOwnedSkinsToFriends: _showOwnedSkinsToFriends,
     );
   }
 
@@ -657,6 +661,16 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
     );
     if (updated != true || !mounted) return;
     _showMessage('Password changed successfully.');
+  }
+
+  Future<void> _editProfileName() async {
+    final updated = await showDialog<bool>(
+      context: context,
+      builder: (_) => const ChangeProfileNameDialog(),
+    );
+    if (updated != true || !mounted) return;
+    setState(() {});
+    _showMessage('Name updated successfully.');
   }
 
   Future<void> _addEmailSignIn() async {
@@ -1169,10 +1183,20 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
                                     const OfflineNotice(
                                       title: 'Account changes unavailable',
                                       message:
-                                          'Changing your password, email, Google connection, or deleting your account requires an internet connection.',
+                                          'Changing your name, password, email, Google connection, or deleting your account requires an internet connection.',
                                     ),
                                     const SizedBox(height: 8),
                                   ],
+                                  _settingsListCard(
+                                    key: const Key('edit_profile_name_button'),
+                                    icon: Icons.badge_outlined,
+                                    title: 'Edit Name',
+                                    subtitle: isOffline
+                                        ? 'Requires an internet connection.'
+                                        : 'Update the name shown on your profile and to friends.',
+                                    onTap: isOffline ? null : _editProfileName,
+                                  ),
+                                  const SizedBox(height: 8),
                                   _settingsListCard(
                                     icon: Icons.lock_reset_outlined,
                                     title: 'Change Password',
@@ -1319,6 +1343,24 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
                                   onChanged: (value) {
                                     _saveAfterChange(() {
                                       _showGoldToFriends = value;
+                                    });
+                                  },
+                                ),
+                                const Divider(height: 1),
+                                SwitchListTile(
+                                  secondary: const Icon(
+                                    Icons.account_circle_outlined,
+                                  ),
+                                  title: const Text(
+                                    'Show Owned Skins to Friends',
+                                  ),
+                                  subtitle: const Text(
+                                    'Friends can see the skin packages you own on your profile.',
+                                  ),
+                                  value: _showOwnedSkinsToFriends,
+                                  onChanged: (value) {
+                                    _saveAfterChange(() {
+                                      _showOwnedSkinsToFriends = value;
                                     });
                                   },
                                 ),

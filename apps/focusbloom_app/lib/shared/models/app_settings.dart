@@ -135,6 +135,7 @@ class AppSettings {
     required this.selectedSkinPackageId,
     required this.showLifeToFriends,
     required this.showGoldToFriends,
+    required this.showOwnedSkinsToFriends,
   });
 
   static const int kDefaultFocusSeconds = 30 * 60;
@@ -164,6 +165,7 @@ class AppSettings {
     selectedSkinPackageId: AvatarAssetCatalog.defaultSkinPackageId,
     showLifeToFriends: false,
     showGoldToFriends: false,
+    showOwnedSkinsToFriends: false,
   );
 
   final AppThemeSetting theme;
@@ -189,6 +191,7 @@ class AppSettings {
   final String selectedSkinPackageId;
   final bool showLifeToFriends;
   final bool showGoldToFriends;
+  final bool showOwnedSkinsToFriends;
 
   AppSettings copyWith({
     AppThemeSetting? theme,
@@ -215,6 +218,7 @@ class AppSettings {
     String? selectedSkinPackageId,
     bool? showLifeToFriends,
     bool? showGoldToFriends,
+    bool? showOwnedSkinsToFriends,
     bool clearHistoryFrom = false,
     bool clearHistoryTo = false,
   }) {
@@ -268,6 +272,8 @@ class AppSettings {
           selectedSkinPackageId ?? this.selectedSkinPackageId,
       showLifeToFriends: showLifeToFriends ?? this.showLifeToFriends,
       showGoldToFriends: showGoldToFriends ?? this.showGoldToFriends,
+      showOwnedSkinsToFriends:
+          showOwnedSkinsToFriends ?? this.showOwnedSkinsToFriends,
     );
   }
 
@@ -327,6 +333,7 @@ class AppSettings {
       'privacy': <String, dynamic>{
         'showLifeToFriends': showLifeToFriends,
         'showGoldToFriends': showGoldToFriends,
+        'showOwnedSkinsToFriends': showOwnedSkinsToFriends,
       },
     };
   }
@@ -427,6 +434,7 @@ class AppSettings {
       selectedSkinPackageId: selectedSkinPackageId,
       showLifeToFriends: privacyMap?['showLifeToFriends'] == true,
       showGoldToFriends: privacyMap?['showGoldToFriends'] == true,
+      showOwnedSkinsToFriends: privacyMap?['showOwnedSkinsToFriends'] == true,
     );
   }
 

@@ -20,6 +20,9 @@ class TaskService {
   CollectionReference<Map<String, dynamic>> get _sharedSessionInvites =>
       FirebaseFirestore.instance.collection('sharedSessionInvites');
 
+  CollectionReference<Map<String, dynamic>> get _sharedSessions =>
+      FirebaseFirestore.instance.collection('sharedSessions');
+
   String? get _uid => FirebaseAuth.instance.currentUser?.uid;
 
   CollectionReference<Map<String, dynamic>> _tasksForUser(String uid) {
@@ -161,13 +164,18 @@ class TaskService {
           : Timestamp.fromDate(draft.deadlineAt!),
       'updatedAt': FieldValue.serverTimestamp(),
     }, SetOptions(merge: true));
-    await _syncSharedSessionInviteDetails(
-      uid: uid,
-      taskId: taskId,
-      beforeTask: beforeTask,
-      draft: draft,
-      resolvedCategoryId: resolvedCategoryId,
-    );
+    try {
+      await _syncSharedSessionInviteDetails(
+        uid: uid,
+        taskId: taskId,
+        beforeTask: beforeTask,
+        draft: draft,
+        resolvedCategoryId: resolvedCategoryId,
+      );
+    } catch (_) {
+      // The task itself was saved. Shared-session metadata will recover through
+      // the invite sync path or the next successful edit.
+    }
 
     final changedFields = _changedFields(beforeTask, draft, resolvedCategoryId);
     await HistoryService.instance.logTaskUpdated(
@@ -186,6 +194,9 @@ class TaskService {
     final existingTask = AppConnectivityStore.instance.isOffline
         ? null
         : await getTaskById(taskId);
+    if (existingTask != null) {
+      await _markSharedSessionTaskDeleted(uid: uid, task: existingTask);
+    }
     await _tasksForUser(uid).doc(taskId).delete();
     await HistoryService.instance.logTaskDeleted(
       taskId: taskId,
@@ -194,6 +205,42 @@ class TaskService {
           : 'Untitled task',
     );
     unawaited(TaskNotificationService.instance.resyncForCurrentUser());
+  }
+
+  Future<void> _markSharedSessionTaskDeleted({
+    required String uid,
+    required FocusTask task,
+  }) async {
+    final sharedSessionId = task.sharedSessionId;
+    if (sharedSessionId == null || sharedSessionId.isEmpty) return;
+    final sessionRef = _sharedSessions.doc(sharedSessionId);
+    await FirebaseFirestore.instance.runTransaction((transaction) async {
+      final snapshot = await transaction.get(sessionRef);
+      final data = snapshot.data();
+      if (!snapshot.exists || data == null) return;
+      final ownerUid = (data['ownerUid'] as String?)?.trim() ?? '';
+      final now = FieldValue.serverTimestamp();
+      transaction.set(sessionRef, {
+        if (ownerUid == uid) ...{
+          'status': 'canceled',
+          'canceledAt': now,
+          'canceledByUid': uid,
+        },
+        'activeMemberIds': FieldValue.arrayRemove(<String>[uid]),
+        'activeParticipantUids': FieldValue.arrayRemove(<String>[uid]),
+        'members': {
+          uid: {
+            'uid': uid,
+            'status': 'left',
+            'taskStatus': 'deleted',
+            'taskId': task.id,
+            'deletedAt': now,
+            'updatedAt': now,
+          },
+        },
+        'updatedAt': now,
+      }, SetOptions(merge: true));
+    });
   }
 
   Future<void> setCompleted({
@@ -254,27 +301,76 @@ class TaskService {
   Stream<Map<String, Map<String, dynamic>>> _watchSharedSessionUpdates(
     String uid,
   ) {
-    return _sharedSessionInvites
-        .where('participantIds', arrayContains: uid)
-        .snapshots()
-        .map((snapshot) {
-          final updates = <String, Map<String, dynamic>>{};
-          for (final doc in snapshot.docs) {
-            final data = doc.data();
-            if (data['status'] != 'accepted') continue;
-            final senderUid = (data['senderUid'] as String?)?.trim() ?? '';
-            final ownerTaskId = (data['taskId'] as String?)?.trim() ?? '';
-            if (senderUid == uid && ownerTaskId.isNotEmpty) {
-              updates['owner:$ownerTaskId'] = data;
-            }
-            final receiverUid = (data['receiverUid'] as String?)?.trim() ?? '';
-            final receiverTaskId =
-                (data['receiverTaskId'] as String?)?.trim() ?? '';
-            if (receiverUid != uid || receiverTaskId.isEmpty) continue;
-            updates[doc.id] = data;
-          }
-          return updates;
-        });
+    late final StreamController<Map<String, Map<String, dynamic>>> controller;
+    StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? sessionSub;
+    StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? inviteSub;
+    var sessionUpdates = const <String, Map<String, dynamic>>{};
+    var inviteUpdates = const <String, Map<String, dynamic>>{};
+
+    void emit() {
+      if (controller.isClosed) return;
+      controller.add(<String, Map<String, dynamic>>{
+        ...inviteUpdates,
+        ...sessionUpdates,
+      });
+    }
+
+    controller = StreamController<Map<String, Map<String, dynamic>>>(
+      onListen: () {
+        sessionSub = _sharedSessions
+            .where('memberIds', arrayContains: uid)
+            .snapshots()
+            .listen((snapshot) {
+              final updates = <String, Map<String, dynamic>>{};
+              for (final doc in snapshot.docs) {
+                final data = doc.data();
+                updates['session:${doc.id}'] = data;
+                final ownerUid = (data['ownerUid'] as String?)?.trim() ?? '';
+                final ownerTaskId =
+                    (data['ownerTaskId'] as String?)?.trim() ?? '';
+                if (ownerUid == uid && ownerTaskId.isNotEmpty) {
+                  updates['owner:$ownerTaskId'] = data;
+                }
+                final member = _readSessionMember(data['members'], uid);
+                final memberTaskId =
+                    (member?['taskId'] as String?)?.trim() ?? '';
+                if (memberTaskId.isNotEmpty) {
+                  updates['task:$memberTaskId'] = data;
+                }
+              }
+              sessionUpdates = updates;
+              emit();
+            }, onError: controller.addError);
+        inviteSub = _sharedSessionInvites
+            .where('participantIds', arrayContains: uid)
+            .snapshots()
+            .listen((snapshot) {
+              final updates = <String, Map<String, dynamic>>{};
+              for (final doc in snapshot.docs) {
+                final data = doc.data();
+                if (data['status'] != 'accepted') continue;
+                final senderUid = (data['senderUid'] as String?)?.trim() ?? '';
+                final ownerTaskId = (data['taskId'] as String?)?.trim() ?? '';
+                if (senderUid == uid && ownerTaskId.isNotEmpty) {
+                  updates['owner:$ownerTaskId'] = data;
+                }
+                final receiverUid =
+                    (data['receiverUid'] as String?)?.trim() ?? '';
+                final receiverTaskId =
+                    (data['receiverTaskId'] as String?)?.trim() ?? '';
+                if (receiverUid != uid || receiverTaskId.isEmpty) continue;
+                updates[doc.id] = data;
+              }
+              inviteUpdates = updates;
+              emit();
+            }, onError: controller.addError);
+      },
+      onCancel: () async {
+        await sessionSub?.cancel();
+        await inviteSub?.cancel();
+      },
+    );
+    return controller.stream;
   }
 
   Stream<List<FocusTask>> _combineTasksWithSharedSessionUpdates({
@@ -327,6 +423,21 @@ class TaskService {
     required String uid,
     required FocusTask task,
   }) async {
+    final sharedSessionId = task.sharedSessionId;
+    if (sharedSessionId != null && sharedSessionId.isNotEmpty) {
+      final DocumentSnapshot<Map<String, dynamic>> snapshot;
+      try {
+        snapshot = await _sharedSessions.doc(sharedSessionId).get();
+      } on FirebaseException {
+        return task;
+      }
+      final data = snapshot.data();
+      if (snapshot.exists && data != null) {
+        return _applySharedSessionUpdate(task, {
+          'session:$sharedSessionId': data,
+        });
+      }
+    }
     final inviteId = task.sharedSessionInviteId;
     if (inviteId == null || inviteId.isEmpty) return task;
     final snapshot = await _sharedSessionInvites.doc(inviteId).get();
@@ -342,28 +453,68 @@ class TaskService {
     Map<String, Map<String, dynamic>> updatesByInviteId,
   ) {
     final inviteId = task.sharedSessionInviteId;
-    final data = inviteId == null || inviteId.isEmpty
-        ? updatesByInviteId['owner:${task.id}']
-        : updatesByInviteId[inviteId] ?? updatesByInviteId['owner:${task.id}'];
+    final sharedSessionId = task.sharedSessionId;
+    final data = sharedSessionId != null && sharedSessionId.isNotEmpty
+        ? updatesByInviteId['session:$sharedSessionId'] ??
+              updatesByInviteId['task:${task.id}'] ??
+              updatesByInviteId['owner:${task.id}']
+        : inviteId == null || inviteId.isEmpty
+        ? updatesByInviteId['owner:${task.id}'] ??
+              updatesByInviteId['task:${task.id}']
+        : updatesByInviteId[inviteId] ??
+              updatesByInviteId['task:${task.id}'] ??
+              updatesByInviteId['owner:${task.id}'];
     if (data == null) return task;
 
-    final startAt = (data['scheduledStartAt'] as Timestamp?)?.toDate();
-    final endAt = (data['scheduledEndAt'] as Timestamp?)?.toDate();
+    final startAt =
+        (data['startAt'] as Timestamp?)?.toDate() ??
+        (data['scheduledStartAt'] as Timestamp?)?.toDate();
+    final endAt =
+        (data['endAt'] as Timestamp?)?.toDate() ??
+        (data['scheduledEndAt'] as Timestamp?)?.toDate();
     if (startAt == null || endAt == null) return task;
 
-    return task.withSharedSessionDetails(
-      title: (data['taskTitle'] as String?)?.trim().isNotEmpty == true
-          ? (data['taskTitle'] as String).trim()
-          : task.title,
-      description: (data['taskDescription'] as String?)?.trim() ?? '',
-      startAt: startAt,
-      endAt: endAt,
-      workTimeSeconds: data['workTimeSeconds'] is num
-          ? (data['workTimeSeconds'] as num).toInt()
-          : task.workTimeSeconds,
-      deadlineAt: (data['deadlineAt'] as Timestamp?)?.toDate(),
-      canEdit: data['canInviteeEdit'] == true,
-    );
+    final resolvedSharedSessionId =
+        ((data['sharedSessionId'] as String?)?.trim().isNotEmpty ?? false)
+        ? (data['sharedSessionId'] as String).trim()
+        : task.sharedSessionId;
+
+    return task
+        .withSharedSessionDetails(
+          title: _readSharedTitle(data, fallback: task.title),
+          description:
+              (data['description'] as String?)?.trim() ??
+              (data['taskDescription'] as String?)?.trim() ??
+              '',
+          startAt: startAt,
+          endAt: endAt,
+          workTimeSeconds: data['workTimeSeconds'] is num
+              ? (data['workTimeSeconds'] as num).toInt()
+              : task.workTimeSeconds,
+          deadlineAt: (data['deadlineAt'] as Timestamp?)?.toDate(),
+          canEdit: task.sharedSessionInviteId == null
+              ? true
+              : data['canInviteeEdit'] == true,
+        )
+        .copyWith(sharedSessionId: resolvedSharedSessionId);
+  }
+
+  String _readSharedTitle(
+    Map<String, dynamic> data, {
+    required String fallback,
+  }) {
+    final title = (data['title'] as String?)?.trim();
+    if (title != null && title.isNotEmpty) return title;
+    final taskTitle = (data['taskTitle'] as String?)?.trim();
+    if (taskTitle != null && taskTitle.isNotEmpty) return taskTitle;
+    return fallback;
+  }
+
+  Map<String, dynamic>? _readSessionMember(dynamic value, String uid) {
+    if (value is! Map) return null;
+    final member = value[uid];
+    if (member is! Map) return null;
+    return Map<String, dynamic>.from(member);
   }
 
   Future<void> _syncSharedSessionInviteDetails({
@@ -393,6 +544,24 @@ class TaskService {
 
     final batch = FirebaseFirestore.instance.batch();
     var hasWrites = false;
+    final sharedSessionId = beforeTask.sharedSessionId;
+    if (sharedSessionId != null && sharedSessionId.isNotEmpty) {
+      batch.set(_sharedSessions.doc(sharedSessionId), {
+        'title': draft.title.trim(),
+        'description': draft.description.trim(),
+        'startAt': Timestamp.fromDate(draft.startAt),
+        'endAt': Timestamp.fromDate(draft.endAt),
+        'workTimeSeconds': draft.workTimeSeconds,
+        'workTimeMinutes': draft.workTimeMinutes,
+        'categoryId': resolvedCategoryId,
+        'deadlineAt': draft.deadlineAt == null
+            ? null
+            : Timestamp.fromDate(draft.deadlineAt!),
+        'canInviteeEdit': draft.sharedSessionInviteeCanEdit,
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+      hasWrites = true;
+    }
 
     final ownerSnapshot = await _sharedSessionInvites
         .where('participantIds', arrayContains: uid)

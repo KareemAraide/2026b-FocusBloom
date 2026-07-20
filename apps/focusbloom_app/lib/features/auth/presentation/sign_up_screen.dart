@@ -5,6 +5,7 @@ import '../../../shared/auth/password_validation.dart';
 import '../../../shared/data/auth_password_service.dart';
 import '../../../shared/data/history_service.dart';
 import '../../../shared/data/user_gold_service.dart';
+import '../../../shared/data/user_profile_service.dart';
 import '../../../shared/data/user_settings_service.dart';
 import '../../../shared/presentation/widgets/auth_email_field.dart';
 import '../../../shared/presentation/widgets/auth_message_text.dart';
@@ -29,6 +30,8 @@ class SignUpScreen extends StatefulWidget {
 
 class _SignUpScreenState extends State<SignUpScreen> {
   final _formKey = GlobalKey<FormState>();
+  final _firstNameController = TextEditingController();
+  final _lastNameController = TextEditingController();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
 
@@ -50,6 +53,8 @@ class _SignUpScreenState extends State<SignUpScreen> {
 
   @override
   void dispose() {
+    _firstNameController.dispose();
+    _lastNameController.dispose();
     _emailController.dispose();
     _passwordController.dispose();
     super.dispose();
@@ -76,10 +81,20 @@ class _SignUpScreenState extends State<SignUpScreen> {
 
     final email = _emailController.text.trim();
     final password = _passwordController.text;
+    final firstName = UserProfileService.instance.normalizeNamePart(
+      _firstNameController.text,
+    );
+    final lastName = UserProfileService.instance.normalizeNamePart(
+      _lastNameController.text,
+    );
 
     try {
       final credential = await FirebaseAuth.instance
           .createUserWithEmailAndPassword(email: email, password: password);
+      await UserProfileService.instance.updateCurrentUserName(
+        firstName: firstName,
+        lastName: lastName,
+      );
       await UserGoldService.instance.ensureAndLoadForUser(credential.user?.uid);
       await UserSettingsService.instance.ensureAndLoadForUser(
         credential.user?.uid,
@@ -109,6 +124,20 @@ class _SignUpScreenState extends State<SignUpScreen> {
     }
   }
 
+  String? _validateFirstName(String? value) {
+    final name = UserProfileService.instance.normalizeNamePart(value ?? '');
+    if (name.isEmpty) return 'First name is required';
+    if (name.length < 2) return 'First name is too short';
+    if (name.length > 40) return 'First name is too long';
+    return null;
+  }
+
+  String? _validateLastName(String? value) {
+    final name = UserProfileService.instance.normalizeNamePart(value ?? '');
+    if (name.length > 40) return 'Last name is too long';
+    return null;
+  }
+
   void _returnToLogin() {
     Navigator.of(context).pop();
   }
@@ -134,6 +163,36 @@ class _SignUpScreenState extends State<SignUpScreen> {
                   ),
                   const SizedBox(height: 16),
                 ],
+                TextFormField(
+                  key: const Key('signup_first_name_field'),
+                  controller: _firstNameController,
+                  textInputAction: TextInputAction.next,
+                  textCapitalization: TextCapitalization.words,
+                  autofillHints: const [AutofillHints.givenName],
+                  decoration: const InputDecoration(
+                    labelText: 'First Name',
+                    hintText: 'First name',
+                    prefixIcon: Icon(Icons.person_outline),
+                    border: OutlineInputBorder(),
+                  ),
+                  validator: _validateFirstName,
+                ),
+                const SizedBox(height: 16),
+                TextFormField(
+                  key: const Key('signup_last_name_field'),
+                  controller: _lastNameController,
+                  textInputAction: TextInputAction.next,
+                  textCapitalization: TextCapitalization.words,
+                  autofillHints: const [AutofillHints.familyName],
+                  decoration: const InputDecoration(
+                    labelText: 'Last Name',
+                    hintText: 'Last name',
+                    prefixIcon: Icon(Icons.badge_outlined),
+                    border: OutlineInputBorder(),
+                  ),
+                  validator: _validateLastName,
+                ),
+                const SizedBox(height: 16),
                 AuthEmailField(
                   fieldKey: const Key('signup_email_field'),
                   controller: _emailController,

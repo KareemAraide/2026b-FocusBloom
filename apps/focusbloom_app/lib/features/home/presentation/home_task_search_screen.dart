@@ -185,28 +185,30 @@ class _SearchTaskPanel extends StatelessWidget {
   final String Function(FocusTask, Map<String, TaskCategory>) categoryNameFor;
 
   Future<void> _openEditTask(BuildContext context, FocusTask task) async {
+    final latestTask = await TaskService.instance.getTaskById(task.id) ?? task;
+    if (!context.mounted) return;
     await showTaskEditorScreen(
       context: context,
-      initialStartAt: task.startAt,
-      canEdit: task.canEditDetails,
+      initialStartAt: latestTask.startAt,
+      canEdit: latestTask.canEditDetails,
       initialDraft: TaskDraft(
-        title: task.title,
-        description: task.description,
-        startAt: task.startAt,
-        endAt: task.endAt,
-        workTimeSeconds: task.workTimeSeconds,
-        categoryId: task.categoryId,
-        deadlineAt: task.deadlineAt,
+        title: latestTask.title,
+        description: latestTask.description,
+        startAt: latestTask.startAt,
+        endAt: latestTask.endAt,
+        workTimeSeconds: latestTask.workTimeSeconds,
+        categoryId: latestTask.categoryId,
+        deadlineAt: latestTask.deadlineAt,
       ),
-      onStartFocus: task.completed
+      onStartFocus: latestTask.completed
           ? null
           : () {
               Navigator.of(context).pushNamed(
                 AppRoutes.timer,
                 arguments: TimerLaunchRequest(
-                  taskId: task.id,
-                  taskTitle: task.title,
-                  totalSeconds: task.workTimeSeconds,
+                  taskId: latestTask.id,
+                  taskTitle: latestTask.title,
+                  totalSeconds: latestTask.workTimeSeconds,
                   startImmediately: true,
                   focusModeEnabled: FocusModeStore.instance.enabled,
                 ),
@@ -214,7 +216,7 @@ class _SearchTaskPanel extends StatelessWidget {
             },
       onDelete: () async {
         try {
-          await TaskService.instance.deleteTask(task.id);
+          await TaskService.instance.deleteTask(latestTask.id);
           if (!context.mounted) return true;
           ScaffoldMessenger.of(
             context,
@@ -230,7 +232,10 @@ class _SearchTaskPanel extends StatelessWidget {
       },
       onSave: (draft) async {
         try {
-          await TaskService.instance.updateTask(taskId: task.id, draft: draft);
+          await TaskService.instance.updateTask(
+            taskId: latestTask.id,
+            draft: draft,
+          );
           if (!context.mounted) return true;
           ScaffoldMessenger.of(
             context,

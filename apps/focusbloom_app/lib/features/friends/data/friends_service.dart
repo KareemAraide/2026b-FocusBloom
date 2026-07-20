@@ -62,10 +62,16 @@ class FriendsService {
     final email = _email;
     if (uid == null || uid.isEmpty || email == null || email.isEmpty) return;
     final displayName = _displayName;
+    final userSnapshot = await _users.doc(uid).get();
+    final userData = userSnapshot.data();
+    final firstName = _readProfileText(userData?['firstName']);
+    final lastName = _readProfileText(userData?['lastName']);
     final publicProfile = {
       'uid': uid,
       'email': email,
       'emailLower': normalizeFriendEmail(email),
+      'firstName': ?firstName,
+      'lastName': ?lastName,
       'displayName': ?displayName,
       'selectedSkinPackageId': _selectedSkinPackageId,
       'updatedAt': FieldValue.serverTimestamp(),
@@ -117,18 +123,43 @@ class FriendsService {
   }
 
   Stream<List<FriendRequestItem>> _watchPendingRequestsForUid(String uid) {
-    return _requests
-        .where('participantIds', arrayContains: uid)
-        .snapshots()
-        .map((snapshot) {
-          final requests = snapshot.docs
-              .where((doc) => doc.data()['status'] == 'pending')
-              .map(
-                (doc) => FriendRequestItem.fromDoc(doc: doc, currentUid: uid),
-              )
-              .toList(growable: false);
-          return requests..sort((a, b) => b.createdAt.compareTo(a.createdAt));
-        });
+    return _users.doc(uid).collection('friends').snapshots().map((snapshot) {
+      final requests = snapshot.docs
+          .map((doc) => _pendingRequestFromFriendDoc(doc, currentUid: uid))
+          .whereType<FriendRequestItem>()
+          .toList(growable: false);
+      return requests..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    });
+  }
+
+  FriendRequestItem? _pendingRequestFromFriendDoc(
+    QueryDocumentSnapshot<Map<String, dynamic>> doc, {
+    required String currentUid,
+  }) {
+    final data = doc.data();
+    final status = data['status'];
+    final direction = switch (status) {
+      'incoming' => FriendRequestDirection.incoming,
+      'requested' => FriendRequestDirection.outgoing,
+      _ => null,
+    };
+    if (direction == null) return null;
+    final otherUid = ((data['uid'] as String?)?.trim().isNotEmpty == true)
+        ? (data['uid'] as String).trim()
+        : doc.id;
+    final email = (data['email'] as String?)?.trim();
+    final displayName = (data['displayName'] as String?)?.trim();
+    final updatedAt = data['updatedAt'];
+    return FriendRequestItem(
+      id: _requestIdFor(currentUid, otherUid),
+      direction: direction,
+      otherUid: otherUid,
+      otherEmail: email == null || email.isEmpty ? 'FocusBloom user' : email,
+      otherDisplayName: displayName == null || displayName.isEmpty
+          ? null
+          : displayName,
+      createdAt: updatedAt is Timestamp ? updatedAt.toDate() : DateTime.now(),
+    );
   }
 
   Stream<int> watchIncomingFriendRequestCount() {
@@ -396,6 +427,11 @@ class FriendsService {
       throw const FriendActionException('Current account has no email.');
     }
     return email;
+  }
+
+  String? _readProfileText(dynamic value) {
+    final text = value is String ? value.trim() : '';
+    return text.isEmpty ? null : text;
   }
 
   Future<FriendRelationshipStatus> _relationshipStatus({

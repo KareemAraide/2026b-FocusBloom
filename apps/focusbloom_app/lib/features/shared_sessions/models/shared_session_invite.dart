@@ -1,5 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import '../../../shared/avatar/avatar_asset_catalog.dart';
+
 enum SharedSessionInviteDirection { incoming, outgoing }
 
 enum SharedSessionInviteStatus { pending, accepted, rejected, canceled }
@@ -76,6 +78,7 @@ class SharedSessionParticipant {
     required this.name,
     this.email,
     this.skinPackageId,
+    this.avatarState,
     this.status = SharedSessionParticipantStatus.joined,
   });
 
@@ -83,12 +86,14 @@ class SharedSessionParticipant {
   final String name;
   final String? email;
   final String? skinPackageId;
+  final AvatarVisualState? avatarState;
   final SharedSessionParticipantStatus status;
 
   SharedSessionParticipant copyWith({
     String? name,
     String? email,
     String? skinPackageId,
+    AvatarVisualState? avatarState,
     SharedSessionParticipantStatus? status,
   }) {
     return SharedSessionParticipant(
@@ -96,6 +101,7 @@ class SharedSessionParticipant {
       name: name ?? this.name,
       email: email ?? this.email,
       skinPackageId: skinPackageId ?? this.skinPackageId,
+      avatarState: avatarState ?? this.avatarState,
       status: status ?? this.status,
     );
   }

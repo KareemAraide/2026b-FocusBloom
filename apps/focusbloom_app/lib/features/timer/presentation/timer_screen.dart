@@ -8,6 +8,7 @@ import '../../../shared/data/task_service.dart';
 import '../../../shared/data/user_gold_service.dart';
 import '../../../shared/data/history_service.dart';
 import '../../../shared/models/timer_launch_request.dart';
+import '../../../shared/models/focus_task.dart';
 import '../../../shared/models/history_event.dart';
 import '../../../shared/navigation/app_routes.dart';
 import '../../../shared/presentation/widgets/app_scaffold.dart';
@@ -19,6 +20,7 @@ import '../../../shared/state/app_life_store.dart';
 import '../../../shared/state/app_settings_store.dart';
 import '../../../shared/state/avatar_state_store.dart';
 import '../../../shared/state/focus_mode_store.dart';
+import '../../friends/data/friend_profile_service.dart';
 import '../../shared_sessions/data/shared_session_activity_service.dart';
 import '../../shared_sessions/data/shared_session_invite_service.dart';
 import '../../shared_sessions/models/shared_session_invite.dart';
@@ -249,7 +251,7 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
     await _ensureFocusModeReady(focusStore);
 
     if (!_hasStarted) {
-      final entered = _enteredDuration;
+      var entered = _enteredDuration;
       if (entered == Duration.zero) {
         _showMessage('Please enter timer duration first.');
         return;
@@ -269,6 +271,15 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
             if (!mounted) return;
             _showMessage('This task is already completed.');
             return;
+          }
+          _linkedTaskTitle = linkedTask.title;
+          final linkedDuration = Duration(seconds: linkedTask.workTimeSeconds);
+          if (linkedDuration > Duration.zero && linkedDuration != entered) {
+            entered = linkedDuration;
+            if (!mounted) return;
+            setState(() {
+              _setEnteredFromDuration(linkedDuration);
+            });
           }
         } catch (_) {
           // Do not block timer start on temporary data/network issues.
@@ -595,6 +606,8 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
     final totalSeconds = _initialDuration.inMilliseconds <= 0
         ? elapsedSeconds
         : _initialDuration.inMilliseconds / 1000.0;
+    // Shared-session timers intentionally use the same economy inputs as solo
+    // timers. Shared status is logged as metadata, not as a reward multiplier.
     final result = _lifeMomentumCalculator.calculate(
       mode: mode,
       totalSeconds: totalSeconds,
@@ -679,10 +692,26 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
   }) async {
     final linkedTaskId = _linkedTaskId;
     final hasTask = linkedTaskId != null && linkedTaskId.isNotEmpty;
+    FocusTask? linkedTask;
+    if (hasTask) {
+      try {
+        linkedTask = await TaskService.instance.getTaskById(linkedTaskId);
+      } catch (_) {
+        linkedTask = null;
+      }
+    }
+    final calculated = economy.calculated;
     await HistoryService.instance.logTimerReward(
       timerSource: hasTask ? 'task' : 'standalone',
       stopMode: stopMode,
       elapsedSeconds: elapsedSeconds.round(),
+      totalSeconds: calculated.totalSeconds.round(),
+      elapsedFraction: calculated.elapsedFraction,
+      remainingFraction: calculated.remainingFraction,
+      earnMultiplier: calculated.earnMultiplier,
+      lossMultiplier: calculated.lossMultiplier,
+      calculatedGoldDelta: calculated.goldDelta,
+      calculatedLifeDelta: calculated.lifeDelta,
       goldEarned: economy.actualGoldDelta,
       previousBalance: economy.previousGold,
       newBalance: economy.newGold,
@@ -691,7 +720,10 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
       newLife: economy.newLife,
       taskId: linkedTaskId,
       taskTitle: _linkedTaskTitle,
+      isSharedSession: linkedTask?.isSharedSessionTask ?? false,
+      sharedSessionInviteId: linkedTask?.sharedSessionInviteId,
     );
+    await FriendProfileService.instance.syncCurrentUserProfile();
   }
 
   String _formatGoldDeltaSentence(double amount) {
@@ -1227,10 +1259,12 @@ class _SharedSessionParticipantRow extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final email = participant.email?.trim();
+    final name = participant.name.trim();
+    final displayName = name.isEmpty ? email ?? 'FocusBloom user' : name;
     final showEmail =
         email != null &&
         email.isNotEmpty &&
-        email.toLowerCase() != participant.name.toLowerCase();
+        email.toLowerCase() != displayName.toLowerCase();
     return Row(
       children: [
         HomeAvatar(
@@ -1241,7 +1275,9 @@ class _SharedSessionParticipantRow extends StatelessWidget {
           skinPackageId:
               participant.skinPackageId ??
               AvatarAssetCatalog.defaultSkinPackageId,
-          stateOverride: _avatarStateForParticipantStatus(participant.status),
+          stateOverride:
+              participant.avatarState ??
+              _avatarStateForParticipantStatus(participant.status),
         ),
         const SizedBox(width: 12),
         Expanded(
@@ -1249,7 +1285,7 @@ class _SharedSessionParticipantRow extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                participant.name,
+                displayName,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: theme.textTheme.bodyLarge?.copyWith(

@@ -2,11 +2,13 @@ import 'package:flutter/material.dart';
 
 import '../../../shared/navigation/app_routes.dart';
 import '../../../shared/presentation/widgets/app_scaffold.dart';
+import '../../shared_sessions/data/shared_session_activity_service.dart';
+import '../../profile/presentation/profile_summary_widgets.dart';
 import '../../shared_sessions/data/shared_session_invite_service.dart';
 import '../../shared_sessions/models/shared_session_invite.dart';
 import '../data/friend_profile_service.dart';
 import '../models/friend_models.dart';
-import 'friend_avatar.dart';
+import 'friend_owned_skins_screen.dart';
 
 class FriendDetailScreen extends StatelessWidget {
   const FriendDetailScreen({super.key, required this.friend});
@@ -24,7 +26,6 @@ class FriendDetailScreen extends StatelessWidget {
         body: SafeArea(
           child: Column(
             children: [
-              _FriendHeader(friend: friend),
               const TabBar(
                 tabs: [
                   Tab(text: 'Profile'),
@@ -47,57 +48,6 @@ class FriendDetailScreen extends StatelessWidget {
   }
 }
 
-class _FriendHeader extends StatelessWidget {
-  const _FriendHeader({required this.friend});
-
-  final FriendListItem friend;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
-      child: Row(
-        children: [
-          FriendAvatar(skinPackageId: friend.skinPackageId, size: 72),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  friend.displayLabel,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.titleLarge?.copyWith(
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  friend.email,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  'Friends since ${_formatDate(context, friend.sinceAt)}',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _FriendProfileTab extends StatelessWidget {
   const _FriendProfileTab({required this.friend});
 
@@ -105,49 +55,52 @@ class _FriendProfileTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return StreamBuilder<List<SharedSessionInvite>>(
-      stream: SharedSessionInviteService.instance.watchInvitesWithFriend(
-        friend.uid,
-      ),
-      builder: (context, sessionSnapshot) {
-        final sharedSeconds = _acceptedSharedSeconds(
-          sessionSnapshot.data ?? const <SharedSessionInvite>[],
-        );
+    return StreamBuilder<int>(
+      stream: SharedSessionActivityService.instance
+          .watchActualSharedSecondsWithFriend(friend.uid),
+      builder: (context, sharedTimeSnapshot) {
+        final sharedSeconds = sharedTimeSnapshot.data ?? 0;
         return StreamBuilder<FriendVisibleProfile?>(
           stream: FriendProfileService.instance.watchProfile(friend.uid),
           builder: (context, profileSnapshot) {
-            final profile = profileSnapshot.data;
+            final profile =
+                profileSnapshot.data ??
+                FriendVisibleProfile.fallback(
+                  uid: friend.uid,
+                  email: friend.email,
+                  displayName: friend.displayName,
+                  skinPackageId: friend.skinPackageId,
+                );
+            final profileLoading =
+                profileSnapshot.connectionState == ConnectionState.waiting;
+            final balanceCard = _friendBalanceCard(profile);
+            final ownedSkinsCard = _ownedSkinsCard(context, profile);
             return ListView(
               padding: const EdgeInsets.all(16),
               children: [
-                _MetricCard(
-                  icon: Icons.groups_2_outlined,
-                  title: 'Shared Session Time',
-                  value: _formatFocusTime(sharedSeconds),
+                ProfileSummaryCard(
+                  title: 'Level ${profile.levelProgress.level}',
+                  email: profile.email,
+                  displayName: profile.displayLabel,
+                  progress: profile.levelProgress,
+                  isLoading: profileLoading && profileSnapshot.data == null,
+                  hasError: false,
+                  skinPackageId: profile.skinPackageId,
+                  avatarState: profile.avatarState,
                 ),
-                const SizedBox(height: 10),
-                if (profile == null)
-                  const _MetricCard(
-                    icon: Icons.visibility_off_outlined,
-                    title: 'Friend Profile',
-                    value: 'Profile details are not available yet.',
-                  )
-                else ...[
-                  _MetricCard(
-                    icon: Icons.favorite_rounded,
-                    title: 'Life',
-                    value: profile.showLifeToFriends && profile.life != null
-                        ? '${_formatPrecise(profile.life!)} / 100'
-                        : 'Hidden by privacy settings',
-                  ),
-                  const SizedBox(height: 10),
-                  _MetricCard(
-                    icon: Icons.monetization_on_outlined,
-                    title: 'Gold',
-                    value: profile.showGoldToFriends && profile.gold != null
-                        ? _formatPrecise(profile.gold!)
-                        : 'Hidden by privacy settings',
-                  ),
+                if (balanceCard != null) ...[
+                  const SizedBox(height: 12),
+                  balanceCard,
+                ],
+                const SizedBox(height: 12),
+                ProfileInfoCard(
+                  icon: Icons.timer_outlined,
+                  title: 'Shared Session Time',
+                  value: _formatSharedFocusTime(sharedSeconds),
+                ),
+                if (ownedSkinsCard != null) ...[
+                  const SizedBox(height: 12),
+                  ownedSkinsCard,
                 ],
               ],
             );
@@ -214,34 +167,37 @@ class _FriendSharedSessionsTab extends StatelessWidget {
   }
 }
 
-class _MetricCard extends StatelessWidget {
-  const _MetricCard({
-    required this.icon,
-    required this.title,
-    required this.value,
-  });
+Widget? _friendBalanceCard(FriendVisibleProfile? profile) {
+  if (profile == null) return null;
+  final lifeValue = profile.showLifeToFriends && profile.life != null
+      ? '${_formatPrecise(profile.life!)} / 100'
+      : null;
+  final goldValue = profile.showGoldToFriends && profile.gold != null
+      ? _formatPrecise(profile.gold!)
+      : null;
+  if (lifeValue == null && goldValue == null) return null;
+  return ProfileBalanceCard(lifeValue: lifeValue, goldValue: goldValue);
+}
 
-  final IconData icon;
-  final String title;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Card(
-      child: ListTile(
-        leading: Icon(icon),
-        title: Text(title),
-        subtitle: Text(
-          value,
-          style: theme.textTheme.titleMedium?.copyWith(
-            color: theme.colorScheme.onSurface,
-            fontWeight: FontWeight.w700,
-          ),
+Widget? _ownedSkinsCard(BuildContext context, FriendVisibleProfile? profile) {
+  if (profile == null ||
+      !profile.showOwnedSkinsToFriends ||
+      profile.ownedSkinPackageIds.isEmpty) {
+    return null;
+  }
+  return ProfileOwnedSkinsCard(
+    selectedSkinPackageId: profile.skinPackageId,
+    ownedSkinPackageIds: profile.ownedSkinPackageIds,
+    onTap: () => Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => FriendOwnedSkinsScreen(
+          friendName: profile.displayLabel,
+          selectedSkinPackageId: profile.skinPackageId,
+          ownedSkinPackageIds: profile.ownedSkinPackageIds,
         ),
       ),
-    );
-  }
+    ),
+  );
 }
 
 class _EmptyState extends StatelessWidget {
@@ -276,15 +232,6 @@ class _EmptyState extends StatelessWidget {
   }
 }
 
-int _acceptedSharedSeconds(List<SharedSessionInvite> sessions) {
-  return sessions
-      .where((session) => session.status == SharedSessionInviteStatus.accepted)
-      .fold<int>(
-        0,
-        (total, session) => total + session.workTimeSeconds.clamp(0, 86400),
-      );
-}
-
 String _formatPrecise(double amount) {
   final safeAmount = amount < 0 ? 0.0 : amount;
   final fixed = safeAmount.toStringAsFixed(2);
@@ -298,18 +245,14 @@ String _formatPrecise(double amount) {
   return '$groupedWhole.$decimals';
 }
 
-String _formatFocusTime(int totalSeconds) {
+String _formatSharedFocusTime(int totalSeconds) {
   final safe = totalSeconds < 0 ? 0 : totalSeconds;
   final hours = safe ~/ 3600;
   final minutes = (safe % 3600) ~/ 60;
-  if (hours == 0 && minutes == 0) return '0m';
-  if (hours == 0) return '${minutes}m';
-  if (minutes == 0) return '${hours}h';
-  return '${hours}h ${minutes}m';
-}
-
-String _formatDate(BuildContext context, DateTime value) {
-  return MaterialLocalizations.of(context).formatCompactDate(value);
+  if (hours == 0 && minutes == 0) return '0m shared';
+  if (hours == 0) return '${minutes}m shared';
+  if (minutes == 0) return '${hours}h shared';
+  return '${hours}h ${minutes}m shared';
 }
 
 String _formatSessionTime(BuildContext context, SharedSessionInvite invite) {

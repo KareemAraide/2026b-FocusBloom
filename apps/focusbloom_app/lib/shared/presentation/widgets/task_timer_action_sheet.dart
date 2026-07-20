@@ -204,21 +204,23 @@ Future<TaskActionResult?> showTaskTimerActionSheet({
                     ],
                     Row(
                       children: [
-                        Expanded(
-                          child: TaskDetailSecondaryActionButton(
-                            icon: Icons.edit_outlined,
-                            label: 'Edit',
-                            onPressed: () async {
-                              final updatedTask = await onEdit(currentTask);
-                              if (updatedTask != null) {
-                                currentTask = updatedTask;
-                              }
-                              if (!context.mounted) return;
-                              setDialogState(() {});
-                            },
+                        if (currentTask.canEditDetails) ...[
+                          Expanded(
+                            child: TaskDetailSecondaryActionButton(
+                              icon: Icons.edit_outlined,
+                              label: 'Edit',
+                              onPressed: () async {
+                                final updatedTask = await onEdit(currentTask);
+                                if (updatedTask != null) {
+                                  currentTask = updatedTask;
+                                }
+                                if (!context.mounted) return;
+                                setDialogState(() {});
+                              },
+                            ),
                           ),
-                        ),
-                        const SizedBox(width: 10),
+                          const SizedBox(width: 10),
+                        ],
                         Expanded(
                           child: TaskDetailSecondaryActionButton(
                             icon: currentTask.completed

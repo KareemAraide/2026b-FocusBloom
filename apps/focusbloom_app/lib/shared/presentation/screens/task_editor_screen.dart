@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import '../../../features/friends/data/friends_service.dart';
 import '../../../features/friends/models/friend_models.dart';
+import '../../../features/friends/presentation/friend_avatar.dart';
 import '../../data/category_service.dart';
 import '../../models/focus_task.dart';
 import '../../models/task_category.dart';
@@ -20,6 +21,7 @@ Future<TaskDraft?> showTaskEditorScreen({
   TaskDraft? initialDraft,
   bool allowFriendSharing = false,
   bool canEdit = true,
+  bool canResendSharedPartners = false,
   VoidCallback? onStartFocus,
   Future<bool> Function()? onDelete,
   Future<bool> Function(TaskDraft draft)? onSave,
@@ -33,6 +35,7 @@ Future<TaskDraft?> showTaskEditorScreen({
           initialDraft: initialDraft,
           allowFriendSharing: allowFriendSharing,
           canEdit: canEdit,
+          canResendSharedPartners: canResendSharedPartners,
           onStartFocus: onStartFocus,
           screenTitle: isEditing ? 'Task details' : 'New task',
           submitLabel: isEditing ? 'Save' : 'Create Task',
@@ -53,6 +56,7 @@ class _TaskEditorScreen extends StatefulWidget {
     this.initialDraft,
     this.allowFriendSharing = false,
     this.canEdit = true,
+    this.canResendSharedPartners = false,
     this.onStartFocus,
     this.screenTitle = 'Task',
     this.submitLabel = 'Save',
@@ -65,6 +69,7 @@ class _TaskEditorScreen extends StatefulWidget {
   final TaskDraft? initialDraft;
   final bool allowFriendSharing;
   final bool canEdit;
+  final bool canResendSharedPartners;
   final VoidCallback? onStartFocus;
   final String screenTitle;
   final String submitLabel;
@@ -95,6 +100,11 @@ class _TaskEditorScreenState extends State<_TaskEditorScreen> {
   List<TaskCategory> _categories = const <TaskCategory>[];
   List<FriendListItem> _friends = const <FriendListItem>[];
   final Set<String> _selectedFriendUids = <String>{};
+  final Set<String> _pendingSharedFriendUids = <String>{};
+  final Set<String> _stagedResendFriendUids = <String>{};
+  final Set<String> _stagedRemoveFriendUids = <String>{};
+  final Map<String, TaskDraftSharedPartner> _sharedPartnerSummaries =
+      <String, TaskDraftSharedPartner>{};
   String? _selectedCategoryId;
   StreamSubscription<List<TaskCategory>>? _categoriesSubscription;
   StreamSubscription<List<FriendListItem>>? _friendsSubscription;
@@ -128,6 +138,23 @@ class _TaskEditorScreenState extends State<_TaskEditorScreen> {
     _friendSearchController = TextEditingController();
     _allowSharedFriendEditing = baseDraft?.sharedSessionInviteeCanEdit ?? false;
     _selectedFriendUids.addAll(baseDraft?.sharedFriendUids ?? const <String>[]);
+    _pendingSharedFriendUids.addAll(
+      baseDraft?.pendingSharedFriendUids ?? const <String>[],
+    );
+    _stagedResendFriendUids.addAll(
+      (baseDraft?.sharedPartners ?? const <TaskDraftSharedPartner>[])
+          .where((partner) => partner.status == 'willResend')
+          .map((partner) => partner.uid),
+    );
+    _stagedRemoveFriendUids.addAll(
+      (baseDraft?.sharedPartners ?? const <TaskDraftSharedPartner>[])
+          .where((partner) => partner.status == 'willRemove')
+          .map((partner) => partner.uid),
+    );
+    for (final partner
+        in baseDraft?.sharedPartners ?? const <TaskDraftSharedPartner>[]) {
+      _sharedPartnerSummaries[partner.uid] = partner;
+    }
     _setWorkFromDuration(initialDuration);
 
     _endAt = _startAt.add(_readWorkDuration());
@@ -148,6 +175,28 @@ class _TaskEditorScreenState extends State<_TaskEditorScreen> {
     _selectedFriendUids
       ..clear()
       ..addAll(draft.sharedFriendUids);
+    _pendingSharedFriendUids
+      ..clear()
+      ..addAll(draft.pendingSharedFriendUids);
+    _stagedResendFriendUids
+      ..clear()
+      ..addAll(
+        draft.sharedPartners
+            .where((partner) => partner.status == 'willResend')
+            .map((partner) => partner.uid),
+      );
+    _stagedRemoveFriendUids
+      ..clear()
+      ..addAll(
+        draft.sharedPartners
+            .where((partner) => partner.status == 'willRemove')
+            .map((partner) => partner.uid),
+      );
+    _sharedPartnerSummaries
+      ..clear()
+      ..addEntries(
+        draft.sharedPartners.map((partner) => MapEntry(partner.uid, partner)),
+      );
     _allowSharedFriendEditing = draft.sharedSessionInviteeCanEdit;
     _setWorkFromDuration(Duration(seconds: draft.workTimeSeconds));
   }
@@ -192,7 +241,9 @@ class _TaskEditorScreenState extends State<_TaskEditorScreen> {
           _friends = friends;
           _isLoadingFriends = false;
           _selectedFriendUids.removeWhere(
-            (uid) => !friends.any((friend) => friend.uid == uid),
+            (uid) =>
+                !friends.any((friend) => friend.uid == uid) &&
+                !_sharedPartnerSummaries.containsKey(uid),
           );
         });
       },
@@ -1074,6 +1125,10 @@ class _TaskEditorScreenState extends State<_TaskEditorScreen> {
     final workSeconds = workDuration.inSeconds;
     final resolvedEndAt = _startAt.add(workDuration);
 
+    final activeSharedFriendUids = _selectedFriendUids
+        .where((uid) => !_stagedRemoveFriendUids.contains(uid))
+        .toList(growable: false);
+
     return TaskDraft(
       title: _titleController.text.trim(),
       description: _descriptionController.text.trim(),
@@ -1082,9 +1137,13 @@ class _TaskEditorScreenState extends State<_TaskEditorScreen> {
       workTimeSeconds: workSeconds,
       categoryId: _selectedCategoryId ?? kDefaultCategoryId,
       deadlineAt: _deadlineAt,
-      sharedFriendUids: _selectedFriendUids.toList(growable: false),
+      sharedFriendUids: activeSharedFriendUids,
+      pendingSharedFriendUids: _pendingSharedFriendUids
+          .where(activeSharedFriendUids.contains)
+          .toList(growable: false),
+      sharedPartners: _selectedSharedPartners(),
       sharedSessionInviteeCanEdit:
-          _selectedFriendUids.isNotEmpty && _allowSharedFriendEditing,
+          activeSharedFriendUids.isNotEmpty && _allowSharedFriendEditing,
     );
   }
 
@@ -1107,10 +1166,46 @@ class _TaskEditorScreenState extends State<_TaskEditorScreen> {
     setState(() {
       _isSaving = false;
       if (saved) {
-        _savedDraft = draft;
+        final savedDraft = _draftWithStagedResendsPending(draft);
+        _savedDraft = savedDraft;
+        _applyDraftToFields(savedDraft);
         _isEditMode = false;
       }
     });
+  }
+
+  TaskDraft _draftWithStagedResendsPending(TaskDraft draft) {
+    return TaskDraft(
+      title: draft.title,
+      description: draft.description,
+      startAt: draft.startAt,
+      endAt: draft.endAt,
+      workTimeSeconds: draft.workTimeSeconds,
+      categoryId: draft.categoryId,
+      deadlineAt: draft.deadlineAt,
+      sharedFriendUids: draft.sharedFriendUids,
+      pendingSharedFriendUids: draft.pendingSharedFriendUids,
+      sharedPartners: draft.sharedPartners
+          .map(
+            (partner) => partner.status == 'willResend'
+                ? TaskDraftSharedPartner(
+                    uid: partner.uid,
+                    email: partner.email,
+                    displayName: partner.displayName,
+                    status: 'pending',
+                  )
+                : partner.status == 'willRemove'
+                ? TaskDraftSharedPartner(
+                    uid: partner.uid,
+                    email: partner.email,
+                    displayName: partner.displayName,
+                    status: 'removed',
+                  )
+                : partner,
+          )
+          .toList(growable: false),
+      sharedSessionInviteeCanEdit: draft.sharedSessionInviteeCanEdit,
+    );
   }
 
   Future<void> _confirmDelete() async {
@@ -1837,14 +1932,126 @@ class _TaskEditorScreenState extends State<_TaskEditorScreen> {
     );
   }
 
-  Widget _friendAvatar(FriendListItem friend, {double radius = 14}) {
-    return CircleAvatar(
-      radius: radius,
-      child: Text(_initialFor(friend.displayLabel)),
+  Widget _friendAvatar(FriendListItem friend, {double size = 38}) {
+    return FriendAvatar(
+      friendUid: friend.uid,
+      skinPackageId: friend.skinPackageId,
+      size: size,
     );
   }
 
-  Widget _friendLabel(FriendListItem friend, TextTheme textTheme) {
+  TaskDraftSharedPartner? _sharedPartnerForUid(String uid) {
+    final normalizedUid = uid.trim();
+    if (normalizedUid.isEmpty) return null;
+    for (final friend in _friends) {
+      if (friend.uid == normalizedUid) {
+        final summarizedStatus = _sharedPartnerSummaries[normalizedUid]?.status;
+        return TaskDraftSharedPartner(
+          uid: friend.uid,
+          email: friend.email,
+          displayName: friend.displayName,
+          status: _stagedRemoveFriendUids.contains(normalizedUid)
+              ? 'willRemove'
+              : _stagedResendFriendUids.contains(normalizedUid)
+              ? 'willResend'
+              : summarizedStatus,
+        );
+      }
+    }
+    final summary = _sharedPartnerSummaries[normalizedUid];
+    if (summary == null) return null;
+    if (_stagedRemoveFriendUids.contains(normalizedUid)) {
+      return TaskDraftSharedPartner(
+        uid: summary.uid,
+        email: summary.email,
+        displayName: summary.displayName,
+        status: 'willRemove',
+      );
+    }
+    if (!_stagedResendFriendUids.contains(normalizedUid)) return summary;
+    return TaskDraftSharedPartner(
+      uid: summary.uid,
+      email: summary.email,
+      displayName: summary.displayName,
+      status: 'willResend',
+    );
+  }
+
+  List<TaskDraftSharedPartner> _selectedSharedPartners() {
+    final partnerUids = <String>{
+      ..._selectedFriendUids,
+      ..._sharedPartnerSummaries.keys,
+    };
+    final partners = partnerUids
+        .map(_sharedPartnerForUid)
+        .whereType<TaskDraftSharedPartner>()
+        .toList(growable: false);
+    return partners..sort(
+      (a, b) =>
+          a.displayLabel.toLowerCase().compareTo(b.displayLabel.toLowerCase()),
+    );
+  }
+
+  Widget _partnerAvatar(TaskDraftSharedPartner partner, {double size = 38}) {
+    return FriendAvatar(
+      friendUid: partner.uid,
+      skinPackageId: _skinPackageForFriendUid(partner.uid),
+      size: size,
+    );
+  }
+
+  String? _skinPackageForFriendUid(String uid) {
+    for (final friend in _friends) {
+      if (friend.uid == uid) return friend.skinPackageId;
+    }
+    return null;
+  }
+
+  Widget _partnerLabel(
+    TaskDraftSharedPartner partner,
+    TextTheme textTheme, {
+    String? statusText,
+    Color? statusColor,
+  }) {
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 190),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            partner.displayLabel,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          if (partner.displayLabel != partner.email)
+            Text(
+              partner.email,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: textTheme.labelSmall,
+            ),
+          if (statusText != null)
+            Text(
+              statusText,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: textTheme.labelSmall?.copyWith(
+                color: statusColor,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _friendLabel(
+    FriendListItem friend,
+    TextTheme textTheme, {
+    String? statusText,
+    Color? statusColor,
+  }) {
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 190),
       child: Column(
@@ -1863,25 +2070,231 @@ class _TaskEditorScreenState extends State<_TaskEditorScreen> {
               overflow: TextOverflow.ellipsis,
               style: textTheme.labelSmall,
             ),
+          if (statusText != null)
+            Text(
+              statusText,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: textTheme.labelSmall?.copyWith(
+                color: statusColor,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
         ],
       ),
     );
+  }
+
+  Widget _sharedPartnerChip(
+    TaskDraftSharedPartner partner,
+    ThemeData theme, {
+    bool input = false,
+  }) {
+    final isPending = _pendingSharedFriendUids.contains(partner.uid);
+    final statusText =
+        partner.statusLabel ??
+        (isPending
+            ? 'Pending invite'
+            : input &&
+                  _selectedFriendUids.contains(partner.uid) &&
+                  !_sharedPartnerSummaries.containsKey(partner.uid)
+            ? 'Will invite'
+            : null);
+    final canResend = input && _canResendSharedPartner(partner);
+    final canRemove = input && _canRemoveSharedPartner(partner);
+    final canToggle = input && _canToggleSharedPartner(partner);
+    final actionStatusText = canResend
+        ? '$statusText - tap to resend'
+        : canRemove
+        ? '${statusText ?? 'Shared'} - tap to remove'
+        : statusText;
+    final label = _partnerLabel(
+      partner,
+      theme.textTheme,
+      statusText: actionStatusText,
+      statusColor: _sharedPartnerStatusColor(partner, theme),
+    );
+    final selected =
+        _selectedFriendUids.contains(partner.uid) ||
+        _stagedRemoveFriendUids.contains(partner.uid);
+    return _sharedPartnerTile(
+      theme: theme,
+      avatar: _partnerAvatar(partner),
+      label: label,
+      selected: selected,
+      trailingIcon: canResend
+          ? Icons.send_rounded
+          : canRemove
+          ? Icons.person_remove_rounded
+          : null,
+      trailingColor: canResend
+          ? theme.colorScheme.primary
+          : canRemove
+          ? theme.colorScheme.error
+          : null,
+      onTap: input && canToggle ? () => _toggleSharedPartner(partner) : null,
+    );
+  }
+
+  Widget _sharedFriendSearchTile(FriendListItem friend, ThemeData theme) {
+    final colorScheme = theme.colorScheme;
+    return _sharedPartnerTile(
+      theme: theme,
+      avatar: _friendAvatar(friend),
+      label: _friendLabel(friend, theme.textTheme),
+      selected: false,
+      onTap: () {
+        setState(() {
+          _selectedFriendUids.add(friend.uid);
+          _pendingSharedFriendUids.remove(friend.uid);
+        });
+      },
+      borderColor: colorScheme.outline.withValues(alpha: 0.45),
+    );
+  }
+
+  Widget _sharedPartnerTile({
+    required ThemeData theme,
+    required Widget avatar,
+    required Widget label,
+    required bool selected,
+    VoidCallback? onTap,
+    IconData? trailingIcon,
+    Color? trailingColor,
+    Color? borderColor,
+  }) {
+    final colorScheme = theme.colorScheme;
+    final resolvedBorderColor =
+        borderColor ??
+        (selected
+            ? colorScheme.primary.withValues(alpha: 0.45)
+            : colorScheme.outlineVariant);
+    final backgroundColor = selected
+        ? colorScheme.primaryContainer.withValues(alpha: 0.28)
+        : colorScheme.surfaceContainerLowest;
+    return ConstrainedBox(
+      constraints: const BoxConstraints(
+        minWidth: 196,
+        maxWidth: 268,
+        minHeight: 76,
+      ),
+      child: Material(
+        color: backgroundColor,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(8),
+          side: BorderSide(color: resolvedBorderColor),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SizedBox(width: 40, height: 40, child: Center(child: avatar)),
+                const SizedBox(width: 10),
+                Flexible(child: label),
+                if (trailingIcon != null) ...[
+                  const SizedBox(width: 8),
+                  Icon(trailingIcon, size: 18, color: trailingColor),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  bool _canResendSharedPartner(TaskDraftSharedPartner partner) {
+    return widget.canResendSharedPartners &&
+        widget.canEdit &&
+        partner.isHistoricalOnly &&
+        !_selectedFriendUids.contains(partner.uid) &&
+        !_stagedRemoveFriendUids.contains(partner.uid) &&
+        _friends.any((friend) => friend.uid == partner.uid);
+  }
+
+  bool _canRemoveSharedPartner(TaskDraftSharedPartner partner) {
+    if (!widget.canResendSharedPartners || !widget.canEdit) return false;
+    if (!_sharedPartnerSummaries.containsKey(partner.uid)) return false;
+    if (partner.isHistoricalOnly) return false;
+    if (_pendingSharedFriendUids.contains(partner.uid)) return false;
+    if (_stagedResendFriendUids.contains(partner.uid)) return false;
+    return _selectedFriendUids.contains(partner.uid);
+  }
+
+  bool _canToggleSharedPartner(TaskDraftSharedPartner partner) {
+    if (!widget.canEdit) return false;
+    if (_stagedRemoveFriendUids.contains(partner.uid)) return true;
+    if (_canResendSharedPartner(partner)) return true;
+    if (_stagedResendFriendUids.contains(partner.uid)) return true;
+    if (_canRemoveSharedPartner(partner)) return true;
+    return _selectedFriendUids.contains(partner.uid) &&
+        !_sharedPartnerSummaries.containsKey(partner.uid);
+  }
+
+  void _toggleSharedPartner(TaskDraftSharedPartner partner) {
+    setState(() {
+      if (_stagedRemoveFriendUids.contains(partner.uid)) {
+        _stagedRemoveFriendUids.remove(partner.uid);
+        _selectedFriendUids.add(partner.uid);
+        return;
+      }
+      if (_stagedResendFriendUids.contains(partner.uid)) {
+        _stagedResendFriendUids.remove(partner.uid);
+        _selectedFriendUids.remove(partner.uid);
+        _pendingSharedFriendUids.remove(partner.uid);
+        return;
+      }
+      if (_canRemoveSharedPartner(partner)) {
+        _stagedRemoveFriendUids.add(partner.uid);
+        _selectedFriendUids.remove(partner.uid);
+        _pendingSharedFriendUids.remove(partner.uid);
+        return;
+      }
+      if (_canResendSharedPartner(partner)) {
+        _stagedResendFriendUids.add(partner.uid);
+        _stagedRemoveFriendUids.remove(partner.uid);
+        _selectedFriendUids.add(partner.uid);
+        _pendingSharedFriendUids.add(partner.uid);
+        return;
+      }
+      if (_selectedFriendUids.contains(partner.uid)) {
+        _selectedFriendUids.remove(partner.uid);
+        _pendingSharedFriendUids.remove(partner.uid);
+      }
+    });
+  }
+
+  Color _sharedPartnerStatusColor(
+    TaskDraftSharedPartner partner,
+    ThemeData theme,
+  ) {
+    return switch (partner.status) {
+      'declined' ||
+      'rejected' ||
+      'left' ||
+      'removed' ||
+      'deleted' ||
+      'willRemove' => theme.colorScheme.error,
+      _ => theme.colorScheme.tertiary,
+    };
   }
 
   Widget _buildSharedSessionSection(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final query = _friendSearchController.text.trim().toLowerCase();
-    final selectedFriends = _friends
-        .where((friend) => _selectedFriendUids.contains(friend.uid))
-        .toList(growable: false);
+    final selectedPartners = _selectedSharedPartners();
     final matchingFriends = query.isEmpty
         ? const <FriendListItem>[]
         : _friends
               .where(
                 (friend) =>
-                    !_selectedFriendUids.contains(friend.uid) &&
-                    _friendMatchesQuery(friend, query),
+                    _friendMatchesQuery(friend, query) &&
+                    !_isRepresentedSharedPartner(friend.uid),
               )
               .toList(growable: false);
 
@@ -1929,17 +2342,14 @@ class _TaskEditorScreenState extends State<_TaskEditorScreen> {
           ),
           onChanged: (_) => setState(() {}),
         ),
-        if (selectedFriends.isNotEmpty) ...[
+        if (selectedPartners.isNotEmpty) ...[
           const SizedBox(height: 14),
           Wrap(
             spacing: 8,
             runSpacing: 8,
-            children: selectedFriends
+            children: selectedPartners
                 .map(
-                  (friend) => InputChip(
-                    avatar: _friendAvatar(friend),
-                    label: _friendLabel(friend, theme.textTheme),
-                  ),
+                  (partner) => _sharedPartnerChip(partner, theme, input: true),
                 )
                 .toList(growable: false),
           ),
@@ -1979,23 +2389,19 @@ class _TaskEditorScreenState extends State<_TaskEditorScreen> {
             spacing: 8,
             runSpacing: 8,
             children: matchingFriends
-                .map((friend) {
-                  return FilterChip(
-                    selected: false,
-                    avatar: _friendAvatar(friend),
-                    label: _friendLabel(friend, theme.textTheme),
-                    onSelected: (value) {
-                      if (!value) return;
-                      setState(() {
-                        _selectedFriendUids.add(friend.uid);
-                      });
-                    },
-                  );
-                })
+                .map((friend) => _sharedFriendSearchTile(friend, theme))
                 .toList(growable: false),
           ),
       ],
     );
+  }
+
+  bool _isRepresentedSharedPartner(String uid) {
+    return _selectedFriendUids.contains(uid) ||
+        _pendingSharedFriendUids.contains(uid) ||
+        _stagedResendFriendUids.contains(uid) ||
+        _stagedRemoveFriendUids.contains(uid) ||
+        _sharedPartnerSummaries.containsKey(uid);
   }
 
   Widget _buildEditorHeader(BuildContext context) {
@@ -2115,9 +2521,7 @@ class _TaskEditorScreenState extends State<_TaskEditorScreen> {
     final description = _descriptionController.text.trim();
     final deadline = _deadlineAt;
     final deadlineOverdue = _isDeadlineOverdue();
-    final selectedFriends = _friends
-        .where((friend) => _selectedFriendUids.contains(friend.uid))
-        .toList(growable: false);
+    final selectedPartners = _selectedSharedPartners();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2214,7 +2618,7 @@ class _TaskEditorScreenState extends State<_TaskEditorScreen> {
           _TaskEditorSection(
             icon: Icons.group_add_rounded,
             title: 'Shared Partners',
-            child: selectedFriends.isEmpty
+            child: selectedPartners.isEmpty
                 ? Text(
                     'No shared partners.',
                     style: theme.textTheme.bodyMedium?.copyWith(
@@ -2225,13 +2629,8 @@ class _TaskEditorScreenState extends State<_TaskEditorScreen> {
                 : Wrap(
                     spacing: 8,
                     runSpacing: 8,
-                    children: selectedFriends
-                        .map(
-                          (friend) => Chip(
-                            avatar: _friendAvatar(friend),
-                            label: _friendLabel(friend, theme.textTheme),
-                          ),
-                        )
+                    children: selectedPartners
+                        .map((partner) => _sharedPartnerChip(partner, theme))
                         .toList(growable: false),
                   ),
           ),
@@ -2574,12 +2973,6 @@ class _TaskEditorPrimaryButton extends StatelessWidget {
       ),
     );
   }
-}
-
-String _initialFor(String value) {
-  final trimmed = value.trim();
-  if (trimmed.isEmpty) return '?';
-  return trimmed[0].toUpperCase();
 }
 
 bool _friendMatchesQuery(FriendListItem friend, String query) {

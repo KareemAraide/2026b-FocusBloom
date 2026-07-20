@@ -161,45 +161,59 @@ class _DayTaskListScreenState extends State<DayTaskListScreen> with RouteAware {
   }
 
   Future<FocusTask?> _openEdit(FocusTask task) async {
+    final latestTask = await TaskService.instance.getTaskById(task.id) ?? task;
     var inviteSelection = const SharedSessionInviteSelection(
       friendUids: <String>[],
+      pendingFriendUids: <String>[],
+      partners: <TaskDraftSharedPartner>[],
       inviteeCanEdit: false,
     );
     try {
       inviteSelection = await SharedSessionInviteService.instance
-          .getOutgoingInviteSelectionForTask(task.id);
+          .getOutgoingInviteSelectionForTask(
+            latestTask.id,
+            sharedSessionId: latestTask.sharedSessionId,
+            sharedSessionInviteId: latestTask.sharedSessionInviteId,
+            sharedSessionOwnerUid: latestTask.sharedSessionOwnerUid,
+            sharedSessionOriginalTaskId: latestTask.sharedSessionOriginalTaskId,
+          );
     } catch (_) {
       inviteSelection = const SharedSessionInviteSelection(
         friendUids: <String>[],
+        pendingFriendUids: <String>[],
+        partners: <TaskDraftSharedPartner>[],
         inviteeCanEdit: false,
       );
     }
     if (!mounted) return null;
     await showTaskEditorScreen(
       context: context,
-      initialStartAt: task.startAt,
+      initialStartAt: latestTask.startAt,
       allowFriendSharing: true,
-      canEdit: task.canEditDetails,
+      canEdit: latestTask.canEditDetails,
+      canResendSharedPartners: latestTask.sharedSessionInviteId == null,
       initialDraft: TaskDraft(
-        title: task.title,
-        description: task.description,
-        startAt: task.startAt,
-        endAt: task.endAt,
-        workTimeSeconds: task.workTimeSeconds,
-        categoryId: task.categoryId,
-        deadlineAt: task.deadlineAt,
+        title: latestTask.title,
+        description: latestTask.description,
+        startAt: latestTask.startAt,
+        endAt: latestTask.endAt,
+        workTimeSeconds: latestTask.workTimeSeconds,
+        categoryId: latestTask.categoryId,
+        deadlineAt: latestTask.deadlineAt,
         sharedFriendUids: inviteSelection.friendUids,
+        pendingSharedFriendUids: inviteSelection.pendingFriendUids,
+        sharedPartners: inviteSelection.partners,
         sharedSessionInviteeCanEdit: inviteSelection.inviteeCanEdit,
       ),
-      onStartFocus: task.completed
+      onStartFocus: latestTask.completed
           ? null
           : () {
               Navigator.of(context).pushNamed(
                 AppRoutes.timer,
                 arguments: TimerLaunchRequest(
-                  taskId: task.id,
-                  taskTitle: task.title,
-                  totalSeconds: task.workTimeSeconds,
+                  taskId: latestTask.id,
+                  taskTitle: latestTask.title,
+                  totalSeconds: latestTask.workTimeSeconds,
                   startImmediately: true,
                   focusModeEnabled: FocusModeStore.instance.enabled,
                 ),
@@ -207,7 +221,7 @@ class _DayTaskListScreenState extends State<DayTaskListScreen> with RouteAware {
             },
       onDelete: () async {
         try {
-          await TaskService.instance.deleteTask(task.id);
+          await TaskService.instance.deleteTask(latestTask.id);
           if (!mounted) return true;
           _showMessage('Task deleted.');
           return true;
@@ -218,8 +232,17 @@ class _DayTaskListScreenState extends State<DayTaskListScreen> with RouteAware {
         }
       },
       onSave: (draft) async {
+        final hasStagedResends = draft.sharedPartners.any(
+          (partner) => partner.status == 'willResend',
+        );
+        final hasStagedRemovals = draft.sharedPartners.any(
+          (partner) => partner.status == 'willRemove',
+        );
         try {
-          await TaskService.instance.updateTask(taskId: task.id, draft: draft);
+          await TaskService.instance.updateTask(
+            taskId: latestTask.id,
+            draft: draft,
+          );
         } catch (_) {
           if (mounted) _showMessage('Could not update task.');
           return false;
@@ -227,7 +250,7 @@ class _DayTaskListScreenState extends State<DayTaskListScreen> with RouteAware {
 
         try {
           await SharedSessionInviteService.instance.syncInvitesForTask(
-            taskId: task.id,
+            taskId: latestTask.id,
             draft: draft,
             friendUids: draft.sharedFriendUids,
           );
@@ -242,11 +265,19 @@ class _DayTaskListScreenState extends State<DayTaskListScreen> with RouteAware {
           return true;
         }
 
-        if (mounted) _showMessage('Task updated.');
+        if (mounted) {
+          _showMessage(
+            hasStagedRemovals
+                ? 'Task updated and shared partner removed.'
+                : hasStagedResends
+                ? 'Task updated and shared invite resent.'
+                : 'Task updated.',
+          );
+        }
         return true;
       },
     );
-    return TaskService.instance.getTaskById(task.id);
+    return TaskService.instance.getTaskById(latestTask.id);
   }
 
   Future<void> _toggleComplete(FocusTask task, bool value) async {

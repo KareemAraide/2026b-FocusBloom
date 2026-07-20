@@ -14,11 +14,13 @@ class SkinPackagePreviewScreen extends StatefulWidget {
     required this.skinPackageId,
     required this.initialSelection,
     required this.inventory,
+    this.readOnly = false,
   });
 
   final String skinPackageId;
   final SkinPackageSelectionDraft initialSelection;
   final AvatarInventory inventory;
+  final bool readOnly;
 
   @override
   State<SkinPackagePreviewScreen> createState() =>
@@ -70,25 +72,26 @@ class _SkinPackagePreviewScreenState extends State<SkinPackagePreviewScreen> {
                 ),
               ),
             ),
-            Container(
-              decoration: BoxDecoration(
-                color: theme.colorScheme.surface,
-                border: Border(
-                  top: BorderSide(color: theme.colorScheme.outlineVariant),
+            if (!widget.readOnly)
+              Container(
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.surface,
+                  border: Border(
+                    top: BorderSide(color: theme.colorScheme.outlineVariant),
+                  ),
+                ),
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    onPressed: () => Navigator.of(
+                      context,
+                    ).pop(_selection.copyWith(skinPackageId: skinPackageId)),
+                    icon: const Icon(Icons.check),
+                    label: const Text('Equip Skin'),
+                  ),
                 ),
               ),
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-              child: SizedBox(
-                width: double.infinity,
-                child: FilledButton.icon(
-                  onPressed: () => Navigator.of(
-                    context,
-                  ).pop(_selection.copyWith(skinPackageId: skinPackageId)),
-                  icon: const Icon(Icons.check),
-                  label: const Text('Equip Skin'),
-                ),
-              ),
-            ),
           ],
         ),
       ),

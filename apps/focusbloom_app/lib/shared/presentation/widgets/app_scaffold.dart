@@ -19,7 +19,9 @@ class AppScaffold extends StatelessWidget {
         'Stop the active timer before leaving this page.',
     this.onBlockedBack,
     this.appBarActions = const <Widget>[],
-    this.showNotificationsAction = true,
+    this.showNotificationsAction,
+    this.floatingActionButton,
+    this.floatingActionButtonLocation,
   });
 
   final String title;
@@ -31,7 +33,21 @@ class AppScaffold extends StatelessWidget {
   final String lockNavigationMessage;
   final VoidCallback? onBlockedBack;
   final List<Widget> appBarActions;
-  final bool showNotificationsAction;
+  final bool? showNotificationsAction;
+  final Widget? floatingActionButton;
+  final FloatingActionButtonLocation? floatingActionButtonLocation;
+
+  bool _showsNotificationsByDefault(String route) {
+    return switch (route) {
+      AppRoutes.home ||
+      AppRoutes.calendar ||
+      AppRoutes.timer ||
+      AppRoutes.friends ||
+      AppRoutes.shop ||
+      AppRoutes.profile => true,
+      _ => false,
+    };
+  }
 
   String _formatGroupedInt(int amount) {
     final isNegative = amount < 0;
@@ -67,6 +83,8 @@ class AppScaffold extends StatelessWidget {
     final isHome = currentRoute == AppRoutes.home;
     final showEconomyChip =
         currentRoute == AppRoutes.home || currentRoute == AppRoutes.shop;
+    final showNotificationBell =
+        showNotificationsAction ?? _showsNotificationsByDefault(currentRoute);
 
     Widget economyChip({required int life, required int gold}) {
       final colorScheme = theme.colorScheme;
@@ -201,12 +219,14 @@ class AppScaffold extends StatelessWidget {
             if (showEconomyChip && appBarActions.isNotEmpty)
               const SizedBox(width: 4),
             ...appBarActions,
-            if (showNotificationsAction)
+            if (showNotificationBell)
               NotificationBellButton(enabled: !lockNavigation),
             const SizedBox(width: 8),
           ],
         ),
         body: body,
+        floatingActionButton: floatingActionButton,
+        floatingActionButtonLocation: floatingActionButtonLocation,
       ),
     );
   }
