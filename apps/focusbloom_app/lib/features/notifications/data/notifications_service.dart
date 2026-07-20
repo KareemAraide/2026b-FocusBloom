@@ -4,7 +4,9 @@ import 'dart:developer';
 import '../../friends/data/friends_service.dart';
 import '../../friends/models/friend_models.dart';
 import '../../shared_sessions/data/shared_session_invite_service.dart';
+import '../../shared_sessions/data/shared_session_timer_service.dart';
 import '../../shared_sessions/models/shared_session_invite.dart';
+import '../../shared_sessions/models/shared_session_timer.dart';
 import '../models/app_notification.dart';
 
 class NotificationsService {
@@ -16,12 +18,19 @@ class NotificationsService {
     return Stream<List<AppNotification>>.multi((listener) {
       var friendRequests = const <FriendRequestItem>[];
       var sharedSessionInvites = const <SharedSessionInvite>[];
+      var openSharedSessions = const <SharedSessionTimerSnapshot>[];
       var hasFriendValue = false;
       var hasSharedSessionValue = false;
+      var hasOpenSharedSessionValue = false;
       var isClosed = false;
 
       void emitIfReady() {
-        if (isClosed || !hasFriendValue || !hasSharedSessionValue) return;
+        if (isClosed ||
+            !hasFriendValue ||
+            !hasSharedSessionValue ||
+            !hasOpenSharedSessionValue) {
+          return;
+        }
         final notifications = <AppNotification>[
           ...friendRequests
               .where(
@@ -38,6 +47,9 @@ class NotificationsService {
               .map(
                 (invite) => SharedSessionInvitationNotification(invite: invite),
               ),
+          ...openSharedSessions.map(
+            (session) => OpenSharedSessionNotification(session: session),
+          ),
         ]..sort((a, b) => b.createdAt.compareTo(a.createdAt));
         listener.add(notifications);
       }
@@ -80,11 +92,31 @@ class NotificationsService {
               emitIfReady();
             },
           );
+      final openSharedSessionSubscription = SharedSessionTimerService.instance
+          .watchOpenLobbyNotifications()
+          .listen(
+            (sessions) {
+              openSharedSessions = sessions;
+              hasOpenSharedSessionValue = true;
+              emitIfReady();
+            },
+            onError: (Object error, StackTrace stackTrace) {
+              log(
+                'Open shared session notification stream failed.',
+                error: error,
+                stackTrace: stackTrace,
+              );
+              openSharedSessions = const <SharedSessionTimerSnapshot>[];
+              hasOpenSharedSessionValue = true;
+              emitIfReady();
+            },
+          );
 
       listener.onCancel = () async {
         isClosed = true;
         await friendSubscription.cancel();
         await sharedSessionSubscription.cancel();
+        await openSharedSessionSubscription.cancel();
       };
     });
   }

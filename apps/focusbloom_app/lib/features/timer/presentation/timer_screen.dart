@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import '../../../shared/avatar/avatar_asset_catalog.dart';
@@ -23,7 +24,9 @@ import '../../../shared/state/focus_mode_store.dart';
 import '../../friends/data/friend_profile_service.dart';
 import '../../shared_sessions/data/shared_session_activity_service.dart';
 import '../../shared_sessions/data/shared_session_invite_service.dart';
+import '../../shared_sessions/data/shared_session_timer_service.dart';
 import '../../shared_sessions/models/shared_session_invite.dart';
+import '../../shared_sessions/models/shared_session_timer.dart';
 import 'timer_completion_screen.dart';
 
 class TimerScreen extends StatefulWidget {
@@ -51,6 +54,13 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
   Duration _remainingDuration = Duration.zero;
   String? _linkedTaskId;
   String? _linkedTaskTitle;
+  String? _sharedSessionId;
+  bool _sharedTimer = false;
+  bool _handlingSharedTerminal = false;
+  DateTime? _sharedLocalRunStartedAt;
+  double _sharedElapsedBeforeCurrentRun = 0;
+  StreamSubscription<SharedSessionTimerSnapshot?>? _sharedSessionSubscription;
+  Timer? _sharedPresenceTimer;
   bool _handledDetached = false;
   late final FixedExtentScrollController _hoursController;
   late final FixedExtentScrollController _minutesController;
@@ -90,6 +100,8 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
+    _sharedSessionSubscription?.cancel();
+    _sharedPresenceTimer?.cancel();
     _hoursController.dispose();
     _minutesController.dispose();
     _secondsController.dispose();
@@ -166,6 +178,13 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _handleOverviewClose() async {
+    if (_sharedTimer && _sharedSessionId != null) {
+      _updateSharedElapsedTracking(false);
+      await SharedSessionTimerService.instance.leaveTimer(_sharedSessionId!);
+      await FocusModeStore.instance.endFocusSession();
+      await FocusTimerSessionStore.instance.clear();
+      return;
+    }
     final store = FocusModeStore.instance;
     if (!store.strictMode) {
       _timer?.cancel();
@@ -219,8 +238,18 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
         : request.totalSeconds;
     _linkedTaskId = request.taskId;
     _linkedTaskTitle = request.taskTitle;
+    _sharedSessionId = request.sharedSessionId;
+    _sharedTimer = request.sharedTimer && request.sharedSessionId != null;
     _setEnteredFromDuration(Duration(seconds: normalizedSeconds));
     FocusModeStore.instance.setEnabled(request.focusModeEnabled);
+
+    if (_sharedTimer) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _attachSharedTimer();
+      });
+      return;
+    }
 
     if (!request.startImmediately) return;
 
@@ -245,7 +274,173 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
     return (done / _initialDuration.inMilliseconds).clamp(0.0, 1.0);
   }
 
+  void _attachSharedTimer() {
+    final sessionId = _sharedSessionId;
+    if (!_sharedTimer || sessionId == null || sessionId.isEmpty) return;
+    _sharedSessionSubscription?.cancel();
+    _startSharedPresenceHeartbeat(sessionId);
+    unawaited(SharedSessionTimerService.instance.markJoinedTimer(sessionId));
+    _sharedSessionSubscription = SharedSessionTimerService.instance
+        .watchSession(sessionId)
+        .listen(
+          _applySharedSessionSnapshot,
+          onError: (_) {
+            if (mounted) _showMessage('Could not sync shared timer.');
+          },
+        );
+  }
+
+  void _startSharedPresenceHeartbeat(String sessionId) {
+    _sharedPresenceTimer?.cancel();
+    unawaited(SharedSessionTimerService.instance.touchPresence(sessionId));
+    _sharedPresenceTimer = Timer.periodic(const Duration(seconds: 20), (_) {
+      unawaited(SharedSessionTimerService.instance.touchPresence(sessionId));
+    });
+  }
+
+  void _applySharedSessionSnapshot(SharedSessionTimerSnapshot? session) {
+    if (!mounted || session == null || !_sharedTimer) return;
+    final now = DateTime.now();
+    final uid = FirebaseAuth.instance.currentUser?.uid ?? '';
+    if (uid.isNotEmpty &&
+        !session.isOwner(uid) &&
+        session.memberFor(uid) == null) {
+      unawaited(_handleRemovedFromSharedSession());
+      return;
+    }
+    final remainingSeconds = session.remainingSecondsAt(now);
+    if (session.status == SharedSessionTimerStatus.running &&
+        remainingSeconds <= 0) {
+      final sessionId = _sharedSessionId;
+      if (sessionId != null) {
+        unawaited(
+          SharedSessionTimerService.instance.completeNaturally(sessionId),
+        );
+      }
+      return;
+    }
+
+    if (session.status == SharedSessionTimerStatus.completed ||
+        session.status == SharedSessionTimerStatus.stopped) {
+      unawaited(_handleSharedSessionTerminal(session));
+      return;
+    }
+
+    if (session.status == SharedSessionTimerStatus.canceled) {
+      unawaited(_sharedSessionSubscription?.cancel());
+      _sharedSessionSubscription = null;
+      _sharedPresenceTimer?.cancel();
+      _sharedPresenceTimer = null;
+      _timer?.cancel();
+      setState(() {
+        _hasStarted = false;
+        _isRunning = false;
+      });
+      AvatarStateStore.instance.setIdle();
+      _showMessage('Shared session was canceled.');
+      Navigator.of(context).maybePop();
+      return;
+    }
+
+    final running = session.status == SharedSessionTimerStatus.running;
+    final wasRunning = _isRunning;
+    _updateSharedElapsedTracking(running);
+    setState(() {
+      _hasStarted = true;
+      _isRunning = running;
+      _initialDuration = Duration(seconds: session.totalSeconds);
+      _remainingDuration = Duration(seconds: remainingSeconds);
+      _linkedTaskTitle = session.title;
+    });
+    if (running) {
+      AvatarStateStore.instance.setFocused();
+      _startTicker();
+      final sessionEndEpochMs = now
+          .add(Duration(seconds: remainingSeconds))
+          .millisecondsSinceEpoch;
+      if (!wasRunning) {
+        unawaited(
+          _startFocusSideEffects(FocusModeStore.instance, sessionEndEpochMs),
+        );
+      }
+    } else {
+      _timer?.cancel();
+      AvatarStateStore.instance.setIdle();
+    }
+  }
+
+  Future<void> _handleRemovedFromSharedSession() async {
+    await _sharedSessionSubscription?.cancel();
+    _sharedSessionSubscription = null;
+    _sharedPresenceTimer?.cancel();
+    _sharedPresenceTimer = null;
+    _sharedTimer = false;
+    _sharedSessionId = null;
+    _timer?.cancel();
+    await _clearFocusSessionSideEffects();
+    if (!mounted) return;
+    _switchToStandaloneTimer();
+    _showMessage('You were removed from this shared timer.');
+  }
+
+  void _updateSharedElapsedTracking(bool running) {
+    final now = DateTime.now();
+    if (running) {
+      _sharedLocalRunStartedAt ??= now;
+      return;
+    }
+    final startedAt = _sharedLocalRunStartedAt;
+    if (startedAt == null) return;
+    _sharedElapsedBeforeCurrentRun +=
+        now.difference(startedAt).inMilliseconds / 1000.0;
+    _sharedLocalRunStartedAt = null;
+  }
+
+  double _sharedElapsedSecondsSoFar() {
+    var elapsed = _sharedElapsedBeforeCurrentRun;
+    final startedAt = _sharedLocalRunStartedAt;
+    if (startedAt != null) {
+      elapsed += DateTime.now().difference(startedAt).inMilliseconds / 1000.0;
+    }
+    if (elapsed <= 0) return _elapsedSecondsSoFarFromDurations();
+    return elapsed;
+  }
+
+  Future<void> _handleSharedSessionTerminal(
+    SharedSessionTimerSnapshot session,
+  ) async {
+    if (_handlingSharedTerminal) return;
+    _handlingSharedTerminal = true;
+    _updateSharedElapsedTracking(false);
+    await _sharedSessionSubscription?.cancel();
+    _sharedSessionSubscription = null;
+    _sharedPresenceTimer?.cancel();
+    _sharedPresenceTimer = null;
+    final uid = FirebaseAuth.instance.currentUser?.uid ?? '';
+    final canonicalElapsed = uid.isEmpty
+        ? 0
+        : session.activeSecondsFor(uid, DateTime.now());
+    final elapsedSeconds = canonicalElapsed > 0
+        ? canonicalElapsed.toDouble()
+        : _sharedElapsedSecondsSoFar();
+    _sharedTimer = false;
+    _sharedSessionId = null;
+    if (session.status == SharedSessionTimerStatus.completed) {
+      if (session.stopMode == 'completed') {
+        await _completeTimer(elapsedSeconds: elapsedSeconds);
+      } else {
+        await _stopAndCompleteTask(elapsedSeconds);
+      }
+      return;
+    }
+    await _stopAndKeepOpen(elapsedSeconds);
+  }
+
   Future<void> _startOrResumeTimer() async {
+    if (_sharedTimer && _sharedSessionId != null) {
+      await SharedSessionTimerService.instance.resumeTimer(_sharedSessionId!);
+      return;
+    }
     _handledDetached = false;
     final focusStore = FocusModeStore.instance;
     await _ensureFocusModeReady(focusStore);
@@ -352,6 +547,7 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _announceSharedActivity(SharedSessionActivityEvent event) async {
+    if (_sharedTimer) return;
     final linkedTaskId = _linkedTaskId;
     if (linkedTaskId == null || linkedTaskId.isEmpty) return;
     try {
@@ -376,6 +572,14 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
       if (next <= Duration.zero) {
         timer.cancel();
         final elapsed = _initialDuration.inMilliseconds / 1000.0;
+        if (_sharedTimer && _sharedSessionId != null) {
+          unawaited(
+            SharedSessionTimerService.instance.completeNaturally(
+              _sharedSessionId!,
+            ),
+          );
+          return;
+        }
         _completeTimer(elapsedSeconds: elapsed);
         return;
       }
@@ -392,6 +596,12 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
   }
 
   void _pauseTimer() {
+    if (_sharedTimer && _sharedSessionId != null) {
+      unawaited(
+        SharedSessionTimerService.instance.pauseTimer(_sharedSessionId!),
+      );
+      return;
+    }
     setState(() {
       _isRunning = false;
     });
@@ -437,6 +647,11 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
   }
 
   double _elapsedSecondsSoFar() {
+    if (_sharedTimer) return _sharedElapsedSecondsSoFar();
+    return _elapsedSecondsSoFarFromDurations();
+  }
+
+  double _elapsedSecondsSoFarFromDurations() {
     final elapsedMillis =
         _initialDuration.inMilliseconds - _remainingDuration.inMilliseconds;
     if (elapsedMillis <= 0) return 0;
@@ -532,6 +747,15 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _onStopKeepOpenPressed() async {
+    if (_sharedTimer && _sharedSessionId != null) {
+      final confirmed = await _confirmSharedSessionStop(complete: false);
+      if (!confirmed) return;
+      await SharedSessionTimerService.instance.stopTimer(
+        sessionId: _sharedSessionId!,
+        complete: false,
+      );
+      return;
+    }
     if (!_hasStarted) {
       await _clearFocusSessionSideEffects();
       _resetTimerState();
@@ -547,6 +771,15 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _onStopCompletePressed() async {
+    if (_sharedTimer && _sharedSessionId != null) {
+      final confirmed = await _confirmSharedSessionStop(complete: true);
+      if (!confirmed) return;
+      await SharedSessionTimerService.instance.stopTimer(
+        sessionId: _sharedSessionId!,
+        complete: true,
+      );
+      return;
+    }
     if (!_hasStarted) {
       await _clearFocusSessionSideEffects();
       _resetTimerState();
@@ -559,6 +792,63 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
       return;
     }
     await _stopAndCompleteTask(elapsedSeconds);
+  }
+
+  Future<bool> _confirmSharedSessionStop({required bool complete}) async {
+    if (!mounted) return false;
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (context) {
+        return AlertDialog(
+          title: Text(
+            complete
+                ? 'Complete this shared session for everyone?'
+                : 'Stop this shared session for everyone?',
+          ),
+          content: Text(
+            complete
+                ? 'Everyone in this shared timer will finish now and receive their own result based on their active time.'
+                : 'Everyone in this shared timer will stop now and receive their own result based on their active time.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: Text(complete ? 'Complete session' : 'Stop session'),
+            ),
+          ],
+        );
+      },
+    );
+    return result == true;
+  }
+
+  Future<void> _leaveSharedTimer() async {
+    final sessionId = _sharedSessionId;
+    if (!_sharedTimer || sessionId == null) return;
+    _updateSharedElapsedTracking(false);
+    try {
+      await SharedSessionTimerService.instance.leaveTimer(sessionId);
+      await _sharedSessionSubscription?.cancel();
+      _sharedSessionSubscription = null;
+      _sharedPresenceTimer?.cancel();
+      _sharedPresenceTimer = null;
+      _sharedTimer = false;
+      _sharedSessionId = null;
+      unawaited(_announceSharedActivity(SharedSessionActivityEvent.left));
+      await _clearFocusSessionSideEffects();
+      _switchToStandaloneTimer();
+      if (mounted) {
+        _showMessage(
+          'You left the shared timer. You can rejoin from Shared Sessions.',
+        );
+      }
+    } catch (_) {
+      if (mounted) _showMessage('Could not leave shared timer.');
+    }
   }
 
   Future<void> _completeTimer({required double elapsedSeconds}) async {
@@ -915,7 +1205,10 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
                 ],
                 if (_hasLinkedTask) ...[
                   Center(
-                    child: _SharedSessionFocusCountPill(taskId: _linkedTaskId!),
+                    child: _SharedSessionFocusCountPill(
+                      taskId: _linkedTaskId!,
+                      sessionId: _sharedSessionId,
+                    ),
                   ),
                   const SizedBox(height: 12),
                 ],
@@ -1032,8 +1325,10 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
                             alignment: Alignment.topCenter,
                             child: _StopActionButtons(
                               hasLinkedTask: _hasLinkedTask,
+                              isSharedTimer: _sharedTimer,
                               onStopKeepOpen: _onStopKeepOpenPressed,
                               onStopComplete: _onStopCompletePressed,
+                              onLeaveSharedTimer: _leaveSharedTimer,
                             ),
                           )
                         : _TimerWheelInput(
@@ -1093,17 +1388,82 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
   }
 }
 
-class _SharedSessionFocusCountPill extends StatelessWidget {
-  const _SharedSessionFocusCountPill({required this.taskId});
+class _SharedSessionFocusCountPill extends StatefulWidget {
+  const _SharedSessionFocusCountPill({required this.taskId, this.sessionId});
 
   final String taskId;
+  final String? sessionId;
+
+  @override
+  State<_SharedSessionFocusCountPill> createState() =>
+      _SharedSessionFocusCountPillState();
+}
+
+SharedSessionFocusCount _focusCountFromLiveSession(
+  SharedSessionTimerSnapshot? session,
+) {
+  if (session == null) return SharedSessionFocusCount.empty;
+  final participants = session.members
+      .where((member) => member.status != SharedSessionParticipantStatus.left)
+      .map(
+        (member) => SharedSessionParticipant(
+          uid: member.uid,
+          name: member.name,
+          email: member.email,
+          skinPackageId: member.skinPackageId,
+          avatarState: member.avatarState,
+          status: member.status,
+        ),
+      )
+      .toList(growable: false);
+  final focusingCount = participants
+      .where(
+        (participant) =>
+            participant.status == SharedSessionParticipantStatus.focusing,
+      )
+      .length;
+  return SharedSessionFocusCount(
+    focusingCount: focusingCount,
+    participantCount: participants.length,
+    participants: participants,
+  );
+}
+
+class _SharedSessionFocusCountPillState
+    extends State<_SharedSessionFocusCountPill> {
+  late Stream<SharedSessionFocusCount> _stream;
+
+  @override
+  void initState() {
+    super.initState();
+    _stream = _buildStream();
+  }
+
+  @override
+  void didUpdateWidget(covariant _SharedSessionFocusCountPill oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.taskId != widget.taskId ||
+        oldWidget.sessionId != widget.sessionId) {
+      _stream = _buildStream();
+    }
+  }
+
+  Stream<SharedSessionFocusCount> _buildStream() {
+    final sessionId = widget.sessionId?.trim();
+    if (sessionId != null && sessionId.isNotEmpty) {
+      return SharedSessionTimerService.instance
+          .watchSession(sessionId)
+          .map(_focusCountFromLiveSession);
+    }
+    return SharedSessionInviteService.instance.watchFocusCountForTask(
+      widget.taskId,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<SharedSessionFocusCount>(
-      stream: SharedSessionInviteService.instance.watchFocusCountForTask(
-        taskId,
-      ),
+      stream: _stream,
       builder: (context, snapshot) {
         final count = snapshot.data ?? SharedSessionFocusCount.empty;
         if (!count.hasSharedParticipants) {
@@ -1162,22 +1522,60 @@ class _SharedSessionFocusCountPill extends StatelessWidget {
       context: context,
       showDragHandle: true,
       useSafeArea: true,
-      builder: (context) => _SharedSessionParticipantsSheet(taskId: taskId),
+      builder: (context) => _SharedSessionParticipantsSheet(
+        taskId: widget.taskId,
+        sessionId: widget.sessionId,
+      ),
     );
   }
 }
 
-class _SharedSessionParticipantsSheet extends StatelessWidget {
-  const _SharedSessionParticipantsSheet({required this.taskId});
+class _SharedSessionParticipantsSheet extends StatefulWidget {
+  const _SharedSessionParticipantsSheet({required this.taskId, this.sessionId});
 
   final String taskId;
+  final String? sessionId;
+
+  @override
+  State<_SharedSessionParticipantsSheet> createState() =>
+      _SharedSessionParticipantsSheetState();
+}
+
+class _SharedSessionParticipantsSheetState
+    extends State<_SharedSessionParticipantsSheet> {
+  late Stream<SharedSessionFocusCount> _stream;
+
+  @override
+  void initState() {
+    super.initState();
+    _stream = _buildStream();
+  }
+
+  @override
+  void didUpdateWidget(covariant _SharedSessionParticipantsSheet oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.taskId != widget.taskId ||
+        oldWidget.sessionId != widget.sessionId) {
+      _stream = _buildStream();
+    }
+  }
+
+  Stream<SharedSessionFocusCount> _buildStream() {
+    final sessionId = widget.sessionId?.trim();
+    if (sessionId != null && sessionId.isNotEmpty) {
+      return SharedSessionTimerService.instance
+          .watchSession(sessionId)
+          .map(_focusCountFromLiveSession);
+    }
+    return SharedSessionInviteService.instance.watchFocusCountForTask(
+      widget.taskId,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<SharedSessionFocusCount>(
-      stream: SharedSessionInviteService.instance.watchFocusCountForTask(
-        taskId,
-      ),
+      stream: _stream,
       builder: (context, snapshot) {
         final count = snapshot.data ?? SharedSessionFocusCount.empty;
         return _SharedSessionParticipantsContent(count: count);
@@ -1400,13 +1798,17 @@ AvatarVisualState _avatarStateForParticipantStatus(
 class _StopActionButtons extends StatelessWidget {
   const _StopActionButtons({
     required this.hasLinkedTask,
+    required this.isSharedTimer,
     required this.onStopKeepOpen,
     required this.onStopComplete,
+    required this.onLeaveSharedTimer,
   });
 
   final bool hasLinkedTask;
+  final bool isSharedTimer;
   final VoidCallback onStopKeepOpen;
   final VoidCallback onStopComplete;
+  final VoidCallback onLeaveSharedTimer;
 
   @override
   Widget build(BuildContext context) {
@@ -1419,28 +1821,41 @@ class _StopActionButtons extends StatelessWidget {
         ? 'Stop and complete task'
         : 'Stop and complete session';
 
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.center,
+    return Column(
+      mainAxisSize: MainAxisSize.min,
       children: [
-        _TimerStopIconButton(
-          tooltip: keepOpenTooltip,
-          semanticLabel: keepOpenTooltip,
-          icon: Icons.stop_rounded,
-          backgroundColor: colorScheme.errorContainer,
-          foregroundColor: colorScheme.onErrorContainer,
-          borderColor: colorScheme.error.withValues(alpha: 0.36),
-          onPressed: onStopKeepOpen,
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            _TimerStopIconButton(
+              tooltip: keepOpenTooltip,
+              semanticLabel: keepOpenTooltip,
+              icon: Icons.stop_rounded,
+              backgroundColor: colorScheme.errorContainer,
+              foregroundColor: colorScheme.onErrorContainer,
+              borderColor: colorScheme.error.withValues(alpha: 0.36),
+              onPressed: onStopKeepOpen,
+            ),
+            const SizedBox(width: 28),
+            _TimerStopIconButton(
+              tooltip: completeTooltip,
+              semanticLabel: completeTooltip,
+              icon: Icons.task_alt_rounded,
+              backgroundColor: colorScheme.primaryContainer,
+              foregroundColor: colorScheme.onPrimaryContainer,
+              borderColor: colorScheme.primary.withValues(alpha: 0.36),
+              onPressed: onStopComplete,
+            ),
+          ],
         ),
-        const SizedBox(width: 28),
-        _TimerStopIconButton(
-          tooltip: completeTooltip,
-          semanticLabel: completeTooltip,
-          icon: Icons.task_alt_rounded,
-          backgroundColor: colorScheme.primaryContainer,
-          foregroundColor: colorScheme.onPrimaryContainer,
-          borderColor: colorScheme.primary.withValues(alpha: 0.36),
-          onPressed: onStopComplete,
-        ),
+        if (isSharedTimer) ...[
+          const SizedBox(height: 10),
+          TextButton.icon(
+            onPressed: onLeaveSharedTimer,
+            icon: const Icon(Icons.logout_rounded),
+            label: const Text('Leave shared timer'),
+          ),
+        ],
       ],
     );
   }

@@ -1,13 +1,16 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import '../../../shared/navigation/app_routes.dart';
+import '../../../shared/models/timer_launch_request.dart';
 import '../../../shared/presentation/widgets/app_scaffold.dart';
 import '../../../shared/state/app_connectivity_store.dart';
 import '../../friends/data/friends_service.dart';
 import '../../friends/models/friend_models.dart';
 import '../../shared_sessions/data/shared_session_invite_service.dart';
+import '../../shared_sessions/models/shared_session_lobby_request.dart';
 import '../../shared_sessions/models/shared_session_invite.dart';
+import '../../shared_sessions/models/shared_session_timer.dart';
 import '../data/notifications_service.dart';
 import '../models/app_notification.dart';
 
@@ -152,6 +155,41 @@ class _NotificationsScreenState extends State<NotificationsScreen>
     }
   }
 
+  void _openSharedSession(SharedSessionTimerSnapshot session) {
+    final taskId = _taskIdForCurrentUser(session);
+    if (taskId.isEmpty) {
+      _showMessage('Could not find your task for this shared session.');
+      return;
+    }
+    if (session.status == SharedSessionTimerStatus.lobby) {
+      Navigator.of(context).pushNamed(
+        AppRoutes.sharedSessionLobby,
+        arguments: SharedSessionLobbyRequest(taskId: taskId),
+      );
+      return;
+    }
+    Navigator.of(context).pushNamed(
+      AppRoutes.timer,
+      arguments: TimerLaunchRequest(
+        taskId: taskId,
+        taskTitle: session.title,
+        sharedSessionId: session.sessionId,
+        sharedTimer: true,
+        totalSeconds: session.totalSeconds,
+        startImmediately: true,
+        focusModeEnabled: true,
+      ),
+    );
+  }
+
+  String _taskIdForCurrentUser(SharedSessionTimerSnapshot session) {
+    final uid = FirebaseAuth.instance.currentUser?.uid ?? '';
+    final member = session.memberFor(uid);
+    if (member != null && member.taskId.isNotEmpty) return member.taskId;
+    if (session.ownerUid == uid) return session.ownerTaskId;
+    return '';
+  }
+
   @override
   Widget build(BuildContext context) {
     return AppScaffold(
@@ -184,13 +222,18 @@ class _NotificationsScreenState extends State<NotificationsScreen>
             final sharedSessionRequests = notifications
                 .whereType<SharedSessionInvitationNotification>()
                 .toList(growable: false);
+            final openSharedSessions = notifications
+                .whereType<OpenSharedSessionNotification>()
+                .toList(growable: false);
+            final sharedSessionCount =
+                sharedSessionRequests.length + openSharedSessions.length;
 
             return Column(
               children: [
                 _NotificationsTabBar(
                   controller: _tabController,
                   friendRequestCount: friendRequests.length,
-                  sharedSessionCount: sharedSessionRequests.length,
+                  sharedSessionCount: sharedSessionCount,
                 ),
                 Expanded(
                   child: TabBarView(
@@ -219,6 +262,11 @@ class _NotificationsScreenState extends State<NotificationsScreen>
                               busyActionId: _busyActionId,
                               onAccept: _acceptSharedSessionInvite,
                               onDecline: _declineSharedSessionInvite,
+                            ),
+                          for (final notification in openSharedSessions)
+                            _OpenSharedSessionNotificationCard(
+                              session: notification.session,
+                              onOpen: _openSharedSession,
                             ),
                         ],
                       ),
@@ -451,6 +499,50 @@ class _SharedSessionNotificationCard extends StatelessWidget {
         declineBusy: declineBusy,
         onAccept: () => onAccept(invite),
         onDecline: () => onDecline(invite),
+      ),
+    );
+  }
+}
+
+class _OpenSharedSessionNotificationCard extends StatelessWidget {
+  const _OpenSharedSessionNotificationCard({
+    required this.session,
+    required this.onOpen,
+  });
+
+  final SharedSessionTimerSnapshot session;
+  final ValueChanged<SharedSessionTimerSnapshot> onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final isLobby = session.status == SharedSessionTimerStatus.lobby;
+    final activeLobbyCount = session.members
+        .where((member) => member.online && !member.isOffline)
+        .length;
+    final readyCount = session.members.where((member) => member.ready).length;
+    final participantText =
+        '$activeLobbyCount/${session.members.length} in lobby • $readyCount ready';
+    return _NotificationCard(
+      leading: _NotificationAvatar(
+        label: session.title,
+        icon: isLobby ? Icons.groups_2_outlined : Icons.timer_outlined,
+      ),
+      title: session.title,
+      subtitle: isLobby
+          ? 'Waiting to start a shared focus session'
+          : 'Shared timer is ${session.status == SharedSessionTimerStatus.paused ? 'paused' : 'running'}',
+      meta: isLobby
+          ? participantText
+          : '${_formatDuration(session.remainingSecondsAt(DateTime.now()))} left',
+      accentColor: colors.primary,
+      actions: Align(
+        alignment: Alignment.centerRight,
+        child: FilledButton.icon(
+          onPressed: () => onOpen(session),
+          icon: Icon(isLobby ? Icons.login_rounded : Icons.play_arrow_rounded),
+          label: Text(isLobby ? 'Join lobby' : 'Rejoin'),
+        ),
       ),
     );
   }

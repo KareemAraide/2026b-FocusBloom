@@ -10,6 +10,7 @@ import '../../../shared/navigation/app_routes.dart';
 import '../../../shared/presentation/screens/task_editor_screen.dart';
 import '../../../shared/state/focus_mode_store.dart';
 import '../../../shared/utils/task_title_formatter.dart';
+import '../../shared_sessions/models/shared_session_lobby_request.dart';
 import 'home_task_display.dart';
 import 'widgets/home_task_card.dart';
 
@@ -203,16 +204,7 @@ class _SearchTaskPanel extends StatelessWidget {
       onStartFocus: latestTask.completed
           ? null
           : () {
-              Navigator.of(context).pushNamed(
-                AppRoutes.timer,
-                arguments: TimerLaunchRequest(
-                  taskId: latestTask.id,
-                  taskTitle: latestTask.title,
-                  totalSeconds: latestTask.workTimeSeconds,
-                  startImmediately: true,
-                  focusModeEnabled: FocusModeStore.instance.enabled,
-                ),
-              );
+              _openFocusForTask(context, latestTask);
             },
       onDelete: () async {
         try {
@@ -249,6 +241,26 @@ class _SearchTaskPanel extends StatelessWidget {
           return false;
         }
       },
+    );
+  }
+
+  void _openFocusForTask(BuildContext context, FocusTask task) {
+    if (task.isSharedSessionTask) {
+      Navigator.of(context).pushNamed(
+        AppRoutes.sharedSessionLobby,
+        arguments: SharedSessionLobbyRequest(taskId: task.id),
+      );
+      return;
+    }
+    Navigator.of(context).pushNamed(
+      AppRoutes.timer,
+      arguments: TimerLaunchRequest(
+        taskId: task.id,
+        taskTitle: task.title,
+        totalSeconds: task.workTimeSeconds,
+        startImmediately: true,
+        focusModeEnabled: FocusModeStore.instance.enabled,
+      ),
     );
   }
 

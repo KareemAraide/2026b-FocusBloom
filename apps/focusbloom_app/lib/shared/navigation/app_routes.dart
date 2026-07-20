@@ -11,4 +11,5 @@ class AppRoutes {
   static const String friends = '/friends';
   static const String friendDetail = '/friends/detail';
   static const String notifications = '/notifications';
+  static const String sharedSessionLobby = '/shared-session-lobby';
 }
