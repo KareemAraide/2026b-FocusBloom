@@ -6,7 +6,7 @@ accountability and virtual rewards.
 
 The app was developed for:
 
-02360272 - Project in Android Development  
+[02360272 - Project in Android Development](https://webcourse.cs.technion.ac.il/02360271/Spring2026/)  
 [The Taub Faculty of Computer Science](https://www.cs.technion.ac.il/)  
 [Technion - Israel Institute of Technology](https://www.technion.ac.il/)
 
