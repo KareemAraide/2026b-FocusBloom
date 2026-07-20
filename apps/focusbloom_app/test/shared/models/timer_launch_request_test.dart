@@ -10,12 +10,20 @@ void main() {
         totalSeconds: 1800,
         startImmediately: true,
         focusModeEnabled: true,
+        focusModeStrictMode: true,
+        focusModeUseDoNotDisturb: true,
+        focusModeTargetRingerMode: 'silent',
+        focusModeBlockedApps: {'com.example.blocked'},
       );
       expect(request.taskId, 'task-123');
       expect(request.taskTitle, 'Important Task');
       expect(request.totalSeconds, 1800);
       expect(request.startImmediately, true);
       expect(request.focusModeEnabled, true);
+      expect(request.focusModeStrictMode, true);
+      expect(request.focusModeUseDoNotDisturb, true);
+      expect(request.focusModeTargetRingerMode, 'silent');
+      expect(request.focusModeBlockedApps, {'com.example.blocked'});
     });
 
     test('allows null taskId and taskTitle for standalone timer', () {
@@ -27,6 +35,10 @@ void main() {
       expect(request.taskId, isNull);
       expect(request.taskTitle, isNull);
       expect(request.totalSeconds, 900);
+      expect(request.focusModeStrictMode, false);
+      expect(request.focusModeUseDoNotDisturb, false);
+      expect(request.focusModeTargetRingerMode, 'keep');
+      expect(request.focusModeBlockedApps, isEmpty);
     });
 
     test('validates with zero total seconds', () {

@@ -22,6 +22,7 @@ import '../../../shared/presentation/widgets/change_profile_name_dialog.dart';
 import '../../../shared/presentation/widgets/delete_account_dialog.dart';
 import '../../../shared/presentation/widgets/filter_dropdowns.dart';
 import '../../../shared/presentation/widgets/focus_mode_settings_dialog.dart';
+import '../../../shared/presentation/widgets/focus_mode_task_control.dart';
 import '../../../shared/presentation/widgets/home_feed_filter_selector.dart';
 import '../../../shared/presentation/widgets/add_email_sign_in_dialog.dart';
 import '../../../shared/presentation/widgets/offline_logout_confirmation_dialog.dart';
@@ -498,6 +499,31 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
           ],
         );
       },
+    );
+  }
+
+  Future<void> _openFocusModeDefaultsSheet() async {
+    final store = FocusModeStore.instance;
+    await showFocusModeDefaultsSettingsSheet(
+      context: context,
+      store: store,
+      initialDraft: FocusModeSettingsDraft(
+        enabled: _defaultFocusModeEnabled,
+        strictMode: _defaultFocusStrictMode,
+        useDoNotDisturb: _defaultFocusUseDoNotDisturb,
+        targetRingerMode: _defaultFocusRingerMode,
+        blockedApps: _defaultFocusBlockedApps,
+      ),
+      onDraftChanged: (next) {
+        _saveAfterChange(() {
+          _defaultFocusModeEnabled = next.enabled;
+          _defaultFocusStrictMode = next.strictMode;
+          _defaultFocusUseDoNotDisturb = next.useDoNotDisturb;
+          _defaultFocusRingerMode = next.targetRingerMode;
+          _defaultFocusBlockedApps = next.blockedApps;
+        });
+      },
+      onPermissionWarning: _showCenteredWarning,
     );
   }
 
@@ -1372,56 +1398,18 @@ class _UserSettingsScreenState extends State<UserSettingsScreen> {
                           AnimatedBuilder(
                             animation: FocusModeStore.instance,
                             builder: (context, _) {
-                              final store = FocusModeStore.instance;
-                              final availableApps = store.availableApps;
-
-                              final draft = FocusModeSettingsDraft(
+                              return FocusModeTaskControl(
                                 enabled: _defaultFocusModeEnabled,
+                                blockedCount: _defaultFocusBlockedApps.length,
                                 strictMode: _defaultFocusStrictMode,
                                 useDoNotDisturb: _defaultFocusUseDoNotDisturb,
                                 targetRingerMode: _defaultFocusRingerMode,
-                                blockedApps: _defaultFocusBlockedApps,
-                              );
-
-                              return FocusModeSettingsSection(
-                                draft: draft,
-                                availableApps: availableApps,
-                                currentDeviceMode:
-                                    store.currentDeviceRingerMode,
-                                hasDoNotDisturbPermission:
-                                    store.hasDoNotDisturbPermission,
-                                hasAppBlockingPermission:
-                                    store.hasAppBlockingPermission,
-                                showEnabledToggle: true,
-                                enforcePermissionOnSelection: false,
-                                onChanged: (next) {
+                                onEnabledChanged: (value) {
                                   _saveAfterChange(() {
-                                    _defaultFocusModeEnabled = next.enabled;
-                                    _defaultFocusStrictMode = next.strictMode;
-                                    _defaultFocusUseDoNotDisturb =
-                                        next.useDoNotDisturb;
-                                    _defaultFocusRingerMode =
-                                        next.targetRingerMode;
-                                    _defaultFocusBlockedApps = next.blockedApps;
+                                    _defaultFocusModeEnabled = value;
                                   });
                                 },
-                                onOpenDoNotDisturbSettings: () async {
-                                  await store
-                                      .openDoNotDisturbPermissionSettings();
-                                  if (!context.mounted) return;
-                                  await store.refreshDeviceState(
-                                    includeAvailableApps: true,
-                                  );
-                                },
-                                onOpenAppBlockingSettings: () async {
-                                  await store
-                                      .openAppBlockingPermissionSettings();
-                                  if (!context.mounted) return;
-                                  await store.refreshDeviceState(
-                                    includeAvailableApps: true,
-                                  );
-                                },
-                                onPermissionWarning: _showCenteredWarning,
+                                onOpenSettings: _openFocusModeDefaultsSheet,
                               );
                             },
                           ),

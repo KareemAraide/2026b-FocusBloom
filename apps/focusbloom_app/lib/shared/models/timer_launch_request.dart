@@ -7,6 +7,10 @@ class TimerLaunchRequest {
     required this.totalSeconds,
     required this.startImmediately,
     required this.focusModeEnabled,
+    this.focusModeStrictMode = false,
+    this.focusModeUseDoNotDisturb = false,
+    this.focusModeTargetRingerMode = 'keep',
+    this.focusModeBlockedApps = const <String>{},
   });
 
   final String? taskId;
@@ -16,4 +20,8 @@ class TimerLaunchRequest {
   final int totalSeconds;
   final bool startImmediately;
   final bool focusModeEnabled;
+  final bool focusModeStrictMode;
+  final bool focusModeUseDoNotDisturb;
+  final String focusModeTargetRingerMode;
+  final Set<String> focusModeBlockedApps;
 }

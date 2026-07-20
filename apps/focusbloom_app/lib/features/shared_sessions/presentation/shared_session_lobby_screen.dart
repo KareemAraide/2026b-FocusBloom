@@ -9,7 +9,9 @@ import '../../../shared/models/focus_task.dart';
 import '../../../shared/models/timer_launch_request.dart';
 import '../../../shared/navigation/app_routes.dart';
 import '../../../shared/presentation/widgets/app_scaffold.dart';
+import '../../../shared/presentation/widgets/focus_mode_task_control.dart';
 import '../../../shared/presentation/widgets/home_avatar.dart';
+import '../../../shared/state/focus_mode_store.dart';
 import '../data/shared_session_timer_service.dart';
 import '../models/shared_session_invite.dart';
 import '../models/shared_session_lobby_request.dart';
@@ -51,6 +53,7 @@ class _SharedSessionLobbyScreenState extends State<SharedSessionLobbyScreen> {
 
   Future<void> _loadLobby() async {
     try {
+      await FocusModeStore.instance.applyDefaultsFromUserSettings();
       final task = await TaskService.instance.getTaskById(
         widget.request.taskId,
       );
@@ -65,6 +68,7 @@ class _SharedSessionLobbyScreenState extends State<SharedSessionLobbyScreen> {
       final sessionId = await SharedSessionTimerService.instance
           .openLobbyForTask(task);
       if (!mounted) return;
+      FocusModeStore.instance.setEnabled(task.focusModeDefaultEnabled);
       setState(() {
         _task = task;
         _sessionId = sessionId;
@@ -184,6 +188,7 @@ class _SharedSessionLobbyScreenState extends State<SharedSessionLobbyScreen> {
     _navigatedToTimer = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
+      final focusStore = FocusModeStore.instance;
       Navigator.of(context).pushReplacementNamed(
         AppRoutes.timer,
         arguments: TimerLaunchRequest(
@@ -193,7 +198,11 @@ class _SharedSessionLobbyScreenState extends State<SharedSessionLobbyScreen> {
           sharedTimer: true,
           totalSeconds: session.totalSeconds,
           startImmediately: true,
-          focusModeEnabled: true,
+          focusModeEnabled: focusStore.enabled,
+          focusModeStrictMode: focusStore.strictMode,
+          focusModeUseDoNotDisturb: focusStore.useDoNotDisturb,
+          focusModeTargetRingerMode: focusStore.targetRingerMode.platformValue,
+          focusModeBlockedApps: focusStore.blockedApps,
         ),
       );
     });
@@ -229,10 +238,21 @@ class _SharedSessionLobbyScreenState extends State<SharedSessionLobbyScreen> {
                     onStartAll: () => _start(startAnyway: false),
                     onStartAnyway: () => _start(startAnyway: true),
                     onCancelOrLeave: () => _cancelOrLeave(session),
+                    onOpenFocusModeSettings: _openFocusModeSettingsSheet,
                   );
                 },
               ),
       ),
+    );
+  }
+
+  Future<void> _openFocusModeSettingsSheet() async {
+    final store = FocusModeStore.instance;
+    await showFocusModeTaskSettingsSheet(
+      context: context,
+      store: store,
+      enabled: store.enabled,
+      onEnabledChanged: store.setEnabled,
     );
   }
 }
@@ -245,6 +265,7 @@ class _LobbyContent extends StatelessWidget {
     required this.onStartAll,
     required this.onStartAnyway,
     required this.onCancelOrLeave,
+    required this.onOpenFocusModeSettings,
   });
 
   final SharedSessionTimerSnapshot session;
@@ -253,6 +274,7 @@ class _LobbyContent extends StatelessWidget {
   final VoidCallback onStartAll;
   final VoidCallback onStartAnyway;
   final VoidCallback onCancelOrLeave;
+  final VoidCallback onOpenFocusModeSettings;
 
   @override
   Widget build(BuildContext context) {
@@ -312,6 +334,23 @@ class _LobbyContent extends StatelessWidget {
               ],
             ),
           ),
+        ),
+        const SizedBox(height: 20),
+        AnimatedBuilder(
+          animation: FocusModeStore.instance,
+          builder: (context, child) {
+            final store = FocusModeStore.instance;
+            return FocusModeTaskControl(
+              enabled: store.enabled,
+              blockedCount: store.blockedCount,
+              strictMode: store.strictMode,
+              useDoNotDisturb: store.useDoNotDisturb,
+              targetRingerMode: store.targetRingerMode,
+              locked: busy,
+              onEnabledChanged: store.setEnabled,
+              onOpenSettings: onOpenFocusModeSettings,
+            );
+          },
         ),
         const SizedBox(height: 20),
         FilledButton.icon(

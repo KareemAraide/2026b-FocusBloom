@@ -5,12 +5,9 @@ import '../../../shared/data/task_service.dart';
 import '../../../shared/models/app_settings.dart';
 import '../../../shared/models/focus_task.dart';
 import '../../../shared/models/task_category.dart';
-import '../../../shared/models/timer_launch_request.dart';
-import '../../../shared/navigation/app_routes.dart';
 import '../../../shared/presentation/screens/task_editor_screen.dart';
-import '../../../shared/state/focus_mode_store.dart';
 import '../../../shared/utils/task_title_formatter.dart';
-import '../../shared_sessions/models/shared_session_lobby_request.dart';
+import '../../shared_sessions/navigation/shared_session_focus_launcher.dart';
 import 'home_task_display.dart';
 import 'widgets/home_task_card.dart';
 
@@ -199,6 +196,7 @@ class _SearchTaskPanel extends StatelessWidget {
         endAt: latestTask.endAt,
         workTimeSeconds: latestTask.workTimeSeconds,
         categoryId: latestTask.categoryId,
+        focusModeDefaultEnabled: latestTask.focusModeDefaultEnabled,
         deadlineAt: latestTask.deadlineAt,
       ),
       onStartFocus: latestTask.completed
@@ -244,24 +242,8 @@ class _SearchTaskPanel extends StatelessWidget {
     );
   }
 
-  void _openFocusForTask(BuildContext context, FocusTask task) {
-    if (task.isSharedSessionTask) {
-      Navigator.of(context).pushNamed(
-        AppRoutes.sharedSessionLobby,
-        arguments: SharedSessionLobbyRequest(taskId: task.id),
-      );
-      return;
-    }
-    Navigator.of(context).pushNamed(
-      AppRoutes.timer,
-      arguments: TimerLaunchRequest(
-        taskId: task.id,
-        taskTitle: task.title,
-        totalSeconds: task.workTimeSeconds,
-        startImmediately: true,
-        focusModeEnabled: FocusModeStore.instance.enabled,
-      ),
-    );
+  Future<void> _openFocusForTask(BuildContext context, FocusTask task) {
+    return openFocusForTask(context, task);
   }
 
   @override

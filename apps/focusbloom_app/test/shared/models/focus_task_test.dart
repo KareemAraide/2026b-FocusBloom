@@ -36,12 +36,32 @@ void main() {
       final updated = testTask.copyWith(
         startAt: newStart,
         completed: true,
+        focusModeDefaultEnabled: true,
         deadlineAt: DateTime(2025, 1, 25),
       );
       expect(updated.startAt, newStart);
       expect(updated.completed, true);
+      expect(updated.focusModeDefaultEnabled, true);
       expect(updated.deadlineAt, isNotNull);
       expect(updated.id, testTask.id); // unchanged
+    });
+
+    test('focus mode default is false unless saved on the task', () {
+      expect(testTask.focusModeDefaultEnabled, false);
+
+      final task = FocusTask.fromMap(
+        id: 'focus-default-task',
+        data: {
+          'title': 'Focus default',
+          'startAt': Timestamp.fromDate(DateTime(2026, 7, 14, 10)),
+          'endAt': Timestamp.fromDate(DateTime(2026, 7, 14, 11)),
+          'workTimeSeconds': 3600,
+          'completed': false,
+          'focusModeDefaultEnabled': true,
+        },
+      );
+
+      expect(task.focusModeDefaultEnabled, true);
     });
 
     test('can construct task with optional fields', () {
