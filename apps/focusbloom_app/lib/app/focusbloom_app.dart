@@ -18,6 +18,8 @@ import '../features/notifications/presentation/notifications_screen.dart';
 import '../features/profile/presentation/profile_screen.dart';
 import '../features/settings/presentation/user_settings_screen.dart';
 import '../features/shop/presentation/shop_screen.dart';
+import '../features/shared_sessions/models/shared_session_lobby_request.dart';
+import '../features/shared_sessions/presentation/shared_session_lobby_screen.dart';
 import '../features/timer/presentation/timer_screen.dart';
 import '../shared/avatar/avatar_asset_preloader.dart';
 import '../shared/data/focus_timer_session_store.dart';
@@ -101,6 +103,12 @@ class FocusBloomApp extends StatelessWidget {
         builder = (_) => FriendDetailScreen(friend: friend);
       case AppRoutes.notifications:
         builder = (_) => const NotificationsScreen();
+      case AppRoutes.sharedSessionLobby:
+        final request = routeSettings.arguments is SharedSessionLobbyRequest
+            ? routeSettings.arguments as SharedSessionLobbyRequest
+            : null;
+        if (request == null) return null;
+        builder = (_) => SharedSessionLobbyScreen(request: request);
       case AppRoutes.profile:
         builder = (_) => const ProfileScreen();
       case AppRoutes.settings:

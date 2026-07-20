@@ -1,7 +1,12 @@
 import '../../friends/models/friend_models.dart';
 import '../../shared_sessions/models/shared_session_invite.dart';
+import '../../shared_sessions/models/shared_session_timer.dart';
 
-enum AppNotificationType { friendRequest, sharedSessionInvitation }
+enum AppNotificationType {
+  friendRequest,
+  sharedSessionInvitation,
+  openSharedSession,
+}
 
 abstract class AppNotification {
   const AppNotification({
@@ -35,4 +40,15 @@ class SharedSessionInvitationNotification extends AppNotification {
       );
 
   final SharedSessionInvite invite;
+}
+
+class OpenSharedSessionNotification extends AppNotification {
+  OpenSharedSessionNotification({required this.session})
+    : super(
+        id: 'open-shared-session-${session.sessionId}',
+        type: AppNotificationType.openSharedSession,
+        createdAt: session.startedAt ?? DateTime.now(),
+      );
+
+  final SharedSessionTimerSnapshot session;
 }
