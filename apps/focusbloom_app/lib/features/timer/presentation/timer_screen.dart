@@ -11,10 +11,10 @@ import '../../../shared/data/history_service.dart';
 import '../../../shared/models/timer_launch_request.dart';
 import '../../../shared/models/focus_task.dart';
 import '../../../shared/models/history_event.dart';
+import '../../../shared/navigation/app_route_observer.dart';
 import '../../../shared/navigation/app_routes.dart';
 import '../../../shared/presentation/widgets/app_scaffold.dart';
-import '../../../shared/presentation/widgets/focus_mode_bar.dart';
-import '../../../shared/presentation/widgets/focus_mode_settings_dialog.dart';
+import '../../../shared/presentation/widgets/focus_mode_task_control.dart';
 import '../../../shared/presentation/widgets/home_avatar.dart';
 import '../../../shared/rewards/life_momentum_calculator.dart';
 import '../../../shared/state/app_life_store.dart';
@@ -38,7 +38,8 @@ class TimerScreen extends StatefulWidget {
   State<TimerScreen> createState() => _TimerScreenState();
 }
 
-class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
+class _TimerScreenState extends State<TimerScreen>
+    with WidgetsBindingObserver, RouteAware {
   static const double _numpadPanelHeight = 288;
   static const int _maxHours = 99;
   static const int _maxMinutes = 59;
@@ -62,6 +63,9 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
   StreamSubscription<SharedSessionTimerSnapshot?>? _sharedSessionSubscription;
   Timer? _sharedPresenceTimer;
   bool _handledDetached = false;
+  bool _sharedRouteCovered = false;
+  bool _sharedAppBackgrounded = false;
+  PageRoute<dynamic>? _subscribedRoute;
   late final FixedExtentScrollController _hoursController;
   late final FixedExtentScrollController _minutesController;
   late final FixedExtentScrollController _secondsController;
@@ -83,7 +87,9 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
     _secondsController = FixedExtentScrollController(
       initialItem: _enteredSeconds,
     );
-    unawaited(FocusModeStore.instance.applyDefaultsFromUserSettings());
+    if (widget.launchRequest == null) {
+      unawaited(FocusModeStore.instance.applyDefaultsFromUserSettings());
+    }
     _applyLaunchRequest(widget.launchRequest);
     if (widget.launchRequest == null) {
       final seconds =
@@ -97,7 +103,21 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    if (route is PageRoute<dynamic> && route != _subscribedRoute) {
+      if (_subscribedRoute != null) {
+        appRouteObserver.unsubscribe(this);
+      }
+      _subscribedRoute = route;
+      appRouteObserver.subscribe(this, route);
+    }
+  }
+
+  @override
   void dispose() {
+    appRouteObserver.unsubscribe(this);
     WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
     _sharedSessionSubscription?.cancel();
@@ -109,6 +129,16 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
   }
 
   @override
+  void didPushNext() {
+    _markSharedTimerAwayForCoveredRoute();
+  }
+
+  @override
+  void didPopNext() {
+    _rejoinSharedTimerAfterCoveredRoute();
+  }
+
+  @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (!_hasStarted) return;
     if (state == AppLifecycleState.detached && !_handledDetached) {
@@ -116,8 +146,14 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
       unawaited(_handleOverviewClose());
       return;
     }
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      _markSharedTimerAwayForAppBackground();
+      return;
+    }
     if (state == AppLifecycleState.resumed) {
       _handledDetached = false;
+      _rejoinSharedTimerAfterAppBackground();
     }
   }
 
@@ -241,7 +277,7 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
     _sharedSessionId = request.sharedSessionId;
     _sharedTimer = request.sharedTimer && request.sharedSessionId != null;
     _setEnteredFromDuration(Duration(seconds: normalizedSeconds));
-    FocusModeStore.instance.setEnabled(request.focusModeEnabled);
+    _applyFocusModeLaunchSnapshot(request);
 
     if (_sharedTimer) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -257,6 +293,17 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
       if (!mounted) return;
       _startOrResumeTimer();
     });
+  }
+
+  void _applyFocusModeLaunchSnapshot(TimerLaunchRequest request) {
+    final store = FocusModeStore.instance;
+    store.setEnabled(request.focusModeEnabled);
+    store.setStrictMode(request.focusModeStrictMode);
+    store.setUseDoNotDisturb(request.focusModeUseDoNotDisturb);
+    store.setTargetRingerMode(
+      FocusRingerModeX.fromPlatformValue(request.focusModeTargetRingerMode),
+    );
+    store.setBlockedApps(request.focusModeBlockedApps);
   }
 
   Duration get _enteredDuration => Duration(
@@ -343,6 +390,19 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
     }
 
     final running = session.status == SharedSessionTimerStatus.running;
+    if (_sharedRouteCovered) {
+      _updateSharedElapsedTracking(false);
+      _timer?.cancel();
+      setState(() {
+        _hasStarted = true;
+        _isRunning = false;
+        _initialDuration = Duration(seconds: session.totalSeconds);
+        _remainingDuration = Duration(seconds: remainingSeconds);
+        _linkedTaskTitle = session.title;
+      });
+      AvatarStateStore.instance.setIdle();
+      return;
+    }
     final wasRunning = _isRunning;
     _updateSharedElapsedTracking(running);
     setState(() {
@@ -366,7 +426,60 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
     } else {
       _timer?.cancel();
       AvatarStateStore.instance.setIdle();
+      if (wasRunning) {
+        unawaited(_clearFocusSessionSideEffects());
+      }
     }
+  }
+
+  void _markSharedTimerAwayForCoveredRoute() {
+    if (_sharedRouteCovered) return;
+    _sharedRouteCovered = true;
+    _markSharedTimerAway();
+  }
+
+  void _markSharedTimerAwayForAppBackground() {
+    if (_sharedAppBackgrounded) return;
+    _sharedAppBackgrounded = true;
+    _markSharedTimerAway();
+  }
+
+  void _markSharedTimerAway() {
+    final sessionId = _sharedSessionId;
+    if (!_sharedTimer || sessionId == null || sessionId.isEmpty) return;
+    _updateSharedElapsedTracking(false);
+    _sharedPresenceTimer?.cancel();
+    _sharedPresenceTimer = null;
+    _timer?.cancel();
+    if (mounted) {
+      setState(() {
+        _isRunning = false;
+      });
+    }
+    AvatarStateStore.instance.setIdle();
+    unawaited(_clearFocusSessionSideEffects());
+    unawaited(SharedSessionTimerService.instance.leaveTimer(sessionId));
+  }
+
+  void _rejoinSharedTimerAfterCoveredRoute() {
+    if (!_sharedRouteCovered) return;
+    _sharedRouteCovered = false;
+    if (_sharedAppBackgrounded) return;
+    _rejoinSharedTimer();
+  }
+
+  void _rejoinSharedTimerAfterAppBackground() {
+    if (!_sharedAppBackgrounded) return;
+    _sharedAppBackgrounded = false;
+    if (_sharedRouteCovered) return;
+    _rejoinSharedTimer();
+  }
+
+  void _rejoinSharedTimer() {
+    final sessionId = _sharedSessionId;
+    if (!_sharedTimer || sessionId == null || sessionId.isEmpty) return;
+    _startSharedPresenceHeartbeat(sessionId);
+    unawaited(SharedSessionTimerService.instance.markJoinedTimer(sessionId));
   }
 
   Future<void> _handleRemovedFromSharedSession() async {
@@ -831,7 +944,12 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
     if (!_sharedTimer || sessionId == null) return;
     _updateSharedElapsedTracking(false);
     try {
-      await SharedSessionTimerService.instance.leaveTimer(sessionId);
+      final sessionAfterLeave = await SharedSessionTimerService.instance
+          .leaveTimer(sessionId);
+      if (sessionAfterLeave != null && sessionAfterLeave.isTerminal) {
+        await _handleSharedSessionTerminal(sessionAfterLeave);
+        return;
+      }
       await _sharedSessionSubscription?.cancel();
       _sharedSessionSubscription = null;
       _sharedPresenceTimer?.cancel();
@@ -1114,36 +1232,12 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
 
   Future<void> _openFocusModeSettings() async {
     final store = FocusModeStore.instance;
-    await store.refreshDeviceState();
-    await store.refreshAvailableApps();
-    if (!mounted) return;
-    final selected = await showFocusModeSettingsDialog(
+    await showFocusModeTaskSettingsSheet(
       context: context,
-      availableApps: store.availableApps,
-      initialStrictMode: store.strictMode,
-      initialUseDoNotDisturb: store.useDoNotDisturb,
-      initialTargetRingerMode: store.targetRingerMode,
-      initiallyBlockedApps: store.blockedApps,
-      onOpenDoNotDisturbSettings: store.openDoNotDisturbPermissionSettings,
-      onOpenAppBlockingSettings: store.openAppBlockingPermissionSettings,
-      onRefreshPermissions: store.refreshDeviceState,
-      onReloadDefaults: () async {
-        await store.applyDefaultsFromUserSettings();
-        return FocusModeSettingsDraft(
-          enabled: store.enabled,
-          strictMode: store.strictMode,
-          useDoNotDisturb: store.useDoNotDisturb,
-          targetRingerMode: store.targetRingerMode,
-          blockedApps: store.blockedApps,
-        );
-      },
-      readOnly: _hasStarted,
+      store: store,
+      enabled: store.enabled,
+      onEnabledChanged: store.setEnabled,
     );
-    if (selected == null) return;
-    store.setStrictMode(selected.strictMode);
-    store.setUseDoNotDisturb(selected.useDoNotDisturb);
-    store.setTargetRingerMode(selected.targetRingerMode);
-    store.setBlockedApps(selected.blockedApps);
   }
 
   @override
@@ -1367,14 +1461,15 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
                           animation: FocusModeStore.instance,
                           builder: (context, child) {
                             final store = FocusModeStore.instance;
-                            return FocusModeBar(
+                            return FocusModeTaskControl(
                               enabled: store.enabled,
                               blockedCount: store.blockedCount,
                               strictMode: store.strictMode,
                               useDoNotDisturb: store.useDoNotDisturb,
+                              targetRingerMode: store.targetRingerMode,
                               locked: false,
-                              onToggle: store.setEnabled,
-                              onSettings: _openFocusModeSettings,
+                              onEnabledChanged: store.setEnabled,
+                              onOpenSettings: _openFocusModeSettings,
                             );
                           },
                         ),
@@ -1405,16 +1500,21 @@ SharedSessionFocusCount _focusCountFromLiveSession(
   if (session == null) return SharedSessionFocusCount.empty;
   final participants = session.members
       .where((member) => member.status != SharedSessionParticipantStatus.left)
-      .map(
-        (member) => SharedSessionParticipant(
+      .map((member) {
+        final status =
+            member.status == SharedSessionParticipantStatus.focusing &&
+                (member.isOffline || !member.online)
+            ? SharedSessionParticipantStatus.joined
+            : member.status;
+        return SharedSessionParticipant(
           uid: member.uid,
           name: member.name,
           email: member.email,
           skinPackageId: member.skinPackageId,
           avatarState: member.avatarState,
-          status: member.status,
-        ),
-      )
+          status: status,
+        );
+      })
       .toList(growable: false);
   final focusingCount = participants
       .where(
@@ -1706,16 +1806,26 @@ class _SharedSessionParticipantRow extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 10),
-        _SharedSessionParticipantStatusChip(status: participant.status),
+        _SharedSessionParticipantStatusChip(
+          status: participant.status,
+          labelOverride:
+              participant.status == SharedSessionParticipantStatus.joined
+              ? 'Away'
+              : null,
+        ),
       ],
     );
   }
 }
 
 class _SharedSessionParticipantStatusChip extends StatelessWidget {
-  const _SharedSessionParticipantStatusChip({required this.status});
+  const _SharedSessionParticipantStatusChip({
+    required this.status,
+    this.labelOverride,
+  });
 
   final SharedSessionParticipantStatus status;
+  final String? labelOverride;
 
   @override
   Widget build(BuildContext context) {
@@ -1767,7 +1877,7 @@ class _SharedSessionParticipantStatusChip extends StatelessWidget {
           const SizedBox(width: 4),
           Flexible(
             child: Text(
-              status.label,
+              labelOverride ?? status.label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: theme.textTheme.labelSmall?.copyWith(

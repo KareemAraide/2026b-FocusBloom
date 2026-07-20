@@ -86,7 +86,7 @@ class FocusModeStore extends ChangeNotifier with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      unawaited(refreshDeviceState(includeAvailableApps: false));
+      unawaited(refreshDeviceState(includeAvailableApps: true));
       if (_sessionActive) {
         unawaited(_enforceSessionPolicy());
       }

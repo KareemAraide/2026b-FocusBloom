@@ -9,6 +9,7 @@ import '../../../features/friends/presentation/friend_avatar.dart';
 import '../../data/category_service.dart';
 import '../../models/focus_task.dart';
 import '../../models/task_category.dart';
+import '../../presentation/widgets/focus_mode_task_control.dart';
 import '../../state/app_settings_store.dart';
 import '../../state/focus_mode_store.dart';
 
@@ -136,6 +137,7 @@ class _TaskEditorScreenState extends State<_TaskEditorScreen> {
     _minutesController = TextEditingController();
     _secondsController = TextEditingController();
     _friendSearchController = TextEditingController();
+    _focusModeEnabledForEditor = baseDraft?.focusModeDefaultEnabled ?? false;
     _allowSharedFriendEditing = baseDraft?.sharedSessionInviteeCanEdit ?? false;
     _selectedFriendUids.addAll(baseDraft?.sharedFriendUids ?? const <String>[]);
     _pendingSharedFriendUids.addAll(
@@ -172,6 +174,7 @@ class _TaskEditorScreenState extends State<_TaskEditorScreen> {
     _endAt = draft.endAt;
     _deadlineAt = draft.deadlineAt;
     _selectedCategoryId = draft.categoryId;
+    _focusModeEnabledForEditor = draft.focusModeDefaultEnabled;
     _selectedFriendUids
       ..clear()
       ..addAll(draft.sharedFriendUids);
@@ -785,306 +788,19 @@ class _TaskEditorScreenState extends State<_TaskEditorScreen> {
     );
   }
 
-  Future<void> _openBlockedAppsDrawer() async {
+  Future<void> _openFocusModeSettingsSheet() async {
     final store = FocusModeStore.instance;
-    await store.refreshDeviceState();
-    await store.refreshAvailableApps();
-    if (!mounted) return;
-
-    final selected = await showModalBottomSheet<Set<String>>(
+    await showFocusModeTaskSettingsSheet(
       context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (sheetContext) {
-        final colorScheme = Theme.of(sheetContext).colorScheme;
-        final theme = Theme.of(sheetContext);
-        final searchController = TextEditingController();
-        var query = '';
-        var selectedApps = store.blockedApps;
-
-        return StatefulBuilder(
-          builder: (context, setSheetState) {
-            final normalizedQuery = query.trim().toLowerCase();
-            final filteredApps = normalizedQuery.isEmpty
-                ? store.availableApps
-                : store.availableApps
-                      .where(
-                        (app) =>
-                            app.label.toLowerCase().contains(normalizedQuery),
-                      )
-                      .toList(growable: false);
-            final canEdit = store.hasAppBlockingPermission;
-            final selectedVisibleCount = filteredApps
-                .where((app) => selectedApps.contains(app.id))
-                .length;
-
-            void selectVisible() {
-              setSheetState(() {
-                selectedApps = <String>{
-                  ...selectedApps,
-                  ...filteredApps.map((app) => app.id),
-                };
-              });
-            }
-
-            void clearVisible() {
-              final visibleIds = filteredApps.map((app) => app.id).toSet();
-              setSheetState(() {
-                selectedApps = selectedApps
-                    .where((id) => !visibleIds.contains(id))
-                    .toSet();
-              });
-            }
-
-            return SafeArea(
-              child: SizedBox(
-                height: MediaQuery.sizeOf(context).height * 0.86,
-                child: Padding(
-                  padding: EdgeInsets.fromLTRB(
-                    20,
-                    4,
-                    20,
-                    16 + MediaQuery.viewInsetsOf(context).bottom,
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'Blocked Apps',
-                                  style: theme.textTheme.headlineSmall
-                                      ?.copyWith(
-                                        fontWeight: FontWeight.w800,
-                                        letterSpacing: 0,
-                                      ),
-                                ),
-                                const SizedBox(height: 3),
-                                Text(
-                                  '${selectedApps.length} selected',
-                                  style: theme.textTheme.bodyMedium?.copyWith(
-                                    color: colorScheme.onSurfaceVariant,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          IconButton(
-                            tooltip: 'Close',
-                            onPressed: () => Navigator.of(context).pop(),
-                            icon: const Icon(Icons.close_rounded),
-                          ),
-                        ],
-                      ),
-                      if (!canEdit) ...[
-                        const SizedBox(height: 12),
-                        Container(
-                          padding: const EdgeInsets.all(14),
-                          decoration: BoxDecoration(
-                            color: colorScheme.errorContainer.withValues(
-                              alpha: 0.42,
-                            ),
-                            borderRadius: BorderRadius.circular(18),
-                          ),
-                          child: Row(
-                            children: [
-                              Icon(
-                                Icons.lock_outline_rounded,
-                                color: colorScheme.onErrorContainer,
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Text(
-                                  'Grant app blocking permission to select apps.',
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    color: colorScheme.onErrorContainer,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                              ),
-                              TextButton(
-                                onPressed: () async {
-                                  await store
-                                      .openAppBlockingPermissionSettings();
-                                  await store.refreshDeviceState(
-                                    includeAvailableApps: true,
-                                  );
-                                  setSheetState(() {});
-                                },
-                                child: const Text('Open'),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                      const SizedBox(height: 14),
-                      TextField(
-                        autofocus: true,
-                        controller: searchController,
-                        decoration: InputDecoration(
-                          hintText: 'Search apps',
-                          prefixIcon: const Icon(Icons.search_rounded),
-                          suffixIcon: query.isEmpty
-                              ? null
-                              : IconButton(
-                                  tooltip: 'Clear search',
-                                  onPressed: () {
-                                    searchController.clear();
-                                    setSheetState(() {
-                                      query = '';
-                                    });
-                                  },
-                                  icon: const Icon(Icons.close_rounded),
-                                ),
-                          filled: true,
-                          fillColor: colorScheme.surfaceContainerLowest,
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(18),
-                            borderSide: BorderSide.none,
-                          ),
-                        ),
-                        onChanged: (value) {
-                          setSheetState(() {
-                            query = value;
-                          });
-                        },
-                      ),
-                      const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: OutlinedButton(
-                              onPressed: canEdit && filteredApps.isNotEmpty
-                                  ? selectVisible
-                                  : null,
-                              child: const Text('Select shown'),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: OutlinedButton(
-                              onPressed:
-                                  canEdit &&
-                                      filteredApps.isNotEmpty &&
-                                      selectedVisibleCount > 0
-                                  ? clearVisible
-                                  : null,
-                              child: const Text('Clear shown'),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      Expanded(
-                        child: store.availableApps.isEmpty
-                            ? const Center(
-                                child: Text('No launchable apps found.'),
-                              )
-                            : filteredApps.isEmpty
-                            ? const Center(
-                                child: Text('No apps match your search.'),
-                              )
-                            : ListView.separated(
-                                itemCount: filteredApps.length,
-                                separatorBuilder: (context, index) =>
-                                    const SizedBox(height: 6),
-                                itemBuilder: (context, index) {
-                                  final app = filteredApps[index];
-                                  final selected = selectedApps.contains(
-                                    app.id,
-                                  );
-                                  return Material(
-                                    color: selected
-                                        ? colorScheme.primaryContainer
-                                              .withValues(alpha: 0.55)
-                                        : colorScheme.surfaceContainerLowest,
-                                    borderRadius: BorderRadius.circular(18),
-                                    child: CheckboxListTile(
-                                      enabled: canEdit,
-                                      value: selected,
-                                      contentPadding:
-                                          const EdgeInsets.symmetric(
-                                            horizontal: 12,
-                                            vertical: 3,
-                                          ),
-                                      shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(18),
-                                      ),
-                                      secondary: app.iconBytes == null
-                                          ? Icon(
-                                              Icons.apps_rounded,
-                                              color: canEdit
-                                                  ? colorScheme.onSurfaceVariant
-                                                  : theme.disabledColor,
-                                            )
-                                          : Opacity(
-                                              opacity: canEdit ? 1 : 0.38,
-                                              child: ClipRRect(
-                                                borderRadius:
-                                                    BorderRadius.circular(10),
-                                                child: Image.memory(
-                                                  app.iconBytes!,
-                                                  width: 30,
-                                                  height: 30,
-                                                  fit: BoxFit.cover,
-                                                  filterQuality:
-                                                      FilterQuality.medium,
-                                                ),
-                                              ),
-                                            ),
-                                      title: Text(
-                                        app.label,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                      onChanged: canEdit
-                                          ? (value) {
-                                              setSheetState(() {
-                                                final next = <String>{
-                                                  ...selectedApps,
-                                                };
-                                                if (value == true) {
-                                                  next.add(app.id);
-                                                } else {
-                                                  next.remove(app.id);
-                                                }
-                                                selectedApps = next;
-                                              });
-                                            }
-                                          : null,
-                                    ),
-                                  );
-                                },
-                              ),
-                      ),
-                      const SizedBox(height: 12),
-                      FilledButton(
-                        onPressed: canEdit
-                            ? () => Navigator.of(context).pop(selectedApps)
-                            : null,
-                        child: const Text('Apply blocked apps'),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            );
-          },
-        );
+      store: store,
+      enabled: _focusModeEnabledForEditor,
+      onEnabledChanged: (value) {
+        if (!mounted) return;
+        setState(() {
+          _focusModeEnabledForEditor = value;
+        });
       },
     );
-    if (selected == null) return;
-    store.setBlockedApps(selected);
-    if (selected.isNotEmpty && !_focusModeEnabledForEditor) {
-      setState(() {
-        _focusModeEnabledForEditor = true;
-      });
-    }
   }
 
   String? _validateWorkParts() {
@@ -1136,6 +852,7 @@ class _TaskEditorScreenState extends State<_TaskEditorScreen> {
       endAt: resolvedEndAt,
       workTimeSeconds: workSeconds,
       categoryId: _selectedCategoryId ?? kDefaultCategoryId,
+      focusModeDefaultEnabled: _focusModeEnabledForEditor,
       deadlineAt: _deadlineAt,
       sharedFriendUids: activeSharedFriendUids,
       pendingSharedFriendUids: _pendingSharedFriendUids
@@ -1182,6 +899,7 @@ class _TaskEditorScreenState extends State<_TaskEditorScreen> {
       endAt: draft.endAt,
       workTimeSeconds: draft.workTimeSeconds,
       categoryId: draft.categoryId,
+      focusModeDefaultEnabled: draft.focusModeDefaultEnabled,
       deadlineAt: draft.deadlineAt,
       sharedFriendUids: draft.sharedFriendUids,
       pendingSharedFriendUids: draft.pendingSharedFriendUids,
@@ -1830,103 +1548,22 @@ class _TaskEditorScreenState extends State<_TaskEditorScreen> {
   }
 
   Widget _buildFocusModeControl() {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
     return AnimatedBuilder(
       animation: FocusModeStore.instance,
       builder: (context, _) {
         final store = FocusModeStore.instance;
-        final enabled = _focusModeEnabledForEditor;
-        final blockedLabel = enabled
-            ? store.blockedCount == 1
-                  ? '1 app blocked'
-                  : '${store.blockedCount} apps blocked'
-            : 'App blocking off';
-
-        final cardColor = enabled
-            ? colorScheme.primaryContainer.withValues(alpha: 0.34)
-            : colorScheme.surfaceContainerLowest;
-        return Material(
-          color: cardColor,
-          borderRadius: BorderRadius.circular(20),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(20),
-            onTap: _openBlockedAppsDrawer,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      Icon(
-                        Icons.shield_outlined,
-                        size: 20,
-                        color: enabled
-                            ? colorScheme.primary
-                            : colorScheme.onSurfaceVariant,
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Focus Mode',
-                              style: theme.textTheme.titleSmall?.copyWith(
-                                color: colorScheme.onSurface,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: 0,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              blockedLabel,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: colorScheme.onSurfaceVariant,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      Switch(
-                        value: enabled,
-                        onChanged: (value) {
-                          setState(() {
-                            _focusModeEnabledForEditor = value;
-                          });
-                        },
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: TextButton.icon(
-                      style: TextButton.styleFrom(
-                        foregroundColor: colorScheme.primary,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 8,
-                        ),
-                        minimumSize: const Size(0, 40),
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                      ),
-                      onPressed: _openBlockedAppsDrawer,
-                      icon: const Icon(Icons.search_rounded, size: 18),
-                      label: const Text('Search and choose apps'),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
+        return FocusModeTaskControl(
+          enabled: _focusModeEnabledForEditor,
+          blockedCount: store.blockedCount,
+          strictMode: store.strictMode,
+          useDoNotDisturb: store.useDoNotDisturb,
+          targetRingerMode: store.targetRingerMode,
+          onEnabledChanged: (value) {
+            setState(() {
+              _focusModeEnabledForEditor = value;
+            });
+          },
+          onOpenSettings: _openFocusModeSettingsSheet,
         );
       },
     );

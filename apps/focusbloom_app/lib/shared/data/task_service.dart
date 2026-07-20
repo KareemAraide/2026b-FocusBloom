@@ -120,6 +120,7 @@ class TaskService {
       'workTimeSeconds': draft.workTimeSeconds,
       'workTimeMinutes': draft.workTimeMinutes,
       'categoryId': resolvedCategoryId,
+      'focusModeDefaultEnabled': draft.focusModeDefaultEnabled,
       'deadlineAt': draft.deadlineAt == null
           ? null
           : Timestamp.fromDate(draft.deadlineAt!),
@@ -158,6 +159,7 @@ class TaskService {
       'workTimeSeconds': draft.workTimeSeconds,
       'workTimeMinutes': draft.workTimeMinutes,
       'categoryId': resolvedCategoryId,
+      'focusModeDefaultEnabled': draft.focusModeDefaultEnabled,
       'canInviteeEdit': draft.sharedSessionInviteeCanEdit,
       'deadlineAt': draft.deadlineAt == null
           ? null
@@ -294,6 +296,9 @@ class TaskService {
       fields.add('work time');
     }
     if (previous.categoryId != resolvedCategoryId) fields.add('category');
+    if (previous.focusModeDefaultEnabled != next.focusModeDefaultEnabled) {
+      fields.add('focus mode default');
+    }
     if (previous.deadlineAt != next.deadlineAt) fields.add('deadline');
     return fields;
   }
@@ -492,6 +497,10 @@ class TaskService {
               ? (data['workTimeSeconds'] as num).toInt()
               : task.workTimeSeconds,
           deadlineAt: (data['deadlineAt'] as Timestamp?)?.toDate(),
+          focusModeDefaultEnabled: _readSharedFocusModeDefault(
+            task: task,
+            data: data,
+          ),
           canEdit: task.sharedSessionInviteId == null
               ? true
               : data['canInviteeEdit'] == true,
@@ -508,6 +517,30 @@ class TaskService {
     final taskTitle = (data['taskTitle'] as String?)?.trim();
     if (taskTitle != null && taskTitle.isNotEmpty) return taskTitle;
     return fallback;
+  }
+
+  bool _readSharedFocusModeDefault({
+    required FocusTask task,
+    required Map<String, dynamic> data,
+  }) {
+    if (data['focusModeDefaultEnabled'] is! bool) {
+      return task.focusModeDefaultEnabled;
+    }
+    final sharedUpdatedAt =
+        _readTimestamp(data['sharedTaskUpdatedAt']) ??
+        _readTimestamp(data['updatedAt']);
+    final taskUpdatedAt = task.updatedAt;
+    if (taskUpdatedAt != null &&
+        sharedUpdatedAt != null &&
+        taskUpdatedAt.isAfter(sharedUpdatedAt)) {
+      return task.focusModeDefaultEnabled;
+    }
+    return data['focusModeDefaultEnabled'] == true;
+  }
+
+  DateTime? _readTimestamp(dynamic value) {
+    if (value is Timestamp) return value.toDate();
+    return null;
   }
 
   Map<String, dynamic>? _readSessionMember(dynamic value, String uid) {
@@ -534,6 +567,7 @@ class TaskService {
       'workTimeSeconds': draft.workTimeSeconds,
       'workTimeMinutes': draft.workTimeMinutes,
       'categoryId': resolvedCategoryId,
+      'focusModeDefaultEnabled': draft.focusModeDefaultEnabled,
       'deadlineAt': draft.deadlineAt == null
           ? null
           : Timestamp.fromDate(draft.deadlineAt!),
@@ -554,10 +588,13 @@ class TaskService {
         'workTimeSeconds': draft.workTimeSeconds,
         'workTimeMinutes': draft.workTimeMinutes,
         'categoryId': resolvedCategoryId,
+        'focusModeDefaultEnabled': draft.focusModeDefaultEnabled,
         'deadlineAt': draft.deadlineAt == null
             ? null
             : Timestamp.fromDate(draft.deadlineAt!),
         'canInviteeEdit': draft.sharedSessionInviteeCanEdit,
+        'sharedTaskUpdatedAt': FieldValue.serverTimestamp(),
+        'sharedTaskUpdatedByUid': uid,
         'updatedAt': FieldValue.serverTimestamp(),
       }, SetOptions(merge: true));
       hasWrites = true;

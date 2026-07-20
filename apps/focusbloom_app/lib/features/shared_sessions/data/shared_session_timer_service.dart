@@ -61,15 +61,22 @@ class SharedSessionTimerService {
     return Stream<List<SharedSessionTimerSnapshot>>.multi((listener) {
       var isClosed = false;
       var watchedSessionIds = const <String>{};
+      var memberSessionIds = const <String>{};
+      var inviteSessionIds = const <String>{};
       final liveSessions = <String, SharedSessionTimerSnapshot>{};
+      final loadedLiveSessionIds = <String>{};
       final liveSubscriptions =
           <String, StreamSubscription<SharedSessionTimerSnapshot?>>{};
 
       void emit() {
         if (isClosed) return;
+        if (!loadedLiveSessionIds.containsAll(watchedSessionIds)) return;
         final sessions =
             liveSessions.values
-                .where((session) => _isVisibleLobbyNotification(session, uid))
+                .where(
+                  (session) =>
+                      _isVisibleSharedSessionNotification(session, uid),
+                )
                 .toList(growable: false)
               ..sort((a, b) => a.title.compareTo(b.title));
         listener.add(sessions);
@@ -82,6 +89,7 @@ class SharedSessionTimerService {
           if (sessionIds.contains(entry.key)) continue;
           await entry.value.cancel();
           liveSubscriptions.remove(entry.key);
+          loadedLiveSessionIds.remove(entry.key);
           liveSessions.remove(entry.key);
         }
 
@@ -90,6 +98,7 @@ class SharedSessionTimerService {
           liveSubscriptions[sessionId] = SharedLiveSessionService.instance
               .watchSession(sessionId)
               .listen((session) {
+                loadedLiveSessionIds.add(sessionId);
                 if (session == null) {
                   liveSessions.remove(sessionId);
                 } else {
@@ -102,6 +111,11 @@ class SharedSessionTimerService {
         emit();
       }
 
+      void updateWatchedSessions() {
+        final sessionIds = <String>{...memberSessionIds, ...inviteSessionIds};
+        unawaited(replaceLiveSubscriptions(sessionIds));
+      }
+
       final firestoreSubscription = _sharedSessions
           .where('memberIds', arrayContains: uid)
           .snapshots()
@@ -109,7 +123,9 @@ class SharedSessionTimerService {
             final sessionIds = <String>{};
             for (final doc in snapshot.docs) {
               final session = SharedSessionTimerSnapshot.fromDoc(doc);
-              if (session.status != SharedSessionTimerStatus.lobby) {
+              if (session.status != SharedSessionTimerStatus.lobby &&
+                  session.status != SharedSessionTimerStatus.running &&
+                  session.status != SharedSessionTimerStatus.paused) {
                 continue;
               }
               final member = session.memberFor(uid);
@@ -120,12 +136,33 @@ class SharedSessionTimerService {
               }
               sessionIds.add(doc.id);
             }
-            unawaited(replaceLiveSubscriptions(sessionIds));
+            memberSessionIds = sessionIds;
+            updateWatchedSessions();
+          }, onError: listener.addError);
+
+      final inviteSubscription = _sharedSessionInvites
+          .where('participantIds', arrayContains: uid)
+          .snapshots()
+          .listen((snapshot) {
+            inviteSessionIds = snapshot.docs
+                .map((doc) => doc.data())
+                .where(
+                  (data) =>
+                      (data['status'] as String?)?.trim() ==
+                      SharedSessionInviteStatus.accepted.firestoreValue,
+                )
+                .map(
+                  (data) => (data['sharedSessionId'] as String?)?.trim() ?? '',
+                )
+                .where((id) => id.isNotEmpty)
+                .toSet();
+            updateWatchedSessions();
           }, onError: listener.addError);
 
       listener.onCancel = () async {
         isClosed = true;
         await firestoreSubscription.cancel();
+        await inviteSubscription.cancel();
         for (final subscription in liveSubscriptions.values) {
           await subscription.cancel();
         }
@@ -323,15 +360,27 @@ class SharedSessionTimerService {
         session.status == SharedSessionTimerStatus.paused;
   }
 
-  bool _isVisibleLobbyNotification(
+  bool _isVisibleSharedSessionNotification(
     SharedSessionTimerSnapshot session,
     String uid,
   ) {
-    if (session.status != SharedSessionTimerStatus.lobby) return false;
     final currentMember = session.memberFor(uid);
     if (currentMember == null && session.ownerUid != uid) {
       return false;
     }
+    if (currentMember?.status == SharedSessionParticipantStatus.declined ||
+        currentMember?.status == SharedSessionParticipantStatus.left) {
+      return false;
+    }
+
+    if (session.status == SharedSessionTimerStatus.running ||
+        session.status == SharedSessionTimerStatus.paused) {
+      return session.members.any((member) {
+        return member.status == SharedSessionParticipantStatus.focusing;
+      });
+    }
+
+    if (session.status != SharedSessionTimerStatus.lobby) return false;
     if (currentMember != null &&
         currentMember.online &&
         !currentMember.isOffline) {
@@ -379,6 +428,21 @@ class SharedSessionTimerService {
       }
     }
     return null;
+  }
+
+  Future<SharedSessionTimerSnapshot?> getSessionForTask(FocusTask task) async {
+    final sessionId = await findSessionIdForTask(task);
+    if (sessionId == null || sessionId.isEmpty) return null;
+    await SharedLiveSessionService.instance.stopIfNoActiveParticipants(
+      sessionId,
+    );
+    final liveSession = await SharedLiveSessionService.instance.getSession(
+      sessionId,
+    );
+    if (liveSession != null) return liveSession;
+    final snapshot = await _sharedSessions.doc(sessionId).get();
+    if (!snapshot.exists) return null;
+    return SharedSessionTimerSnapshot.fromDoc(snapshot);
   }
 
   Future<String> openLobbyForTask(FocusTask task) async {
@@ -623,7 +687,7 @@ class SharedSessionTimerService {
     }
   }
 
-  Future<void> leaveTimer(String sessionId) async {
+  Future<SharedSessionTimerSnapshot?> leaveTimer(String sessionId) async {
     final uid = _requireUid();
     await SharedLiveSessionService.instance.leaveTimer(sessionId);
     await FirebaseFirestore.instance.runTransaction((transaction) async {
@@ -636,18 +700,39 @@ class SharedSessionTimerService {
       final members = _readSessionMembers(data['members']);
       final member = members[uid] ?? const <String, dynamic>{};
       final accumulated = _accumulatedActiveSeconds(member, now);
-      transaction.set(ref, {
+      final status = SharedSessionTimerStatusX.fromFirestore(
+        data['status'] as String?,
+      );
+      final activeMemberIds = _readStringList(data['activeMemberIds']).toSet()
+        ..remove(uid);
+      final update = <String, dynamic>{
         'activeMemberIds': FieldValue.arrayRemove(<String>[uid]),
         'activeParticipantUids': FieldValue.arrayRemove(<String>[uid]),
         ..._memberPatch(
           uid,
-          status: 'left',
+          status: 'joined',
           accumulatedActiveSeconds: accumulated,
           activeStartedAt: null,
         ),
         'updatedAt': FieldValue.serverTimestamp(),
-      }, SetOptions(merge: true));
+      };
+      if (activeMemberIds.isEmpty &&
+          (status == SharedSessionTimerStatus.running ||
+              status == SharedSessionTimerStatus.paused)) {
+        update.addAll({
+          'status': SharedSessionTimerStatus.stopped.firestoreValue,
+          'timer': {
+            'remainingSecondsSnapshot': _remainingSeconds(data, now),
+            'startedAt': null,
+            'pausedAt': null,
+            'stopMode': 'all_left',
+            'lastActionByUid': uid,
+          },
+        });
+      }
+      transaction.set(ref, update, SetOptions(merge: true));
     });
+    return SharedLiveSessionService.instance.getSession(sessionId);
   }
 
   Future<void> pauseTimer(String sessionId) async {
@@ -770,6 +855,29 @@ class SharedSessionTimerService {
     if (activeStartedAt == null) return previous.clamp(0, 24 * 60 * 60);
     final delta = now.toDate().difference(activeStartedAt).inSeconds;
     return (previous + delta.clamp(0, 24 * 60 * 60)).clamp(0, 24 * 60 * 60);
+  }
+
+  int _remainingSeconds(Map<String, dynamic> data, Timestamp now) {
+    final timer = data['timer'] is Map
+        ? Map<String, dynamic>.from(data['timer'] as Map)
+        : const <String, dynamic>{};
+    final totalSeconds = timer['totalSeconds'] is num
+        ? (timer['totalSeconds'] as num).toInt()
+        : data['workTimeSeconds'] is num
+        ? (data['workTimeSeconds'] as num).toInt()
+        : 30 * 60;
+    final snapshot = timer['remainingSecondsSnapshot'] is num
+        ? (timer['remainingSecondsSnapshot'] as num).toInt()
+        : totalSeconds;
+    final status = SharedSessionTimerStatusX.fromFirestore(
+      data['status'] as String?,
+    );
+    final startedAt = _readTimestamp(timer['startedAt']);
+    if (status != SharedSessionTimerStatus.running || startedAt == null) {
+      return snapshot.clamp(0, totalSeconds);
+    }
+    final elapsed = now.toDate().difference(startedAt).inSeconds;
+    return (snapshot - elapsed).clamp(0, totalSeconds);
   }
 
   DateTime? _readTimestamp(dynamic value) {

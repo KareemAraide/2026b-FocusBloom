@@ -5,6 +5,7 @@ import '../../../shared/navigation/app_routes.dart';
 import '../../../shared/models/timer_launch_request.dart';
 import '../../../shared/presentation/widgets/app_scaffold.dart';
 import '../../../shared/state/app_connectivity_store.dart';
+import '../../../shared/state/focus_mode_store.dart';
 import '../../friends/data/friends_service.dart';
 import '../../friends/models/friend_models.dart';
 import '../../shared_sessions/data/shared_session_invite_service.dart';
@@ -168,6 +169,7 @@ class _NotificationsScreenState extends State<NotificationsScreen>
       );
       return;
     }
+    final focusStore = FocusModeStore.instance;
     Navigator.of(context).pushNamed(
       AppRoutes.timer,
       arguments: TimerLaunchRequest(
@@ -177,7 +179,11 @@ class _NotificationsScreenState extends State<NotificationsScreen>
         sharedTimer: true,
         totalSeconds: session.totalSeconds,
         startImmediately: true,
-        focusModeEnabled: true,
+        focusModeEnabled: focusStore.enabled,
+        focusModeStrictMode: focusStore.strictMode,
+        focusModeUseDoNotDisturb: focusStore.useDoNotDisturb,
+        focusModeTargetRingerMode: focusStore.targetRingerMode.platformValue,
+        focusModeBlockedApps: focusStore.blockedApps,
       ),
     );
   }
@@ -517,12 +523,26 @@ class _OpenSharedSessionNotificationCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final isLobby = session.status == SharedSessionTimerStatus.lobby;
-    final activeLobbyCount = session.members
+    final currentUid = FirebaseAuth.instance.currentUser?.uid ?? '';
+    final currentMember = session.memberFor(currentUid);
+    final alreadyFocusing =
+        currentMember?.status == SharedSessionParticipantStatus.focusing;
+    final actionLabel = isLobby
+        ? 'Join lobby'
+        : alreadyFocusing
+        ? 'Open timer'
+        : 'Rejoin';
+    final visibleMembers = session.members
+        .where((member) => member.status != SharedSessionParticipantStatus.left)
+        .toList(growable: false);
+    final activeLobbyCount = visibleMembers
         .where((member) => member.online && !member.isOffline)
         .length;
-    final readyCount = session.members.where((member) => member.ready).length;
+    final readyCount = visibleMembers
+        .where((member) => member.ready && !member.isOffline)
+        .length;
     final participantText =
-        '$activeLobbyCount/${session.members.length} in lobby • $readyCount ready';
+        '$activeLobbyCount/${visibleMembers.length} in lobby • $readyCount ready';
     return _NotificationCard(
       leading: _NotificationAvatar(
         label: session.title,
@@ -541,7 +561,7 @@ class _OpenSharedSessionNotificationCard extends StatelessWidget {
         child: FilledButton.icon(
           onPressed: () => onOpen(session),
           icon: Icon(isLobby ? Icons.login_rounded : Icons.play_arrow_rounded),
-          label: Text(isLobby ? 'Join lobby' : 'Rejoin'),
+          label: Text(actionLabel),
         ),
       ),
     );

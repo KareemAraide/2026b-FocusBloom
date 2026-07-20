@@ -12,6 +12,7 @@ class AiPlanDraftItem {
     required this.endAt,
     required this.workTimeSeconds,
     required this.categoryId,
+    this.focusModeDefaultEnabled = false,
     this.deadlineAt,
   });
 
@@ -22,6 +23,7 @@ class AiPlanDraftItem {
   final DateTime endAt;
   final int workTimeSeconds;
   final String categoryId;
+  final bool focusModeDefaultEnabled;
   final DateTime? deadlineAt;
 
   TaskDraft toTaskDraft() {
@@ -32,6 +34,7 @@ class AiPlanDraftItem {
       endAt: endAt,
       workTimeSeconds: workTimeSeconds,
       categoryId: categoryId,
+      focusModeDefaultEnabled: focusModeDefaultEnabled,
       deadlineAt: deadlineAt,
     );
   }
@@ -44,6 +47,7 @@ class AiPlanDraftItem {
     DateTime? endAt,
     int? workTimeSeconds,
     String? categoryId,
+    bool? focusModeDefaultEnabled,
     DateTime? deadlineAt,
   }) {
     return AiPlanDraftItem(
@@ -54,6 +58,8 @@ class AiPlanDraftItem {
       endAt: endAt ?? this.endAt,
       workTimeSeconds: workTimeSeconds ?? this.workTimeSeconds,
       categoryId: categoryId ?? this.categoryId,
+      focusModeDefaultEnabled:
+          focusModeDefaultEnabled ?? this.focusModeDefaultEnabled,
       deadlineAt: deadlineAt ?? this.deadlineAt,
     );
   }
@@ -70,6 +76,7 @@ class AiPlanDraftItem {
       endAt: draft.endAt,
       workTimeSeconds: draft.workTimeSeconds,
       categoryId: draft.categoryId,
+      focusModeDefaultEnabled: draft.focusModeDefaultEnabled,
       deadlineAt: draft.deadlineAt,
     );
   }

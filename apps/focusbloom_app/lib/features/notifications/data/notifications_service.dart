@@ -124,6 +124,6 @@ class NotificationsService {
   Stream<int> watchPendingNotificationCount() {
     return watchPendingNotifications().map((notifications) {
       return notifications.length;
-    });
+    }).distinct();
   }
 }

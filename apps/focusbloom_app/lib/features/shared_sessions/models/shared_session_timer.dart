@@ -108,6 +108,7 @@ class SharedSessionLobbyMember {
   }
 
   String get statusLabel {
+    if (isOffline) return 'Offline';
     if (status == SharedSessionParticipantStatus.focusing) {
       return 'Focusing';
     }
@@ -117,7 +118,6 @@ class SharedSessionLobbyMember {
     if (status == SharedSessionParticipantStatus.finished) {
       return 'Finished';
     }
-    if (isOffline) return 'Offline';
     return ready ? 'Ready' : 'Not ready';
   }
 
