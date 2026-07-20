@@ -30,6 +30,7 @@ captures/
 
 # Logs
 *.log
+.firebase/
 
 # OS files
 .DS_Store

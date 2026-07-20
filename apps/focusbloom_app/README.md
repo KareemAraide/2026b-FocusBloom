@@ -1,17 +1,46 @@
-# focusbloom
+# FocusBloom Flutter App
 
-A new Flutter project.
+This directory contains the Flutter Android application for FocusBloom.
 
-## Getting Started
+The app is structured by feature modules under `lib/features` and shared
+cross-feature code under `lib/shared`.
 
-This project is a starting point for a Flutter application.
+## Common Commands
 
-A few resources to get you started if this is your first Flutter project:
+Install dependencies:
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+```bash
+flutter pub get
+```
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+Run in debug mode:
+
+```bash
+flutter run
+```
+
+Run tests:
+
+```bash
+flutter test
+```
+
+Build release APK:
+
+```bash
+flutter build apk --release
+```
+
+Build release AAB:
+
+```bash
+flutter build appbundle --release
+```
+
+## Notes
+
+- Version is managed in `pubspec.yaml`.
+- Android signing uses `android/key.properties` when present.
+- Signing files and keystores must stay out of Git.
+- App assets are under `assets/branding` and `assets/avatars`.
+
