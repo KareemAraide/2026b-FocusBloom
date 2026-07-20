@@ -16,6 +16,9 @@ class SharedSessionActivityService {
   CollectionReference<Map<String, dynamic>> get _invites =>
       FirebaseFirestore.instance.collection('sharedSessionInvites');
 
+  CollectionReference<Map<String, dynamic>> get _sharedSessions =>
+      FirebaseFirestore.instance.collection('sharedSessions');
+
   String? get _uid => FirebaseAuth.instance.currentUser?.uid;
 
   String get _label {
@@ -27,6 +30,34 @@ class SharedSessionActivityService {
     return 'Someone';
   }
 
+  Stream<int> watchActualSharedSecondsWithFriend(String friendUid) {
+    final uid = _uid;
+    final normalizedFriendUid = friendUid.trim();
+    if (uid == null ||
+        uid.isEmpty ||
+        normalizedFriendUid.isEmpty ||
+        normalizedFriendUid == uid) {
+      return Stream<int>.value(0);
+    }
+    return _sharedSessions
+        .where('memberIds', arrayContains: uid)
+        .snapshots()
+        .map((snapshot) {
+          var totalSeconds = 0;
+          for (final doc in snapshot.docs) {
+            final data = doc.data();
+            final members = _readSessionMembers(data['members']);
+            if (!members.containsKey(normalizedFriendUid)) continue;
+            totalSeconds += _readSharedFocusSeconds(
+              data['sharedFocusSecondsByMember'],
+              uid,
+              normalizedFriendUid,
+            );
+          }
+          return totalSeconds;
+        });
+  }
+
   Future<void> announce({
     required FocusTask task,
     required SharedSessionActivityEvent event,
@@ -35,7 +66,21 @@ class SharedSessionActivityService {
     final uid = _uid;
     if (uid == null || uid.isEmpty) return;
 
-    final activeDocs = await _fetchVisibleSessionDocsForUid(uid);
+    final sharedSessionId = task.sharedSessionId;
+    final sharedSessionSnapshot =
+        sharedSessionId == null || sharedSessionId.isEmpty
+        ? null
+        : await _sharedSessions.doc(sharedSessionId).get();
+    final snapshot = await _invites
+        .where('participantIds', arrayContains: uid)
+        .get();
+    final activeDocs = <DocumentSnapshot<Map<String, dynamic>>>[
+      ...snapshot.docs.where((doc) {
+        final data = doc.data();
+        final status = data['status'] as String?;
+        return status != 'rejected' && status != 'canceled';
+      }),
+    ];
     final matchingSessionKeys = <String>{};
     for (final doc in activeDocs) {
       final data = doc.data();
@@ -76,26 +121,32 @@ class SharedSessionActivityService {
         matchingDocs.add(inviteSnapshot);
       }
     }
-    if (matchingDocs.isEmpty) return;
+    final hasSharedSession =
+        sharedSessionSnapshot != null && sharedSessionSnapshot.exists;
+    if (matchingDocs.isEmpty && !hasSharedSession) return;
 
-    final allParticipantIds = _readAllParticipantIds(matchingDocs);
-    final writableMatchingDocs = matchingDocs.where((doc) {
-      return _readStringList(doc.data()?['participantIds']).contains(uid);
-    });
+    if (hasSharedSession) {
+      await _applySharedSessionActivity(
+        sharedSessionSnapshot.reference,
+        uid: uid,
+        event: event,
+      );
+    }
     final batch = FirebaseFirestore.instance.batch();
-    for (final doc in writableMatchingDocs) {
+    for (final doc in matchingDocs) {
       batch.set(
         doc.reference,
         _payload(
           uid: uid,
           event: event,
           participantStatuses: doc.data()?['participantStatuses'],
-          allParticipantIds: allParticipantIds,
         ),
         SetOptions(merge: true),
       );
     }
-    await batch.commit();
+    if (matchingDocs.isNotEmpty) {
+      await batch.commit();
+    }
     await HistoryService.instance.logSharedSessionActivity(
       taskId: task.id,
       taskTitle: task.title,
@@ -104,11 +155,36 @@ class SharedSessionActivityService {
     );
   }
 
+  Future<void> _applySharedSessionActivity(
+    DocumentReference<Map<String, dynamic>> sessionRef, {
+    required String uid,
+    required SharedSessionActivityEvent event,
+  }) async {
+    await FirebaseFirestore.instance.runTransaction((transaction) async {
+      final snapshot = await transaction.get(sessionRef);
+      final data = snapshot.data();
+      if (!snapshot.exists || data == null) return;
+      final now = Timestamp.now();
+      final members = _readSessionMembers(data['members']);
+      final currentMember = members[uid] ?? const <String, dynamic>{};
+      final currentFocusStartedAt = _readTimestamp(
+        currentMember['focusStartedAt'],
+      );
+      final payload = _sharedSessionPayload(
+        data: data,
+        uid: uid,
+        event: event,
+        now: now,
+        focusStartedAt: currentFocusStartedAt,
+      );
+      transaction.set(sessionRef, payload, SetOptions(merge: true));
+    });
+  }
+
   Map<String, dynamic> _payload({
     required String uid,
     required SharedSessionActivityEvent event,
     required dynamic participantStatuses,
-    required Set<String> allParticipantIds,
   }) {
     final now = FieldValue.serverTimestamp();
     final text = switch (event) {
@@ -131,11 +207,8 @@ class SharedSessionActivityService {
       participantStatuses,
     );
     nextParticipantStatuses[uid] = _statusForEvent(event).firestoreValue;
-    final sortedParticipantIds = allParticipantIds.toList(growable: false)
-      ..sort();
     return {
       'activeParticipantUids': activeParticipantUpdate,
-      'allParticipantIds': sortedParticipantIds,
       'participantStatuses': nextParticipantStatuses,
       'lastActivityText': text,
       'lastActivityUserUid': uid,
@@ -145,68 +218,78 @@ class SharedSessionActivityService {
     };
   }
 
+  Map<String, dynamic> _sharedSessionPayload({
+    required Map<String, dynamic> data,
+    required String uid,
+    required SharedSessionActivityEvent event,
+    required Timestamp now,
+    required DateTime? focusStartedAt,
+  }) {
+    final payload = _payload(
+      uid: uid,
+      event: event,
+      participantStatuses: const <String, String>{},
+    );
+    final status = _statusForEvent(event).firestoreValue;
+    final focusStartedAtUpdate = event == SharedSessionActivityEvent.started
+        ? (focusStartedAt == null ? now : Timestamp.fromDate(focusStartedAt))
+        : null;
+    return <String, dynamic>{
+      ...payload,
+      'activeMemberIds': payload['activeParticipantUids'],
+      ..._sharedFocusOverlapPayload(
+        data: data,
+        uid: uid,
+        event: event,
+        now: now,
+        focusStartedAt: focusStartedAt,
+      ),
+      'members': {
+        uid: {
+          'uid': uid,
+          'status': status,
+          'focusStartedAt': focusStartedAtUpdate,
+          'updatedAt': FieldValue.serverTimestamp(),
+        },
+      },
+    };
+  }
+
+  Map<String, dynamic> _sharedFocusOverlapPayload({
+    required Map<String, dynamic> data,
+    required String uid,
+    required SharedSessionActivityEvent event,
+    required Timestamp now,
+    required DateTime? focusStartedAt,
+  }) {
+    if (event == SharedSessionActivityEvent.started || focusStartedAt == null) {
+      return const <String, dynamic>{};
+    }
+    final nowDate = now.toDate();
+    final members = _readSessionMembers(data['members']);
+    final incrementsByMember = <String, Map<String, dynamic>>{};
+    for (final entry in members.entries) {
+      final otherUid = entry.key.trim();
+      if (otherUid.isEmpty || otherUid == uid) continue;
+      final otherStartedAt = _readTimestamp(entry.value['focusStartedAt']);
+      if (otherStartedAt == null) continue;
+      final overlapStart = focusStartedAt.isAfter(otherStartedAt)
+          ? focusStartedAt
+          : otherStartedAt;
+      final seconds = nowDate.difference(overlapStart).inSeconds;
+      if (seconds <= 0) continue;
+      final safeSeconds = seconds.clamp(0, 24 * 60 * 60);
+      incrementsByMember.putIfAbsent(uid, () => <String, dynamic>{})[otherUid] =
+          FieldValue.increment(safeSeconds);
+      incrementsByMember.putIfAbsent(otherUid, () => <String, dynamic>{})[uid] =
+          FieldValue.increment(safeSeconds);
+    }
+    if (incrementsByMember.isEmpty) return const <String, dynamic>{};
+    return <String, dynamic>{'sharedFocusSecondsByMember': incrementsByMember};
+  }
+
   String _sessionKey(String senderUid, String ownerTaskId) {
     return '${senderUid.trim()}::${ownerTaskId.trim()}';
-  }
-
-  Future<List<DocumentSnapshot<Map<String, dynamic>>>>
-  _fetchVisibleSessionDocsForUid(String uid) async {
-    final docsById = <String, DocumentSnapshot<Map<String, dynamic>>>{};
-    final participantSnapshot = await _invites
-        .where('participantIds', arrayContains: uid)
-        .get();
-    for (final doc in participantSnapshot.docs) {
-      docsById[doc.id] = doc;
-    }
-
-    try {
-      final sessionSnapshot = await _invites
-          .where('allParticipantIds', arrayContains: uid)
-          .get();
-      for (final doc in sessionSnapshot.docs) {
-        docsById[doc.id] = doc;
-      }
-    } on FirebaseException catch (error) {
-      if (error.code != 'permission-denied') rethrow;
-    }
-
-    return docsById.values
-        .where((doc) {
-          final data = doc.data();
-          final status = data?['status'] as String?;
-          return status != 'rejected' && status != 'canceled';
-        })
-        .toList(growable: false);
-  }
-
-  Set<String> _readAllParticipantIds(
-    Iterable<DocumentSnapshot<Map<String, dynamic>>> docs,
-  ) {
-    final participantIds = <String>{};
-    for (final doc in docs) {
-      final data = doc.data();
-      if (data == null) continue;
-      _addParticipantId(
-        participantIds,
-        (data['senderUid'] as String?)?.trim() ?? '',
-      );
-      _addParticipantId(
-        participantIds,
-        (data['receiverUid'] as String?)?.trim() ?? '',
-      );
-      for (final uid in _readStringList(data['participantIds'])) {
-        _addParticipantId(participantIds, uid);
-      }
-      for (final uid in _readStringList(data['allParticipantIds'])) {
-        _addParticipantId(participantIds, uid);
-      }
-    }
-    return participantIds;
-  }
-
-  void _addParticipantId(Set<String> participantIds, String uid) {
-    final normalizedUid = uid.trim();
-    if (normalizedUid.isNotEmpty) participantIds.add(normalizedUid);
   }
 
   SharedSessionParticipantStatus _statusForEvent(
@@ -239,12 +322,35 @@ class SharedSessionActivityService {
     return statuses;
   }
 
-  List<String> _readStringList(dynamic value) {
-    return (value as List<dynamic>?)
-            ?.whereType<String>()
-            .map((uid) => uid.trim())
-            .where((uid) => uid.isNotEmpty)
-            .toList(growable: false) ??
-        const <String>[];
+  Map<String, Map<String, dynamic>> _readSessionMembers(dynamic value) {
+    if (value is! Map) return const <String, Map<String, dynamic>>{};
+    final members = <String, Map<String, dynamic>>{};
+    for (final entry in value.entries) {
+      final uid = entry.key is String ? (entry.key as String).trim() : '';
+      final member = entry.value;
+      if (uid.isEmpty || member is! Map) continue;
+      members[uid] = Map<String, dynamic>.from(member);
+    }
+    return members;
+  }
+
+  DateTime? _readTimestamp(dynamic value) {
+    if (value is Timestamp) return value.toDate();
+    return null;
+  }
+
+  int _readSharedFocusSeconds(dynamic value, String uid, String friendUid) {
+    if (value is! Map) return 0;
+    final currentMap = value[uid];
+    if (currentMap is Map) {
+      final seconds = currentMap[friendUid];
+      if (seconds is num) return seconds.toInt().clamp(0, 1 << 31);
+    }
+    final friendMap = value[friendUid];
+    if (friendMap is Map) {
+      final seconds = friendMap[uid];
+      if (seconds is num) return seconds.toInt().clamp(0, 1 << 31);
+    }
+    return 0;
   }
 }

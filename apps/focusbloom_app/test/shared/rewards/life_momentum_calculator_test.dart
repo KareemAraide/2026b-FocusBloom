@@ -75,6 +75,28 @@ void main() {
       expect(result.lifeDelta, 0);
     });
 
+    test('same inputs always produce the same reward result', () {
+      final solo = calculator.calculate(
+        mode: TimerRewardMode.stoppedOpen,
+        totalSeconds: 30 * 60,
+        elapsedSeconds: 4 * 60,
+        lifeBefore: AppLifeStore.defaultLife,
+      );
+      final sharedSession = calculator.calculate(
+        mode: TimerRewardMode.stoppedOpen,
+        totalSeconds: 30 * 60,
+        elapsedSeconds: 4 * 60,
+        lifeBefore: AppLifeStore.defaultLife,
+      );
+
+      expect(sharedSession.goldDelta, solo.goldDelta);
+      expect(sharedSession.lifeDelta, solo.lifeDelta);
+      expect(sharedSession.earnMultiplier, solo.earnMultiplier);
+      expect(sharedSession.lossMultiplier, solo.lossMultiplier);
+      expect(sharedSession.elapsedFraction, solo.elapsedFraction);
+      expect(sharedSession.remainingFraction, solo.remainingFraction);
+    });
+
     test('result life after is bounded', () {
       final result = calculator.calculate(
         mode: TimerRewardMode.stoppedOpen,

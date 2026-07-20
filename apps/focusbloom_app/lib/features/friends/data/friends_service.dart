@@ -3,7 +3,10 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
+import '../../../shared/avatar/avatar_asset_catalog.dart';
 import '../../../shared/data/cached_realtime_stream.dart';
+import '../../../shared/state/app_settings_store.dart';
+import 'friend_profile_service.dart';
 import '../models/friend_models.dart';
 
 class FriendActionException implements Exception {
@@ -43,6 +46,12 @@ class FriendsService {
     return name == null || name.isEmpty ? null : name;
   }
 
+  String get _selectedSkinPackageId {
+    return AvatarAssetCatalog.normalizedSkinPackageId(
+      AppSettingsStore.instance.settings.selectedSkinPackageId,
+    );
+  }
+
   String _requestIdFor(String firstUid, String secondUid) {
     final ids = <String>[firstUid, secondUid]..sort();
     return '${ids.first}_between_${ids.last}';
@@ -53,15 +62,23 @@ class FriendsService {
     final email = _email;
     if (uid == null || uid.isEmpty || email == null || email.isEmpty) return;
     final displayName = _displayName;
+    final userSnapshot = await _users.doc(uid).get();
+    final userData = userSnapshot.data();
+    final firstName = _readProfileText(userData?['firstName']);
+    final lastName = _readProfileText(userData?['lastName']);
     final publicProfile = {
       'uid': uid,
       'email': email,
       'emailLower': normalizeFriendEmail(email),
+      'firstName': ?firstName,
+      'lastName': ?lastName,
       'displayName': ?displayName,
+      'selectedSkinPackageId': _selectedSkinPackageId,
       'updatedAt': FieldValue.serverTimestamp(),
     };
     await _users.doc(uid).set(publicProfile, SetOptions(merge: true));
     await _publicProfiles.doc(uid).set(publicProfile, SetOptions(merge: true));
+    await FriendProfileService.instance.syncCurrentUserProfile();
   }
 
   Stream<List<FriendListItem>> watchFriends() {
@@ -157,18 +174,43 @@ class FriendsService {
   }
 
   Stream<List<FriendRequestItem>> _watchPendingRequestsForUid(String uid) {
-    return _requests
-        .where('participantIds', arrayContains: uid)
-        .snapshots()
-        .map((snapshot) {
-          final requests = snapshot.docs
-              .where((doc) => doc.data()['status'] == 'pending')
-              .map(
-                (doc) => FriendRequestItem.fromDoc(doc: doc, currentUid: uid),
-              )
-              .toList(growable: false);
-          return requests..sort((a, b) => b.createdAt.compareTo(a.createdAt));
-        });
+    return _users.doc(uid).collection('friends').snapshots().map((snapshot) {
+      final requests = snapshot.docs
+          .map((doc) => _pendingRequestFromFriendDoc(doc, currentUid: uid))
+          .whereType<FriendRequestItem>()
+          .toList(growable: false);
+      return requests..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    });
+  }
+
+  FriendRequestItem? _pendingRequestFromFriendDoc(
+    QueryDocumentSnapshot<Map<String, dynamic>> doc, {
+    required String currentUid,
+  }) {
+    final data = doc.data();
+    final status = data['status'];
+    final direction = switch (status) {
+      'incoming' => FriendRequestDirection.incoming,
+      'requested' => FriendRequestDirection.outgoing,
+      _ => null,
+    };
+    if (direction == null) return null;
+    final otherUid = ((data['uid'] as String?)?.trim().isNotEmpty == true)
+        ? (data['uid'] as String).trim()
+        : doc.id;
+    final email = (data['email'] as String?)?.trim();
+    final displayName = (data['displayName'] as String?)?.trim();
+    final updatedAt = data['updatedAt'];
+    return FriendRequestItem(
+      id: _requestIdFor(currentUid, otherUid),
+      direction: direction,
+      otherUid: otherUid,
+      otherEmail: email == null || email.isEmpty ? 'FocusBloom user' : email,
+      otherDisplayName: displayName == null || displayName.isEmpty
+          ? null
+          : displayName,
+      createdAt: updatedAt is Timestamp ? updatedAt.toDate() : DateTime.now(),
+    );
   }
 
   Stream<int> watchIncomingFriendRequestCount() {
@@ -262,10 +304,13 @@ class FriendsService {
         'senderUid': currentUid,
         'senderEmail': currentEmail,
         'senderDisplayName': ?currentDisplayName,
+        'senderSkinPackageId': _selectedSkinPackageId,
         'receiverUid': target.uid,
         'receiverEmail': targetEmail,
         if (target.displayName?.trim().isNotEmpty == true)
           'receiverDisplayName': target.displayName!.trim(),
+        if (target.skinPackageId?.trim().isNotEmpty == true)
+          'receiverSkinPackageId': target.skinPackageId!.trim(),
         'participantIds': <String>[currentUid, target.uid],
         'status': 'pending',
         'createdAt': FieldValue.serverTimestamp(),
@@ -277,6 +322,8 @@ class FriendsService {
         'emailLower': normalizeFriendEmail(targetEmail),
         if (target.displayName?.trim().isNotEmpty == true)
           'displayName': target.displayName!.trim(),
+        if (target.skinPackageId?.trim().isNotEmpty == true)
+          'selectedSkinPackageId': target.skinPackageId!.trim(),
         'status': 'requested',
         'updatedAt': FieldValue.serverTimestamp(),
       }, SetOptions(merge: true));
@@ -285,6 +332,7 @@ class FriendsService {
         'email': currentEmail,
         'emailLower': normalizeFriendEmail(currentEmail),
         'displayName': ?currentDisplayName,
+        'selectedSkinPackageId': _selectedSkinPackageId,
         'status': 'incoming',
         'updatedAt': FieldValue.serverTimestamp(),
       }, SetOptions(merge: true));
@@ -310,6 +358,8 @@ class FriendsService {
       final senderEmail =
           (data['senderEmail'] as String?)?.trim() ?? 'FocusBloom user';
       final senderDisplayName = (data['senderDisplayName'] as String?)?.trim();
+      final senderSkinPackageId = (data['senderSkinPackageId'] as String?)
+          ?.trim();
       final receiverEmail =
           (data['receiverEmail'] as String?)?.trim().isNotEmpty == true
           ? (data['receiverEmail'] as String).trim()
@@ -318,6 +368,12 @@ class FriendsService {
           (data['receiverDisplayName'] as String?)?.trim().isNotEmpty == true
           ? (data['receiverDisplayName'] as String).trim()
           : _displayName;
+      final receiverSkinPackageId = (data['receiverSkinPackageId'] as String?)
+          ?.trim();
+      final currentSkinPackageId =
+          receiverSkinPackageId == null || receiverSkinPackageId.isEmpty
+          ? _selectedSkinPackageId
+          : receiverSkinPackageId;
       transaction.set(
         _users.doc(currentUid).collection('friends').doc(senderUid),
         {
@@ -326,6 +382,8 @@ class FriendsService {
           'emailLower': normalizeFriendEmail(senderEmail),
           if (senderDisplayName != null && senderDisplayName.isNotEmpty)
             'displayName': senderDisplayName,
+          if (senderSkinPackageId != null && senderSkinPackageId.isNotEmpty)
+            'selectedSkinPackageId': senderSkinPackageId,
           'status': 'confirmed',
           'sinceAt': FieldValue.serverTimestamp(),
           'updatedAt': FieldValue.serverTimestamp(),
@@ -340,6 +398,8 @@ class FriendsService {
           'emailLower': normalizeFriendEmail(receiverEmail),
           if (receiverDisplayName != null && receiverDisplayName.isNotEmpty)
             'displayName': receiverDisplayName,
+          if (currentSkinPackageId.isNotEmpty)
+            'selectedSkinPackageId': currentSkinPackageId,
           'status': 'confirmed',
           'sinceAt': FieldValue.serverTimestamp(),
           'updatedAt': FieldValue.serverTimestamp(),
@@ -429,6 +489,11 @@ class FriendsService {
     return email;
   }
 
+  String? _readProfileText(dynamic value) {
+    final text = value is String ? value.trim() : '';
+    return text.isEmpty ? null : text;
+  }
+
   Future<FriendRelationshipStatus> _relationshipStatus({
     required String currentUid,
     required String otherUid,
@@ -467,15 +532,20 @@ class FriendsService {
     final isSender = senderUid == currentUid;
     final otherUid = isSender ? receiverUid : senderUid;
     if (otherUid.isEmpty) return null;
+
     final otherEmail = isSender
         ? (data['receiverEmail'] as String?)?.trim()
         : (data['senderEmail'] as String?)?.trim();
     final otherDisplayName = isSender
         ? (data['receiverDisplayName'] as String?)?.trim()
         : (data['senderDisplayName'] as String?)?.trim();
+    final otherSkinPackageId = isSender
+        ? (data['receiverSkinPackageId'] as String?)?.trim()
+        : (data['senderSkinPackageId'] as String?)?.trim();
     final acceptedAt = (data['acceptedAt'] as Timestamp?)?.toDate();
     final updatedAt = (data['updatedAt'] as Timestamp?)?.toDate();
     final createdAt = (data['createdAt'] as Timestamp?)?.toDate();
+
     return FriendListItem(
       uid: otherUid,
       email: otherEmail == null || otherEmail.isEmpty
@@ -484,6 +554,9 @@ class FriendsService {
       displayName: otherDisplayName == null || otherDisplayName.isEmpty
           ? null
           : otherDisplayName,
+      skinPackageId: otherSkinPackageId == null || otherSkinPackageId.isEmpty
+          ? null
+          : otherSkinPackageId,
       sinceAt: acceptedAt ?? updatedAt ?? createdAt ?? DateTime.now(),
     );
   }

@@ -17,6 +17,7 @@ import '../../../shared/state/app_settings_store.dart';
 import '../../../shared/state/avatar_state_store.dart';
 import '../../../shared/state/focus_mode_store.dart';
 import '../../shared_sessions/data/shared_session_invite_service.dart';
+import '../../shared_sessions/models/shared_session_lobby_request.dart';
 
 class DayTaskListScreen extends StatefulWidget {
   const DayTaskListScreen({
@@ -161,54 +162,58 @@ class _DayTaskListScreenState extends State<DayTaskListScreen> with RouteAware {
   }
 
   Future<FocusTask?> _openEdit(FocusTask task) async {
+    final latestTask = await TaskService.instance.getTaskById(task.id) ?? task;
     var inviteSelection = const SharedSessionInviteSelection(
       friendUids: <String>[],
+      pendingFriendUids: <String>[],
+      partners: <TaskDraftSharedPartner>[],
       inviteeCanEdit: false,
     );
     try {
       inviteSelection = await SharedSessionInviteService.instance
-          .getOutgoingInviteSelectionForTask(task.id);
+          .getOutgoingInviteSelectionForTask(
+            latestTask.id,
+            sharedSessionId: latestTask.sharedSessionId,
+            sharedSessionInviteId: latestTask.sharedSessionInviteId,
+            sharedSessionOwnerUid: latestTask.sharedSessionOwnerUid,
+            sharedSessionOriginalTaskId: latestTask.sharedSessionOriginalTaskId,
+          );
     } catch (_) {
       inviteSelection = const SharedSessionInviteSelection(
         friendUids: <String>[],
+        pendingFriendUids: <String>[],
+        partners: <TaskDraftSharedPartner>[],
         inviteeCanEdit: false,
       );
     }
     if (!mounted) return null;
     await showTaskEditorScreen(
       context: context,
-      initialStartAt: task.startAt,
+      initialStartAt: latestTask.startAt,
       allowFriendSharing: true,
-      canEdit: task.canEditDetails,
+      canEdit: latestTask.canEditDetails,
+      canResendSharedPartners: latestTask.sharedSessionInviteId == null,
       initialDraft: TaskDraft(
-        title: task.title,
-        description: task.description,
-        startAt: task.startAt,
-        endAt: task.endAt,
-        workTimeSeconds: task.workTimeSeconds,
-        categoryId: task.categoryId,
-        deadlineAt: task.deadlineAt,
+        title: latestTask.title,
+        description: latestTask.description,
+        startAt: latestTask.startAt,
+        endAt: latestTask.endAt,
+        workTimeSeconds: latestTask.workTimeSeconds,
+        categoryId: latestTask.categoryId,
+        deadlineAt: latestTask.deadlineAt,
         sharedFriendUids: inviteSelection.friendUids,
-        sharedPartnerPreviews: inviteSelection.partnerPreviews,
+        pendingSharedFriendUids: inviteSelection.pendingFriendUids,
+        sharedPartners: inviteSelection.partners,
         sharedSessionInviteeCanEdit: inviteSelection.inviteeCanEdit,
       ),
-      onStartFocus: task.completed
+      onStartFocus: latestTask.completed
           ? null
           : () {
-              Navigator.of(context).pushNamed(
-                AppRoutes.timer,
-                arguments: TimerLaunchRequest(
-                  taskId: task.id,
-                  taskTitle: task.title,
-                  totalSeconds: task.workTimeSeconds,
-                  startImmediately: true,
-                  focusModeEnabled: FocusModeStore.instance.enabled,
-                ),
-              );
+              _openFocusForTask(latestTask);
             },
       onDelete: () async {
         try {
-          await TaskService.instance.deleteTask(task.id);
+          await TaskService.instance.deleteTask(latestTask.id);
           if (!mounted) return true;
           _showMessage('Task deleted.');
           return true;
@@ -219,8 +224,17 @@ class _DayTaskListScreenState extends State<DayTaskListScreen> with RouteAware {
         }
       },
       onSave: (draft) async {
+        final hasStagedResends = draft.sharedPartners.any(
+          (partner) => partner.status == 'willResend',
+        );
+        final hasStagedRemovals = draft.sharedPartners.any(
+          (partner) => partner.status == 'willRemove',
+        );
         try {
-          await TaskService.instance.updateTask(taskId: task.id, draft: draft);
+          await TaskService.instance.updateTask(
+            taskId: latestTask.id,
+            draft: draft,
+          );
         } catch (_) {
           if (mounted) _showMessage('Could not update task.');
           return false;
@@ -228,7 +242,7 @@ class _DayTaskListScreenState extends State<DayTaskListScreen> with RouteAware {
 
         try {
           await SharedSessionInviteService.instance.syncInvitesForTask(
-            taskId: task.id,
+            taskId: latestTask.id,
             draft: draft,
             friendUids: draft.sharedFriendUids,
           );
@@ -236,19 +250,46 @@ class _DayTaskListScreenState extends State<DayTaskListScreen> with RouteAware {
           debugPrint('Shared session invite sync failed: $error');
           debugPrintStack(stackTrace: stackTrace);
           if (mounted) {
-            final message = error is SharedSessionInviteException
-                ? 'Task updated, but ${error.message}'
-                : 'Task updated, but shared friends could not be changed.';
-            _showMessage(message);
+            _showMessage(
+              'Task updated, but shared friends could not be changed.',
+            );
           }
           return true;
         }
 
-        if (mounted) _showMessage('Task updated.');
+        if (mounted) {
+          _showMessage(
+            hasStagedRemovals
+                ? 'Task updated and shared partner removed.'
+                : hasStagedResends
+                ? 'Task updated and shared invite resent.'
+                : 'Task updated.',
+          );
+        }
         return true;
       },
     );
-    return TaskService.instance.getTaskById(task.id);
+    return TaskService.instance.getTaskById(latestTask.id);
+  }
+
+  void _openFocusForTask(FocusTask task) {
+    if (task.isSharedSessionTask) {
+      Navigator.of(context).pushNamed(
+        AppRoutes.sharedSessionLobby,
+        arguments: SharedSessionLobbyRequest(taskId: task.id),
+      );
+      return;
+    }
+    Navigator.of(context).pushNamed(
+      AppRoutes.timer,
+      arguments: TimerLaunchRequest(
+        taskId: task.id,
+        taskTitle: task.title,
+        totalSeconds: task.workTimeSeconds,
+        startImmediately: true,
+        focusModeEnabled: FocusModeStore.instance.enabled,
+      ),
+    );
   }
 
   Future<void> _toggleComplete(FocusTask task, bool value) async {

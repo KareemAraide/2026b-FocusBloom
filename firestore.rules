@@ -34,6 +34,12 @@ service cloud.firestore {
         );
     }
 
+    function isSharedSessionMember(data) {
+      return signedIn() &&
+        data.memberIds is list &&
+        uid() in data.memberIds;
+    }
+
     function validParticipantPair(data) {
       return data.participantIds is list &&
         data.senderUid in data.participantIds &&
@@ -159,6 +165,19 @@ service cloud.firestore {
         );
     }
 
+    function isConfirmedFriend(userId) {
+      return signedIn() && (
+        (
+          exists(/databases/$(database)/documents/users/$(userId)/friends/$(uid())) &&
+          get(/databases/$(database)/documents/users/$(userId)/friends/$(uid())).data.status == 'confirmed'
+        ) ||
+        (
+          exists(/databases/$(database)/documents/users/$(uid())/friends/$(userId)) &&
+          get(/databases/$(database)/documents/users/$(uid())/friends/$(userId)).data.status == 'confirmed'
+        )
+      );
+    }
+
     match /publicUserProfiles/{profileId} {
       allow get, list: if signedIn();
       allow create, update: if publicProfileBelongsToCaller(profileId);
@@ -166,7 +185,7 @@ service cloud.firestore {
     }
 
     match /users/{userId} {
-      allow get, list: if signedIn();
+      allow get, list: if isOwner(userId);
       allow create, update, delete: if isOwner(userId);
 
       match /tasks/{taskId} {
@@ -183,6 +202,11 @@ service cloud.firestore {
 
       match /settings/{settingsId} {
         allow read, create, update, delete: if isOwner(userId);
+      }
+
+      match /friendProfile/{profileId} {
+        allow read: if isOwner(userId) || isConfirmedFriend(userId);
+        allow create, update, delete: if isOwner(userId);
       }
 
       match /avatars/{avatarId} {
@@ -255,6 +279,22 @@ service cloud.firestore {
         );
 
       allow delete: if isParticipant(resource.data);
+    }
+
+    match /sharedSessions/{sessionId} {
+      allow get, list: if isSharedSessionMember(resource.data);
+
+      allow create: if signedIn() &&
+        request.resource.data.ownerUid == uid() &&
+        request.resource.data.memberIds is list &&
+        uid() in request.resource.data.memberIds;
+
+      allow update: if isSharedSessionMember(resource.data) &&
+        isSharedSessionMember(request.resource.data) &&
+        request.resource.data.ownerUid == resource.data.ownerUid &&
+        request.resource.data.ownerTaskId == resource.data.ownerTaskId;
+
+      allow delete: if signedIn() && resource.data.ownerUid == uid();
     }
 
     match /{document=**} {

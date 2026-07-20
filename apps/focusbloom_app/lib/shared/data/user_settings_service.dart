@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart';
 
+import '../../features/friends/data/friend_profile_service.dart';
 import '../models/app_settings.dart';
 import '../models/history_event.dart';
 import '../state/app_connectivity_store.dart';
@@ -45,6 +47,7 @@ class UserSettingsService {
         final loaded = AppSettings.fromFirestoreMap(snapshot.data());
         AppSettingsStore.instance.setSettings(loaded);
       }
+      await _syncCurrentUserProfileBestEffort();
       startSync(uid);
     } catch (_) {
       if (AppConnectivityStore.instance.isOnline) {
@@ -92,6 +95,7 @@ class UserSettingsService {
       ...settings.toFirestoreMap(),
       'updatedAt': FieldValue.serverTimestamp(),
     }, SetOptions(merge: true));
+    await _syncCurrentUserProfileBestEffort();
 
     if (changedFields.isEmpty) return;
     if (isReset) {
@@ -115,6 +119,15 @@ class UserSettingsService {
       throw StateError('No email found for current account.');
     }
     await FirebaseAuth.instance.sendPasswordResetEmail(email: email);
+  }
+
+  Future<void> _syncCurrentUserProfileBestEffort() async {
+    try {
+      await FriendProfileService.instance.syncCurrentUserProfile();
+    } catch (error, stackTrace) {
+      debugPrint('Current user profile sync failed: $error');
+      debugPrintStack(stackTrace: stackTrace);
+    }
   }
 
   Future<void> logAvatarMockTap() async {
@@ -185,6 +198,14 @@ class UserSettingsService {
         before.defaultHomeFeedCustomUpcomingDays !=
             after.defaultHomeFeedCustomUpcomingDays) {
       changes.add('home feed defaults');
+    }
+    if (before.selectedSkinPackageId != after.selectedSkinPackageId) {
+      changes.add('avatar skin');
+    }
+    if (before.showLifeToFriends != after.showLifeToFriends ||
+        before.showGoldToFriends != after.showGoldToFriends ||
+        before.showOwnedSkinsToFriends != after.showOwnedSkinsToFriends) {
+      changes.add('privacy');
     }
     return changes;
   }

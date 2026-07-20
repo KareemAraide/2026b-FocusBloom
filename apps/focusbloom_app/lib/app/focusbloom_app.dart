@@ -8,13 +8,18 @@ import '../features/auth/presentation/login_screen.dart';
 import '../features/auth/presentation/sign_up_screen.dart';
 import '../features/ai_planner/presentation/ai_planner_chat_screen.dart';
 import '../features/calendar/presentation/calendar_screen.dart';
+import '../features/friends/data/friend_profile_service.dart';
 import '../features/friends/presentation/friends_screen.dart';
+import '../features/friends/presentation/friend_detail_screen.dart';
+import '../features/friends/models/friend_models.dart';
 import '../features/history/presentation/history_screen.dart';
 import '../features/home/presentation/home_screen.dart';
 import '../features/notifications/presentation/notifications_screen.dart';
 import '../features/profile/presentation/profile_screen.dart';
 import '../features/settings/presentation/user_settings_screen.dart';
 import '../features/shop/presentation/shop_screen.dart';
+import '../features/shared_sessions/models/shared_session_lobby_request.dart';
+import '../features/shared_sessions/presentation/shared_session_lobby_screen.dart';
 import '../features/timer/presentation/timer_screen.dart';
 import '../shared/avatar/avatar_asset_preloader.dart';
 import '../shared/data/focus_timer_session_store.dart';
@@ -25,6 +30,7 @@ import '../shared/models/app_settings.dart';
 import '../shared/models/timer_launch_request.dart';
 import '../shared/navigation/app_route_observer.dart';
 import '../shared/navigation/app_routes.dart';
+import '../shared/navigation/main_navigation_shell.dart';
 import '../shared/platform/focus_mode_platform_service.dart';
 import '../shared/state/app_connectivity_store.dart';
 import '../shared/state/app_gold_store.dart';
@@ -45,6 +51,9 @@ class FocusBloomApp extends StatelessWidget {
     this.clearSettingsLocal,
     this.stopGoldSync,
     this.stopSettingsSync,
+    this.startProfileSync,
+    this.stopProfileSync,
+    this.syncCurrentUserProfile,
     this.startTaskNotificationsForUser,
     this.stopTaskNotifications,
     this.applyFocusDefaults,
@@ -63,6 +72,9 @@ class FocusBloomApp extends StatelessWidget {
   final void Function()? clearSettingsLocal;
   final void Function()? stopGoldSync;
   final void Function()? stopSettingsSync;
+  final void Function()? startProfileSync;
+  final void Function()? stopProfileSync;
+  final Future<void> Function()? syncCurrentUserProfile;
   final Future<void> Function(String? uid)? startTaskNotificationsForUser;
   final Future<void> Function()? stopTaskNotifications;
   final Future<void> Function()? applyFocusDefaults;
@@ -83,8 +95,20 @@ class FocusBloomApp extends StatelessWidget {
         builder = (_) => const HistoryScreen();
       case AppRoutes.friends:
         builder = (_) => const FriendsScreen();
+      case AppRoutes.friendDetail:
+        final friend = routeSettings.arguments is FriendListItem
+            ? routeSettings.arguments as FriendListItem
+            : null;
+        if (friend == null) return null;
+        builder = (_) => FriendDetailScreen(friend: friend);
       case AppRoutes.notifications:
         builder = (_) => const NotificationsScreen();
+      case AppRoutes.sharedSessionLobby:
+        final request = routeSettings.arguments is SharedSessionLobbyRequest
+            ? routeSettings.arguments as SharedSessionLobbyRequest
+            : null;
+        if (request == null) return null;
+        builder = (_) => SharedSessionLobbyScreen(request: request);
       case AppRoutes.profile:
         builder = (_) => const ProfileScreen();
       case AppRoutes.settings:
@@ -132,7 +156,7 @@ class FocusBloomApp extends StatelessWidget {
           home: AuthSessionGate(
             authStateChanges:
                 authStateChanges ?? FirebaseAuth.instance.authStateChanges(),
-            signedInHome: signedInHome ?? const HomeScreen(),
+            signedInHome: signedInHome ?? const MainNavigationShell(),
             currentUserGetter:
                 currentUserGetter ?? (() => FirebaseAuth.instance.currentUser),
             sessionValidator: sessionValidator,
@@ -150,6 +174,15 @@ class FocusBloomApp extends StatelessWidget {
             stopGoldSync: stopGoldSync ?? UserGoldService.instance.stopGoldSync,
             stopSettingsSync:
                 stopSettingsSync ?? UserSettingsService.instance.stopSync,
+            startProfileSync:
+                startProfileSync ??
+                FriendProfileService.instance.startCurrentUserProfileSync,
+            stopProfileSync:
+                stopProfileSync ??
+                FriendProfileService.instance.stopCurrentUserProfileSync,
+            syncCurrentUserProfile:
+                syncCurrentUserProfile ??
+                FriendProfileService.instance.syncCurrentUserProfile,
             startTaskNotificationsForUser:
                 startTaskNotificationsForUser ??
                 TaskNotificationService.instance.ensureAndStartForUser,
@@ -183,6 +216,9 @@ class AuthSessionGate extends StatefulWidget {
     required this.clearSettingsLocal,
     required this.stopGoldSync,
     required this.stopSettingsSync,
+    required this.startProfileSync,
+    required this.stopProfileSync,
+    required this.syncCurrentUserProfile,
     required this.startTaskNotificationsForUser,
     required this.stopTaskNotifications,
     required this.applyFocusDefaults,
@@ -201,6 +237,9 @@ class AuthSessionGate extends StatefulWidget {
   final void Function() clearSettingsLocal;
   final void Function() stopGoldSync;
   final void Function() stopSettingsSync;
+  final void Function() startProfileSync;
+  final void Function() stopProfileSync;
+  final Future<void> Function() syncCurrentUserProfile;
   final Future<void> Function(String? uid) startTaskNotificationsForUser;
   final Future<void> Function() stopTaskNotifications;
   final Future<void> Function() applyFocusDefaults;
@@ -293,6 +332,8 @@ class _AuthSessionGateState extends State<AuthSessionGate> {
   Future<void> _prepareSignedInUser(String uid) async {
     await widget.loadGoldForUser(uid);
     await widget.loadSettingsForUser(uid);
+    widget.startProfileSync();
+    unawaited(widget.syncCurrentUserProfile());
     if (!mounted) return;
     await widget.preloadSelectedAvatarSkinPackage(context);
     await widget.applyFocusDefaults();
@@ -300,6 +341,7 @@ class _AuthSessionGateState extends State<AuthSessionGate> {
   }
 
   void _clearLocalSignedInState() {
+    widget.stopProfileSync();
     widget.stopGoldSync();
     widget.stopSettingsSync();
     widget.clearGoldLocal();

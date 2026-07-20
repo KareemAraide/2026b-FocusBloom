@@ -28,6 +28,9 @@ void main() {
         clearSettingsLocal: () {},
         stopGoldSync: () {},
         stopSettingsSync: () {},
+        startProfileSync: () {},
+        stopProfileSync: () {},
+        syncCurrentUserProfile: () async {},
         stopTaskNotifications: () async {},
         startTaskNotificationsForUser: (_) async {},
         applyFocusDefaults: () async {},
@@ -58,6 +61,9 @@ void main() {
         clearSettingsLocal: () {},
         stopGoldSync: () {},
         stopSettingsSync: () {},
+        startProfileSync: () {},
+        stopProfileSync: () {},
+        syncCurrentUserProfile: () async {},
         stopTaskNotifications: () async {},
         startTaskNotificationsForUser: (_) async {},
         applyFocusDefaults: () async {},
@@ -70,11 +76,14 @@ void main() {
     await tester.tap(find.byKey(const Key('sign_up_button')));
     await tester.pumpAndSettle();
 
+    expect(find.byKey(const Key('signup_first_name_field')), findsOneWidget);
+    expect(find.byKey(const Key('signup_last_name_field')), findsOneWidget);
     expect(find.byKey(const Key('signup_email_field')), findsOneWidget);
     expect(find.byKey(const Key('signup_password_field')), findsOneWidget);
     expect(find.byKey(const Key('create_account_button')), findsOneWidget);
     expect(find.byKey(const Key('return_to_login_button')), findsOneWidget);
 
+    await tester.ensureVisible(find.byKey(const Key('return_to_login_button')));
     await tester.tap(find.byKey(const Key('return_to_login_button')));
     await tester.pumpAndSettle();
 
@@ -102,6 +111,9 @@ void main() {
         clearSettingsLocal: () {},
         stopGoldSync: () {},
         stopSettingsSync: () {},
+        startProfileSync: () {},
+        stopProfileSync: () {},
+        syncCurrentUserProfile: () async {},
         stopTaskNotifications: () async {},
         startTaskNotificationsForUser: (_) async {},
         applyFocusDefaults: () async {},
@@ -140,6 +152,9 @@ void main() {
         clearSettingsLocal: () {},
         stopGoldSync: () {},
         stopSettingsSync: () {},
+        startProfileSync: () {},
+        stopProfileSync: () {},
+        syncCurrentUserProfile: () async {},
         stopTaskNotifications: () async {},
         startTaskNotificationsForUser: (_) async {},
         applyFocusDefaults: () async {},
@@ -180,6 +195,9 @@ void main() {
         clearSettingsLocal: () {},
         stopGoldSync: () {},
         stopSettingsSync: () {},
+        startProfileSync: () {},
+        stopProfileSync: () {},
+        syncCurrentUserProfile: () async {},
         stopTaskNotifications: () async {},
         startTaskNotificationsForUser: (_) async {},
         applyFocusDefaults: () async {},

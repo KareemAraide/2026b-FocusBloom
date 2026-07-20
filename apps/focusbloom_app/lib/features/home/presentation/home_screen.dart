@@ -1,12 +1,12 @@
 import 'dart:async';
 
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
 import '../../../shared/data/category_service.dart';
 import '../../../shared/data/task_service.dart';
+import '../../../shared/data/user_profile_service.dart';
 import '../../../shared/models/app_settings.dart';
 import '../../../shared/models/focus_task.dart';
 import '../../../shared/models/task_category.dart';
@@ -20,6 +20,7 @@ import '../../../shared/state/app_settings_store.dart';
 import '../../../shared/state/avatar_state_store.dart';
 import '../../../shared/state/focus_mode_store.dart';
 import '../../shared_sessions/data/shared_session_invite_service.dart';
+import '../../shared_sessions/models/shared_session_lobby_request.dart';
 import '../data/daily_focus_streak_service.dart';
 import 'home_task_display.dart';
 import 'home_task_search_screen.dart';
@@ -52,6 +53,7 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
   int _visibleTaskLimit = _taskLoadBatchSize;
   int _visibleTaskCount = 0;
   bool _loadingMoreTasks = false;
+  String? _homeFirstName;
 
   @override
   void initState() {
@@ -61,6 +63,7 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
     _dailyFocusStreakStream = DailyFocusStreakService.instance
         .watchCurrentStreak();
     _loadHomeFeedDefaults();
+    unawaited(_loadHomeFirstName());
     CategoryService.instance.ensureDefaultCategory();
   }
 
@@ -104,12 +107,14 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
   void didPush() {
     _refreshHomeFeedDefaultsIfNeeded();
     _resetVisibleTaskLimit();
+    unawaited(_loadHomeFirstName());
   }
 
   @override
   void didPopNext() {
     _refreshHomeFeedDefaultsIfNeeded();
     _resetVisibleTaskLimit();
+    unawaited(_loadHomeFirstName());
   }
 
   @override
@@ -149,6 +154,22 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
       _visibleTaskLimit = nextLimit.clamp(0, _visibleTaskCount);
       _loadingMoreTasks = false;
     });
+  }
+
+  Future<void> _loadHomeFirstName() async {
+    try {
+      final name = await UserProfileService.instance.fetchCurrentUserName();
+      if (!mounted) return;
+      final firstName = name.firstName.trim();
+      setState(() {
+        _homeFirstName = firstName.isEmpty ? null : _titleCase(firstName);
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _homeFirstName = null;
+      });
+    }
   }
 
   void _showMessage(String message) {
@@ -252,10 +273,7 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
         debugPrint('Shared session invite failed: $error');
         debugPrintStack(stackTrace: stackTrace);
         if (!mounted) return;
-        final message = error is SharedSessionInviteException
-            ? 'Task created, but ${error.message}'
-            : 'Task created, but shared invite could not be sent.';
-        _showMessage(message);
+        _showMessage('Task created, but shared invite could not be sent.');
         return;
       }
     }
@@ -275,54 +293,58 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
   }
 
   Future<FocusTask?> _openEditTask(FocusTask task) async {
+    final latestTask = await TaskService.instance.getTaskById(task.id) ?? task;
     var inviteSelection = const SharedSessionInviteSelection(
       friendUids: <String>[],
+      pendingFriendUids: <String>[],
+      partners: <TaskDraftSharedPartner>[],
       inviteeCanEdit: false,
     );
     try {
       inviteSelection = await SharedSessionInviteService.instance
-          .getOutgoingInviteSelectionForTask(task.id);
+          .getOutgoingInviteSelectionForTask(
+            latestTask.id,
+            sharedSessionId: latestTask.sharedSessionId,
+            sharedSessionInviteId: latestTask.sharedSessionInviteId,
+            sharedSessionOwnerUid: latestTask.sharedSessionOwnerUid,
+            sharedSessionOriginalTaskId: latestTask.sharedSessionOriginalTaskId,
+          );
     } catch (_) {
       inviteSelection = const SharedSessionInviteSelection(
         friendUids: <String>[],
+        pendingFriendUids: <String>[],
+        partners: <TaskDraftSharedPartner>[],
         inviteeCanEdit: false,
       );
     }
     if (!mounted) return null;
     await showTaskEditorScreen(
       context: context,
-      initialStartAt: task.startAt,
+      initialStartAt: latestTask.startAt,
       allowFriendSharing: true,
-      canEdit: task.canEditDetails,
+      canEdit: latestTask.canEditDetails,
+      canResendSharedPartners: latestTask.sharedSessionInviteId == null,
       initialDraft: TaskDraft(
-        title: task.title,
-        description: task.description,
-        startAt: task.startAt,
-        endAt: task.endAt,
-        workTimeSeconds: task.workTimeSeconds,
-        categoryId: task.categoryId,
-        deadlineAt: task.deadlineAt,
+        title: latestTask.title,
+        description: latestTask.description,
+        startAt: latestTask.startAt,
+        endAt: latestTask.endAt,
+        workTimeSeconds: latestTask.workTimeSeconds,
+        categoryId: latestTask.categoryId,
+        deadlineAt: latestTask.deadlineAt,
         sharedFriendUids: inviteSelection.friendUids,
-        sharedPartnerPreviews: inviteSelection.partnerPreviews,
+        pendingSharedFriendUids: inviteSelection.pendingFriendUids,
+        sharedPartners: inviteSelection.partners,
         sharedSessionInviteeCanEdit: inviteSelection.inviteeCanEdit,
       ),
-      onStartFocus: task.completed
+      onStartFocus: latestTask.completed
           ? null
           : () {
-              Navigator.of(context).pushNamed(
-                AppRoutes.timer,
-                arguments: TimerLaunchRequest(
-                  taskId: task.id,
-                  taskTitle: task.title,
-                  totalSeconds: task.workTimeSeconds,
-                  startImmediately: true,
-                  focusModeEnabled: FocusModeStore.instance.enabled,
-                ),
-              );
+              _openFocusForTask(latestTask);
             },
       onDelete: () async {
         try {
-          await TaskService.instance.deleteTask(task.id);
+          await TaskService.instance.deleteTask(latestTask.id);
           if (!mounted) return true;
           _showMessage('Task deleted.');
           return true;
@@ -333,8 +355,17 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
         }
       },
       onSave: (draft) async {
+        final hasStagedResends = draft.sharedPartners.any(
+          (partner) => partner.status == 'willResend',
+        );
+        final hasStagedRemovals = draft.sharedPartners.any(
+          (partner) => partner.status == 'willRemove',
+        );
         try {
-          await TaskService.instance.updateTask(taskId: task.id, draft: draft);
+          await TaskService.instance.updateTask(
+            taskId: latestTask.id,
+            draft: draft,
+          );
         } catch (_) {
           if (mounted) _showMessage('Could not update task.');
           return false;
@@ -342,7 +373,7 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
 
         try {
           await SharedSessionInviteService.instance.syncInvitesForTask(
-            taskId: task.id,
+            taskId: latestTask.id,
             draft: draft,
             friendUids: draft.sharedFriendUids,
           );
@@ -357,11 +388,39 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
           return true;
         }
 
-        if (mounted) _showMessage('Task updated.');
+        if (mounted) {
+          _showMessage(
+            hasStagedRemovals
+                ? 'Task updated and shared partner removed.'
+                : hasStagedResends
+                ? 'Task updated and shared invite resent.'
+                : 'Task updated.',
+          );
+        }
         return true;
       },
     );
-    return TaskService.instance.getTaskById(task.id);
+    return TaskService.instance.getTaskById(latestTask.id);
+  }
+
+  void _openFocusForTask(FocusTask task) {
+    if (task.isSharedSessionTask) {
+      Navigator.of(context).pushNamed(
+        AppRoutes.sharedSessionLobby,
+        arguments: SharedSessionLobbyRequest(taskId: task.id),
+      );
+      return;
+    }
+    Navigator.of(context).pushNamed(
+      AppRoutes.timer,
+      arguments: TimerLaunchRequest(
+        taskId: task.id,
+        taskTitle: task.title,
+        totalSeconds: task.workTimeSeconds,
+        startImmediately: true,
+        focusModeEnabled: FocusModeStore.instance.enabled,
+      ),
+    );
   }
 
   Future<void> _toggleComplete(FocusTask task, bool value) async {
@@ -434,7 +493,7 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
                           ),
                           const SizedBox(height: 14),
                           _WelcomeSummary(
-                            name: _firstNameOrNull(),
+                            name: _homeFirstName,
                             remainingCount: activeCount,
                             totalCount: totalCount,
                             progress: progress,
@@ -485,29 +544,6 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
         ),
       ),
     );
-  }
-
-  String? _firstNameOrNull() {
-    try {
-      final user = FirebaseAuth.instance.currentUser;
-      final displayName = user?.displayName?.trim();
-      if (displayName != null && displayName.isNotEmpty) {
-        return _titleCase(displayName.split(RegExp(r'\s+')).first);
-      }
-      final email = user?.email?.trim();
-      if (email == null || email.isEmpty || !email.contains('@')) {
-        return null;
-      }
-      final local = email
-          .split('@')
-          .first
-          .replaceAll(RegExp(r'[._-]+'), ' ')
-          .trim();
-      if (local.isEmpty) return null;
-      return _titleCase(local.split(RegExp(r'\s+')).first);
-    } catch (_) {
-      return null;
-    }
   }
 
   String _titleCase(String value) {

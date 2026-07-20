@@ -16,7 +16,9 @@ class FocusTask {
     this.completedAt,
     this.createdAt,
     this.updatedAt,
+    this.sharedSessionId,
     this.sharedSessionInviteId,
+    this.sharedSessionOriginalTaskId,
     this.sharedSessionOwnerUid,
     this.sharedSessionCanEdit = true,
   });
@@ -34,12 +36,16 @@ class FocusTask {
   final DateTime? completedAt;
   final DateTime? createdAt;
   final DateTime? updatedAt;
+  final String? sharedSessionId;
   final String? sharedSessionInviteId;
+  final String? sharedSessionOriginalTaskId;
   final String? sharedSessionOwnerUid;
   final bool sharedSessionCanEdit;
 
   bool get isSharedSessionTask =>
-      sharedSessionInviteId != null || sharedSessionOwnerUid != null;
+      sharedSessionId != null ||
+      sharedSessionInviteId != null ||
+      sharedSessionOwnerUid != null;
   bool get canEditDetails => !isSharedSessionTask || sharedSessionCanEdit;
 
   FocusTask copyWith({
@@ -55,7 +61,9 @@ class FocusTask {
     DateTime? completedAt,
     DateTime? createdAt,
     DateTime? updatedAt,
+    String? sharedSessionId,
     String? sharedSessionInviteId,
+    String? sharedSessionOriginalTaskId,
     String? sharedSessionOwnerUid,
     bool? sharedSessionCanEdit,
   }) {
@@ -72,8 +80,11 @@ class FocusTask {
       completedAt: completedAt ?? this.completedAt,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
+      sharedSessionId: sharedSessionId ?? this.sharedSessionId,
       sharedSessionInviteId:
           sharedSessionInviteId ?? this.sharedSessionInviteId,
+      sharedSessionOriginalTaskId:
+          sharedSessionOriginalTaskId ?? this.sharedSessionOriginalTaskId,
       sharedSessionOwnerUid:
           sharedSessionOwnerUid ?? this.sharedSessionOwnerUid,
       sharedSessionCanEdit: sharedSessionCanEdit ?? this.sharedSessionCanEdit,
@@ -102,7 +113,9 @@ class FocusTask {
       completedAt: completedAt,
       createdAt: createdAt,
       updatedAt: updatedAt,
+      sharedSessionId: sharedSessionId,
       sharedSessionInviteId: sharedSessionInviteId,
+      sharedSessionOriginalTaskId: sharedSessionOriginalTaskId,
       sharedSessionOwnerUid: sharedSessionOwnerUid,
       sharedSessionCanEdit: canEdit,
     );
@@ -141,10 +154,21 @@ class FocusTask {
       completedAt: _readTimestamp(data['completedAt']),
       createdAt: _readTimestamp(data['createdAt']),
       updatedAt: _readTimestamp(data['updatedAt']),
+      sharedSessionId:
+          ((data['sharedSessionId'] as String?)?.trim().isNotEmpty ?? false)
+          ? (data['sharedSessionId'] as String).trim()
+          : null,
       sharedSessionInviteId:
           ((data['sharedSessionInviteId'] as String?)?.trim().isNotEmpty ??
               false)
           ? (data['sharedSessionInviteId'] as String).trim()
+          : null,
+      sharedSessionOriginalTaskId:
+          ((data['sharedSessionOriginalTaskId'] as String?)
+                  ?.trim()
+                  .isNotEmpty ??
+              false)
+          ? (data['sharedSessionOriginalTaskId'] as String).trim()
           : null,
       sharedSessionOwnerUid:
           ((data['sharedSessionOwnerUid'] as String?)?.trim().isNotEmpty ??
@@ -173,7 +197,8 @@ class TaskDraft {
     required this.categoryId,
     this.deadlineAt,
     this.sharedFriendUids = const <String>[],
-    this.sharedPartnerPreviews = const <TaskSharedPartner>[],
+    this.pendingSharedFriendUids = const <String>[],
+    this.sharedPartners = const <TaskDraftSharedPartner>[],
     this.sharedSessionInviteeCanEdit = false,
   });
 
@@ -185,24 +210,48 @@ class TaskDraft {
   final String categoryId;
   final DateTime? deadlineAt;
   final List<String> sharedFriendUids;
-  final List<TaskSharedPartner> sharedPartnerPreviews;
+  final List<String> pendingSharedFriendUids;
+  final List<TaskDraftSharedPartner> sharedPartners;
   final bool sharedSessionInviteeCanEdit;
   int get workTimeMinutes => (workTimeSeconds / 60).ceil();
 }
 
-class TaskSharedPartner {
-  const TaskSharedPartner({
+class TaskDraftSharedPartner {
+  const TaskDraftSharedPartner({
     required this.uid,
     required this.email,
     this.displayName,
+    this.status,
   });
 
   final String uid;
   final String email;
   final String? displayName;
+  final String? status;
 
   String get displayLabel {
     final name = displayName?.trim();
     return name == null || name.isEmpty ? email : name;
+  }
+
+  bool get isHistoricalOnly {
+    return status == 'declined' ||
+        status == 'rejected' ||
+        status == 'left' ||
+        status == 'removed' ||
+        status == 'deleted';
+  }
+
+  String? get statusLabel {
+    return switch (status) {
+      'pending' => 'Pending invite',
+      'willResend' => 'Will resend',
+      'willRemove' => 'Will remove',
+      'declined' || 'rejected' => 'Declined',
+      'left' => 'Left',
+      'removed' => 'Removed',
+      'deleted' => 'Task deleted',
+      _ => null,
+    };
   }
 }

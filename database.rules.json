@@ -1,0 +1,20 @@
+{
+  "rules": {
+    "liveSharedSessions": {
+      "$sessionId": {
+        ".read": "auth != null && (!data.exists() || data.child('members').child(auth.uid).exists())",
+        ".write": "auth != null && ((!data.exists() && newData.child('ownerUid').val() === auth.uid && newData.child('members').child(auth.uid).exists()) || (data.exists() && data.child('members').child(auth.uid).exists()))",
+        "ownerUid": {
+          ".validate": "!data.exists() || newData.val() === data.val()"
+        },
+        "members": {
+          "$uid": {
+            ".validate": "newData.child('uid').val() === $uid"
+          }
+        }
+      }
+    },
+    ".read": false,
+    ".write": false
+  }
+}

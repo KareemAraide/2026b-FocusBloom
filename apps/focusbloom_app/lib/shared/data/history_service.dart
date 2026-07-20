@@ -260,6 +260,13 @@ class HistoryService {
     required String stopMode,
     required int elapsedSeconds,
     required double goldEarned,
+    int? totalSeconds,
+    double? elapsedFraction,
+    double? remainingFraction,
+    double? earnMultiplier,
+    double? lossMultiplier,
+    double? calculatedGoldDelta,
+    double? calculatedLifeDelta,
     double? previousBalance,
     double? newBalance,
     double? lifeDelta,
@@ -267,6 +274,8 @@ class HistoryService {
     double? newLife,
     String? taskId,
     String? taskTitle,
+    bool isSharedSession = false,
+    String? sharedSessionInviteId,
   }) async {
     final hasTask = taskId != null && taskId.isNotEmpty;
     final timerTitle = hasTask
@@ -295,6 +304,13 @@ class HistoryService {
         'timerSource': timerSource,
         'stopMode': stopMode,
         'elapsedSeconds': elapsedSeconds,
+        'totalSeconds': totalSeconds,
+        'elapsedFraction': elapsedFraction,
+        'remainingFraction': remainingFraction,
+        'earnMultiplier': earnMultiplier,
+        'lossMultiplier': lossMultiplier,
+        'calculatedGoldDelta': calculatedGoldDelta,
+        'calculatedLifeDelta': calculatedLifeDelta,
         'goldEarned': goldEarned,
         'previousBalance': previousBalance,
         'newBalance': newBalance,
@@ -303,6 +319,8 @@ class HistoryService {
         'newLife': newLife,
         'taskId': taskId,
         'taskTitle': taskTitle,
+        'isSharedSession': isSharedSession,
+        'sharedSessionInviteId': sharedSessionInviteId,
       },
     );
   }

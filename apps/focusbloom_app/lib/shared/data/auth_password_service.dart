@@ -29,10 +29,13 @@ class AuthPasswordService {
     if (uid.isEmpty || email == null || email.isEmpty) return;
 
     try {
+      final displayName = user.displayName?.trim();
       final publicProfile = {
         'uid': uid,
         'email': email,
         'emailLower': email.toLowerCase(),
+        if (displayName != null && displayName.isNotEmpty)
+          'displayName': displayName,
         'updatedAt': FieldValue.serverTimestamp(),
       };
       await FirebaseFirestore.instance
