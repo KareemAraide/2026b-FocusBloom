@@ -12,9 +12,9 @@ You agree to use the app only for lawful, personal productivity purposes and not
 
 ## Accounts
 
-FocusBloom uses Firebase Authentication for email/password and Google sign-in. You are responsible for keeping your account credentials secure and for activity performed through your account.
+FocusBloom uses Firebase Authentication for email/password and Google Sign-In. You are responsible for keeping your account credentials secure and for activity performed through your account.
 
-If you delete your account or request deletion by email, FocusBloom will delete account-linked app data as described in the Privacy Policy.
+If you delete your account in the app or request deletion without app access, FocusBloom will delete account-linked app data as described in the Privacy Policy.
 
 ## User Content and Shared Features
 

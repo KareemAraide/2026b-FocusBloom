@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 
 import '../../../shared/auth/password_validation.dart';
 import '../../../shared/data/google_auth_service.dart';
@@ -141,6 +142,12 @@ class _LoginScreenState extends State<LoginScreen> {
         _isGoogleSubmitting = false;
         _authMessage = _googleAuthErrorMessage(error);
       });
+    } on GoogleSignInException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _isGoogleSubmitting = false;
+        _authMessage = _googleSignInErrorMessage(error);
+      });
     } on StateError catch (error) {
       if (!mounted) return;
       setState(() {
@@ -166,6 +173,28 @@ class _LoginScreenState extends State<LoginScreen> {
         error.message?.trim().isNotEmpty == true
             ? error.message!.trim()
             : 'Could not sign in with Google (${error.code}).',
+    };
+  }
+
+  String _googleSignInErrorMessage(GoogleSignInException error) {
+    return switch (error.code) {
+      GoogleSignInExceptionCode.clientConfigurationError =>
+        error.description?.trim().isNotEmpty == true
+            ? 'Google sign-in configuration error: ${error.description!.trim()}'
+            : 'Google sign-in is not configured correctly.',
+      GoogleSignInExceptionCode.providerConfigurationError =>
+        error.description?.trim().isNotEmpty == true
+            ? 'Google Play Services configuration error: ${error.description!.trim()}'
+            : 'Google Play Services could not complete sign-in.',
+      GoogleSignInExceptionCode.uiUnavailable =>
+        'Google sign-in could not open on this device.',
+      GoogleSignInExceptionCode.unknownError =>
+        error.description?.trim().isNotEmpty == true
+            ? error.description!.trim()
+            : 'Could not sign in with Google.',
+      _ => error.description?.trim().isNotEmpty == true
+          ? error.description!.trim()
+          : 'Could not sign in with Google.',
     };
   }
 

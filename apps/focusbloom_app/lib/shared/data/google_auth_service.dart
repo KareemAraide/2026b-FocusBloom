@@ -28,6 +28,9 @@ class GoogleAuthService {
 
   static final GoogleAuthService instance = GoogleAuthService();
 
+  static const String _serverClientId =
+      '759649921711-6j7kna2e637j6m8hl671v8i9tmfkpqgv.apps.googleusercontent.com';
+
   final FirebaseAuth _auth;
   final GoogleCredentialProvider? _credentialProvider;
   final HistoryService _historyService;
@@ -164,7 +167,7 @@ class GoogleAuthService {
 
   Future<void> _ensureGoogleSignInInitialized() async {
     if (_googleSignInInitialized) return;
-    await GoogleSignIn.instance.initialize();
+    await GoogleSignIn.instance.initialize(serverClientId: _serverClientId);
     _googleSignInInitialized = true;
   }
 }

@@ -8,12 +8,12 @@ FocusBloom is a productivity and focus companion app developed as part of the Te
 
 FocusBloom may collect and store the following information when you use the app:
 
-- Account information, such as your email address and Firebase user ID.
-- Authentication status, including email verification state, Google sign-in/linking state, and password reset/change-email flows handled by Firebase Authentication.
-- Task data, including task titles, descriptions, categories, schedules, deadlines, duration, completion state, and timestamps.
-- App settings, including timer defaults, task defaults, home feed defaults, appearance preferences, focus mode defaults, AI planning preferences, and avatar preferences.
-- Progress and reward data, including virtual gold balance, life value, avatar ownership, avatar selections, and shop activity.
-- History data, including app events such as login/logout, settings changes, task activity, and AI plan application events.
+- Account information, such as your email address, name, and Firebase user ID.
+- Authentication status, including email verification state, Google Sign-In or linking state, and password reset or email-change flows handled by Firebase Authentication.
+- Task data, including titles, descriptions, categories, schedules, deadlines, duration, completion state, and timestamps.
+- App settings, including timer defaults, task defaults, appearance preferences, focus mode defaults, AI planning preferences, and avatar preferences.
+- Progress and reward data, including virtual gold, life value, avatar ownership, avatar selections, and shop activity.
+- History data, including login/logout, settings changes, task activity, timer activity, and AI plan application events.
 - Focus mode configuration, including selected blocked apps and related focus-mode settings.
 - Friend and shared-session data, including friend requests, friend relationships, shared task invitations, shared timer participation, ready/focus status, shared focus duration, and friend-visible profile fields controlled by privacy settings.
 - AI planner input and generated draft tasks when you use the planning feature.
@@ -61,11 +61,13 @@ FocusBloom is a productivity app. It is not a medical app and does not provide h
 
 ## Data Retention and Deletion
 
-FocusBloom keeps user data while the account is active or while needed for internal testing. Users may request deletion of their FocusBloom account and associated app data by emailing the FocusBloom development team:
+FocusBloom keeps user data while the account is active or while needed for internal testing. Users can delete their FocusBloom account and associated app data inside the app from Profile, then settings, then Delete account.
 
-focusbloom02360272@gmail.com
+Users who cannot access the app can request account deletion through the public account deletion page:
 
-When requesting deletion, include the email address used for the FocusBloom account so the team can identify the relevant Firebase user data. When a deletion request is processed, FocusBloom deletes the user's Firebase Authentication account and associated app data stored for FocusBloom, including tasks, settings, focus history, gold/life/avatar preferences, friend data, shared-session data, and other account-linked app data. Some minimal records may be retained only if required for security, legal, or internal testing integrity purposes.
+https://focusbloom-236272-2026b.web.app/account-deletion
+
+When account deletion is processed, FocusBloom deletes the user's Firebase Authentication account and associated app data stored for FocusBloom, including tasks, settings, focus history, gold/life/avatar preferences, friend data, shared-session data, and other account-linked app data. Some minimal records may be retained only if required for security, legal, or internal testing integrity purposes.
 
 ## Children's Privacy
 
@@ -73,7 +75,7 @@ FocusBloom is intended for course/internal testing and general productivity use.
 
 ## Changes to This Policy
 
-This policy may be updated as the app changes. Updates will be published in this repository.
+This policy may be updated as the app changes.
 
 ## Contact
 
