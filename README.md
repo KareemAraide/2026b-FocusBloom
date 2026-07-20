@@ -12,13 +12,13 @@ The app was developed for:
 
 Supervisor:
 
-- Reem Seh - [github.com/reemseh123](https://github.com/reemseh123)
+- [Reem Seh](https://github.com/reemseh123)
 
 Team members:
 
-- Kareeem Araide - [github.com/KareemAraide](https://github.com/KareemAraide)
-- Yasmin Heno - [github.com/yasminheno](https://github.com/yasminheno)
-- Bayan Kheir - [github.com/bkillercode](https://github.com/bkillercode)
+- [Kareeem Araide](https://github.com/KareemAraide)
+- [Yasmin Heno](https://github.com/yasminheno)
+- [Bayan Kheir](https://github.com/bkillercode)
 
 ## Public Pages
 
