@@ -11,6 +11,7 @@ class FocusTask {
     required this.endAt,
     required this.workTimeSeconds,
     required this.categoryId,
+    this.focusModeDefaultEnabled = false,
     this.deadlineAt,
     required this.completed,
     this.completedAt,
@@ -30,6 +31,7 @@ class FocusTask {
   final DateTime endAt;
   final int workTimeSeconds;
   final String categoryId;
+  final bool focusModeDefaultEnabled;
   final DateTime? deadlineAt;
   int get workTimeMinutes => (workTimeSeconds / 60).ceil();
   final bool completed;
@@ -56,6 +58,7 @@ class FocusTask {
     DateTime? endAt,
     int? workTimeSeconds,
     String? categoryId,
+    bool? focusModeDefaultEnabled,
     DateTime? deadlineAt,
     bool? completed,
     DateTime? completedAt,
@@ -75,6 +78,8 @@ class FocusTask {
       endAt: endAt ?? this.endAt,
       workTimeSeconds: workTimeSeconds ?? this.workTimeSeconds,
       categoryId: categoryId ?? this.categoryId,
+      focusModeDefaultEnabled:
+          focusModeDefaultEnabled ?? this.focusModeDefaultEnabled,
       deadlineAt: deadlineAt ?? this.deadlineAt,
       completed: completed ?? this.completed,
       completedAt: completedAt ?? this.completedAt,
@@ -98,6 +103,7 @@ class FocusTask {
     required DateTime endAt,
     required int workTimeSeconds,
     required DateTime? deadlineAt,
+    required bool focusModeDefaultEnabled,
     required bool canEdit,
   }) {
     return FocusTask(
@@ -108,6 +114,7 @@ class FocusTask {
       endAt: endAt,
       workTimeSeconds: workTimeSeconds,
       categoryId: categoryId,
+      focusModeDefaultEnabled: focusModeDefaultEnabled,
       deadlineAt: deadlineAt,
       completed: completed,
       completedAt: completedAt,
@@ -149,6 +156,7 @@ class FocusTask {
       categoryId: ((data['categoryId'] as String?)?.trim().isNotEmpty ?? false)
           ? (data['categoryId'] as String).trim()
           : kDefaultCategoryId,
+      focusModeDefaultEnabled: data['focusModeDefaultEnabled'] == true,
       deadlineAt: _readTimestamp(data['deadlineAt']),
       completed: data['completed'] == true,
       completedAt: _readTimestamp(data['completedAt']),
@@ -195,6 +203,7 @@ class TaskDraft {
     required this.endAt,
     required this.workTimeSeconds,
     required this.categoryId,
+    this.focusModeDefaultEnabled = false,
     this.deadlineAt,
     this.sharedFriendUids = const <String>[],
     this.pendingSharedFriendUids = const <String>[],
@@ -208,6 +217,7 @@ class TaskDraft {
   final DateTime endAt;
   final int workTimeSeconds;
   final String categoryId;
+  final bool focusModeDefaultEnabled;
   final DateTime? deadlineAt;
   final List<String> sharedFriendUids;
   final List<String> pendingSharedFriendUids;

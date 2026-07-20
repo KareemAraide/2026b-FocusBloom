@@ -300,7 +300,7 @@ class SharedSessionActivityService {
         SharedSessionParticipantStatus.focusing,
       SharedSessionActivityEvent.waiting =>
         SharedSessionParticipantStatus.joined,
-      SharedSessionActivityEvent.left => SharedSessionParticipantStatus.left,
+      SharedSessionActivityEvent.left => SharedSessionParticipantStatus.joined,
       SharedSessionActivityEvent.finished =>
         SharedSessionParticipantStatus.finished,
     };

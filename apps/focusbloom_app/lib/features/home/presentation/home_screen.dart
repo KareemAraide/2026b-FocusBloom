@@ -10,7 +10,6 @@ import '../../../shared/data/user_profile_service.dart';
 import '../../../shared/models/app_settings.dart';
 import '../../../shared/models/focus_task.dart';
 import '../../../shared/models/task_category.dart';
-import '../../../shared/models/timer_launch_request.dart';
 import '../../../shared/navigation/app_route_observer.dart';
 import '../../../shared/navigation/app_routes.dart';
 import '../../../shared/presentation/widgets/app_scaffold.dart';
@@ -18,9 +17,8 @@ import '../../../shared/presentation/widgets/home_avatar.dart';
 import '../../../shared/presentation/screens/task_editor_screen.dart';
 import '../../../shared/state/app_settings_store.dart';
 import '../../../shared/state/avatar_state_store.dart';
-import '../../../shared/state/focus_mode_store.dart';
 import '../../shared_sessions/data/shared_session_invite_service.dart';
-import '../../shared_sessions/models/shared_session_lobby_request.dart';
+import '../../shared_sessions/navigation/shared_session_focus_launcher.dart';
 import '../data/daily_focus_streak_service.dart';
 import 'home_task_display.dart';
 import 'home_task_search_screen.dart';
@@ -331,6 +329,7 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
         endAt: latestTask.endAt,
         workTimeSeconds: latestTask.workTimeSeconds,
         categoryId: latestTask.categoryId,
+        focusModeDefaultEnabled: latestTask.focusModeDefaultEnabled,
         deadlineAt: latestTask.deadlineAt,
         sharedFriendUids: inviteSelection.friendUids,
         pendingSharedFriendUids: inviteSelection.pendingFriendUids,
@@ -403,24 +402,8 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
     return TaskService.instance.getTaskById(latestTask.id);
   }
 
-  void _openFocusForTask(FocusTask task) {
-    if (task.isSharedSessionTask) {
-      Navigator.of(context).pushNamed(
-        AppRoutes.sharedSessionLobby,
-        arguments: SharedSessionLobbyRequest(taskId: task.id),
-      );
-      return;
-    }
-    Navigator.of(context).pushNamed(
-      AppRoutes.timer,
-      arguments: TimerLaunchRequest(
-        taskId: task.id,
-        taskTitle: task.title,
-        totalSeconds: task.workTimeSeconds,
-        startImmediately: true,
-        focusModeEnabled: FocusModeStore.instance.enabled,
-      ),
-    );
+  Future<void> _openFocusForTask(FocusTask task) {
+    return openFocusForTask(context, task);
   }
 
   Future<void> _toggleComplete(FocusTask task, bool value) async {

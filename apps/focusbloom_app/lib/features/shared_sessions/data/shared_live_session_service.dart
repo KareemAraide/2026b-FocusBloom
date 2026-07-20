@@ -53,6 +53,37 @@ class SharedLiveSessionService {
     });
   }
 
+  Future<SharedSessionTimerSnapshot?> getSession(String sessionId) async {
+    _startServerOffsetListener();
+    final normalized = sessionId.trim();
+    if (normalized.isEmpty) return null;
+    final snapshot = await _root.child(normalized).get();
+    final value = snapshot.value;
+    if (value is! Map) return null;
+    return _sessionFromLiveMap(normalized, Map<String, dynamic>.from(value));
+  }
+
+  Future<void> stopIfNoActiveParticipants(String sessionId) async {
+    final uid = _requireUid();
+    await _root.child(sessionId).runTransaction((value) {
+      final data = _asStringMap(value);
+      if (data == null) return Transaction.abort();
+      final status = SharedSessionTimerStatusX.fromFirestore(
+        data['status'] as String?,
+      );
+      if (status != SharedSessionTimerStatus.running &&
+          status != SharedSessionTimerStatus.paused) {
+        return Transaction.success(data);
+      }
+      final members = _readMembers(data['members']);
+      if (_hasActiveTimerParticipant(members)) {
+        return Transaction.success(data);
+      }
+      _stopBecauseAllParticipantsLeft(data, uid, _serverNowMs());
+      return Transaction.success(data);
+    });
+  }
+
   Future<void> openLobby({
     required String sessionId,
     required FocusTask task,
@@ -139,6 +170,9 @@ class SharedLiveSessionService {
     await memberRef.onDisconnect().update({
       'online': false,
       'ready': false,
+      'inSession': false,
+      'status': SharedSessionParticipantStatus.joined.firestoreValue,
+      'activeStartedAtMs': null,
       'lastSeenMs': ServerValue.timestamp,
       'updatedAtMs': ServerValue.timestamp,
     });
@@ -309,11 +343,19 @@ class SharedLiveSessionService {
       member['activeStartedAtMs'] = null;
       member['inSession'] = false;
       member['ready'] = false;
-      member['status'] = SharedSessionParticipantStatus.left.firestoreValue;
+      member['status'] = SharedSessionParticipantStatus.joined.firestoreValue;
       member['lastSeenMs'] = ServerValue.timestamp;
       member['updatedAtMs'] = ServerValue.timestamp;
       members[uid] = member;
       data['members'] = members;
+      final status = SharedSessionTimerStatusX.fromFirestore(
+        data['status'] as String?,
+      );
+      if ((status == SharedSessionTimerStatus.running ||
+              status == SharedSessionTimerStatus.paused) &&
+          !_hasActiveTimerParticipant(members)) {
+        _stopBecauseAllParticipantsLeft(data, uid, now);
+      }
       data['updatedAtMs'] = ServerValue.timestamp;
       return Transaction.success(data);
     });
@@ -527,6 +569,29 @@ class SharedLiveSessionService {
       0,
       24 * 60 * 60 * 1000,
     );
+  }
+
+  bool _hasActiveTimerParticipant(Map<String, Map<String, dynamic>> members) {
+    return members.values.any((member) {
+      if (_isHistoricalStatus(member['status'])) return false;
+      return member['inSession'] == true;
+    });
+  }
+
+  void _stopBecauseAllParticipantsLeft(
+    Map<String, dynamic> data,
+    String lastActionByUid,
+    int nowMs,
+  ) {
+    final totalMs = _readInt(data['totalMs'], fallback: 30 * 60 * 1000);
+    final remainingMs = _remainingMs(data, nowMs).clamp(0, totalMs);
+    data['status'] = SharedSessionTimerStatus.stopped.firestoreValue;
+    data['baseRemainingMs'] = remainingMs;
+    data['runningStartedAtMs'] = null;
+    data['pausedAtMs'] = null;
+    data['stopMode'] = 'all_left';
+    data['lastActionByUid'] = lastActionByUid;
+    data['revision'] = _readInt(data['revision']) + 1;
   }
 
   void _startServerOffsetListener() {

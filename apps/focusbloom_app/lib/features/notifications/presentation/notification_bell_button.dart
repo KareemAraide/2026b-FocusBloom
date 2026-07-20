@@ -3,15 +3,29 @@ import 'package:flutter/material.dart';
 import '../../../shared/navigation/app_routes.dart';
 import '../data/notifications_service.dart';
 
-class NotificationBellButton extends StatelessWidget {
+class NotificationBellButton extends StatefulWidget {
   const NotificationBellButton({super.key, this.enabled = true});
 
   final bool enabled;
 
   @override
+  State<NotificationBellButton> createState() => _NotificationBellButtonState();
+}
+
+class _NotificationBellButtonState extends State<NotificationBellButton> {
+  late final Stream<int> _notificationCountStream;
+
+  @override
+  void initState() {
+    super.initState();
+    _notificationCountStream = NotificationsService.instance
+        .watchPendingNotificationCount();
+  }
+
+  @override
   Widget build(BuildContext context) {
     return StreamBuilder<int>(
-      stream: NotificationsService.instance.watchPendingNotificationCount(),
+      stream: _notificationCountStream,
       builder: (context, snapshot) {
         final count = snapshot.data ?? 0;
         final label = count > 99 ? '99+' : count.toString();
@@ -20,7 +34,7 @@ class NotificationBellButton extends StatelessWidget {
           height: 48,
           child: Center(
             child: Tooltip(
-              message: enabled
+              message: widget.enabled
                   ? 'Notifications'
                   : 'Notifications are unavailable during an active timer.',
               child: Badge(
@@ -44,7 +58,7 @@ class NotificationBellButton extends StatelessWidget {
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     visualDensity: VisualDensity.compact,
                   ),
-                  onPressed: enabled
+                  onPressed: widget.enabled
                       ? () => Navigator.of(
                           context,
                           rootNavigator: true,

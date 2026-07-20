@@ -675,10 +675,13 @@ class SharedSessionInviteService {
       'workTimeSeconds': draft.workTimeSeconds,
       'workTimeMinutes': draft.workTimeMinutes,
       'categoryId': draft.categoryId,
+      'focusModeDefaultEnabled': draft.focusModeDefaultEnabled,
       'deadlineAt': draft.deadlineAt == null
           ? null
           : Timestamp.fromDate(draft.deadlineAt!),
       'canInviteeEdit': draft.sharedSessionInviteeCanEdit,
+      'sharedTaskUpdatedAt': FieldValue.serverTimestamp(),
+      'sharedTaskUpdatedByUid': currentUid,
     };
     final sessionPayload = <String, dynamic>{
       'sessionParticipantIds': participantUids.toList(growable: false)..sort(),
@@ -698,6 +701,7 @@ class SharedSessionInviteService {
       'workTimeSeconds': draft.workTimeSeconds,
       'workTimeMinutes': draft.workTimeMinutes,
       'categoryId': draft.categoryId,
+      'focusModeDefaultEnabled': draft.focusModeDefaultEnabled,
       'deadlineAt': draft.deadlineAt == null
           ? null
           : Timestamp.fromDate(draft.deadlineAt!),
@@ -706,6 +710,8 @@ class SharedSessionInviteService {
       'members': sharedSessionMembers,
       if (existingSharedSessionId == null)
         'createdAt': FieldValue.serverTimestamp(),
+      'sharedTaskUpdatedAt': FieldValue.serverTimestamp(),
+      'sharedTaskUpdatedByUid': currentUid,
       'updatedAt': FieldValue.serverTimestamp(),
     }, SetOptions(merge: true));
 
@@ -739,6 +745,7 @@ class SharedSessionInviteService {
         'workTimeSeconds': draft.workTimeSeconds,
         'workTimeMinutes': draft.workTimeMinutes,
         'categoryId': draft.categoryId,
+        'focusModeDefaultEnabled': draft.focusModeDefaultEnabled,
         'deadlineAt': draft.deadlineAt == null
             ? null
             : Timestamp.fromDate(draft.deadlineAt!),
@@ -786,6 +793,7 @@ class SharedSessionInviteService {
           participantUids.toList(growable: false),
         ),
         'sharedSessionInviteIds': FieldValue.arrayUnion(inviteIds),
+        'focusModeDefaultEnabled': draft.focusModeDefaultEnabled,
         'updatedAt': FieldValue.serverTimestamp(),
       },
       SetOptions(merge: true),
@@ -1224,6 +1232,7 @@ class SharedSessionInviteService {
         endAt: endAt,
         workTimeSeconds: workTimeSeconds,
         categoryId: kDefaultCategoryId,
+        focusModeDefaultEnabled: data['focusModeDefaultEnabled'] == true,
         deadlineAt: deadlineAt,
       );
       final now = FieldValue.serverTimestamp();
@@ -1235,6 +1244,7 @@ class SharedSessionInviteService {
         'workTimeSeconds': workTimeSeconds,
         'workTimeMinutes': (workTimeSeconds / 60).ceil(),
         'categoryId': kDefaultCategoryId,
+        'focusModeDefaultEnabled': data['focusModeDefaultEnabled'] == true,
         'deadlineAt': deadlineAt == null
             ? null
             : Timestamp.fromDate(deadlineAt),
@@ -1293,6 +1303,7 @@ class SharedSessionInviteService {
             endAt: DateTime.now().add(const Duration(minutes: 30)),
             workTimeSeconds: 30 * 60,
             categoryId: kDefaultCategoryId,
+            focusModeDefaultEnabled: false,
           ),
     );
     unawaited(TaskNotificationService.instance.resyncForCurrentUser());
@@ -1362,6 +1373,7 @@ class SharedSessionInviteService {
           'workTimeSeconds': data['workTimeSeconds'],
           'workTimeMinutes': data['workTimeMinutes'],
           'categoryId': data['categoryId'],
+          'focusModeDefaultEnabled': data['focusModeDefaultEnabled'] == true,
           'deadlineAt': data['deadlineAt'],
           'canInviteeEdit': data['canInviteeEdit'] == true,
           'memberIds': FieldValue.arrayUnion(<String>[

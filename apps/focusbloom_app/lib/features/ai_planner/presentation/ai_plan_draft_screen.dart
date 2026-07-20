@@ -176,6 +176,7 @@ class _AiPlanDraftScreenState extends State<AiPlanDraftScreen> {
       endAt: item.endAt,
       workTimeSeconds: item.workTimeSeconds,
       categoryId: item.categoryId,
+      focusModeDefaultEnabled: item.focusModeDefaultEnabled,
       deadlineAt: item.deadlineAt,
       completed: false,
     );
