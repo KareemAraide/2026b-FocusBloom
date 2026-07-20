@@ -6,9 +6,9 @@ accountability and virtual rewards.
 
 The app was developed for:
 
-**02360272 - Project in Android Development**  
+02360272 - Project in Android Development  
 [The Taub Faculty of Computer Science, Technion](https://www.cs.technion.ac.il/)  
-**[Technion - Israel Institute of Technology](https://www.technion.ac.il/)**
+[Technion - Israel Institute of Technology](https://www.technion.ac.il/)
 
 Supervisor:
 
