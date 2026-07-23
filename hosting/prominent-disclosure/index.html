@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>FocusBloom Accessibility Prominent Disclosure</title>
+    <title>FocusBloom Accessibility Service Prominent Disclosure</title>
     <meta
       name="description"
       content="FocusBloom Accessibility Service prominent disclosure for Focus Mode app blocking."
@@ -103,29 +103,35 @@
   </head>
   <body>
     <main>
-      <h1>FocusBloom Accessibility Prominent Disclosure</h1>
+      <h1>FocusBloom Accessibility Service Prominent Disclosure</h1>
       <p>
         FocusBloom requests Android Accessibility Service access only for the
-        Focus Mode App Blocking feature.
+        optional Focus Mode App Blocking feature.
       </p>
 
       <h2>Why Accessibility access is used</h2>
       <p>
         During an active focus session, FocusBloom can detect when the user
-        opens an app they selected to block and redirect them back to
-        FocusBloom. This helps users stay focused during a timer session.
+        opens an app they selected to block and redirect them back to the
+        active FocusBloom timer. This helps users stay focused during a timer
+        session.
+      </p>
+      <p>
+        The app shows this disclosure and asks for consent before opening
+        Android Accessibility settings.
       </p>
 
       <h2>What FocusBloom does not do</h2>
       <ul>
         <li>FocusBloom does not read private messages.</li>
         <li>FocusBloom does not read passwords or payment details.</li>
-        <li>FocusBloom does not read unrelated screen text.</li>
+        <li>FocusBloom does not read screen text or unrelated content from other apps.</li>
         <li>FocusBloom does not collect or share personal or sensitive user data through the Accessibility Service.</li>
       </ul>
 
       <div class="notice">
-        Users can turn this permission off at any time in Android settings.
+        This permission is optional. Users can turn it off at any time in
+        Android settings.
       </div>
 
       <h2>Disclosure video</h2>

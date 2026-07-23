@@ -43,7 +43,7 @@ FocusBloom may request device permissions for app functionality:
 - Notifications: used for task and timer reminders.
 - Do Not Disturb and audio settings access: used only when the user enables focus-mode behavior that changes interruption settings.
 - Usage access and installed-app visibility: used to show apps that can be selected for focus-mode blocking.
-- Accessibility service: used for the Focus Mode App Blocking feature. When enabled by the user, the accessibility service helps detect selected distracting apps and redirect the user during an active focus session. FocusBloom does not use accessibility access to read private messages, passwords, payment information, screen text, or unrelated screen content. FocusBloom does not collect or share personal or sensitive user data through the Accessibility Service.
+- Accessibility service: used only for the optional Focus Mode App Blocking feature. When enabled by the user, Accessibility Service helps detect when a user-selected blocked app is opened during an active focus session and redirects the user back to FocusBloom. FocusBloom does not use Accessibility Service to read private messages, passwords, payment information, screen text, or unrelated content from other apps. FocusBloom does not collect or share personal or sensitive user data through Accessibility Service.
 
 These permissions are used only for user-facing productivity and focus-mode features.
 

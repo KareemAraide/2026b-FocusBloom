@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../platform/focus_mode_platform_service.dart';
 import '../../state/focus_mode_store.dart';
+import 'focus_mode_accessibility_disclosure.dart';
 
 class FocusModeSettingsResult {
   const FocusModeSettingsResult({
@@ -92,36 +93,8 @@ class _FocusModeSettingsSectionState extends State<FocusModeSettingsSection> {
   String _searchQuery = '';
 
   Future<void> _openAppBlockingSettingsWithDisclosure() async {
-    final accepted = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) {
-        return AlertDialog(
-          title: const Text('Focus Mode App Blocking'),
-          content: const Text(
-            'FocusBloom uses the Android Accessibility Service only for '
-            'Focus Mode app blocking. During an active focus session, it '
-            'detects when you open an app you selected to block and redirects '
-            'you back to FocusBloom.\n\n'
-            'FocusBloom does not use Accessibility access to read messages, '
-            'passwords, payment details, or screen text, and does not collect '
-            'or share personal or sensitive data through the Accessibility '
-            'Service. You can turn this permission off at any time in Android '
-            'settings.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(dialogContext).pop(true),
-              child: const Text('I agree'),
-            ),
-          ],
-        );
-      },
-    );
-    if (accepted != true || !mounted) return;
+    final accepted = await showFocusModeAccessibilityDisclosure(context);
+    if (!accepted || !mounted) return;
     await widget.onOpenAppBlockingSettings();
   }
 

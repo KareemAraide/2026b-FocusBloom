@@ -1,5 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="focus_mode_accessibility_description">Blocks selected apps while a focus session is active.</string>
+    <string name="focus_mode_accessibility_description">FocusBloom uses Accessibility Service only during Focus Mode to detect selected blocked apps and redirect the user back to the active focus timer. It does not read screen text, messages, passwords, or payment details.</string>
 </resources>
-

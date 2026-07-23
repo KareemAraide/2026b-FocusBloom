@@ -28,7 +28,7 @@ pages:
 - Main site: <https://focusbloom-236272-2026b.web.app/>
 - Privacy policy: <https://focusbloom-236272-2026b.web.app/privacy-policy>
 - Account deletion: <https://focusbloom-236272-2026b.web.app/account-deletion>
-- Accessibility prominent disclosure: <https://focusbloom-236272-2026b.web.app/prominent-disclosure>
+- Accessibility Service prominent disclosure: <https://focusbloom-236272-2026b.web.app/prominent-disclosure>
 - Accessibility disclosure video: <https://focusbloom-236272-2026b.web.app/videos/focusbloom-accessibility-disclosure.webm>
 
 ## Product Overview
@@ -64,7 +64,8 @@ The main loop is:
 - Focus Mode defaults per task/session.
 - Optional strict app blocking through Android Accessibility Service.
 - DND support where allowed by the device and permissions.
-- In-app prominent disclosure before opening Accessibility settings.
+- In-app Accessibility Service prominent disclosure before opening Android
+  Accessibility settings.
 
 ### Shared Focus Sessions
 

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../state/focus_mode_store.dart';
+import 'focus_mode_accessibility_disclosure.dart';
 import 'focus_mode_settings_dialog.dart';
 
 class FocusModeTaskControl extends StatelessWidget {
@@ -305,31 +306,8 @@ class _FocusModeTaskSettingsSheetState
   }
 
   Future<void> _openAppBlockingSettings() async {
-    final accepted = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) {
-        return AlertDialog(
-          title: const Text('Focus Mode App Blocking'),
-          content: const Text(
-            'FocusBloom uses Android Accessibility only to enforce Focus Mode. '
-            'During a focus session, it detects selected blocked apps and '
-            'returns you to FocusBloom. It does not read messages, passwords, '
-            'payment details, or screen text.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(dialogContext).pop(true),
-              child: const Text('I agree'),
-            ),
-          ],
-        );
-      },
-    );
-    if (accepted != true) return;
+    final accepted = await showFocusModeAccessibilityDisclosure(context);
+    if (!accepted) return;
     await _store.openAppBlockingPermissionSettings();
     await _store.refreshDeviceState(includeAvailableApps: true);
     if (mounted) setState(() {});
@@ -579,31 +557,8 @@ class _FocusModeDefaultsSettingsSheetState
   }
 
   Future<void> _openAppBlockingSettings() async {
-    final accepted = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) {
-        return AlertDialog(
-          title: const Text('Focus Mode App Blocking'),
-          content: const Text(
-            'FocusBloom uses Android Accessibility only to enforce Focus Mode. '
-            'During a focus session, it detects selected blocked apps and '
-            'returns you to FocusBloom. It does not read messages, passwords, '
-            'payment details, or screen text.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(dialogContext).pop(true),
-              child: const Text('I agree'),
-            ),
-          ],
-        );
-      },
-    );
-    if (accepted != true) return;
+    final accepted = await showFocusModeAccessibilityDisclosure(context);
+    if (!accepted) return;
     await _store.openAppBlockingPermissionSettings();
     await _store.refreshDeviceState(includeAvailableApps: true);
     if (mounted) setState(() {});
